@@ -27,6 +27,12 @@ pub fn click(run: impl Fn() + 'static) -> Option<EventHandler<MouseEvent>> {
     Some(EventHandler::new(move |_event: MouseEvent| run()))
 }
 
+/// 「指针离开就做」→ hikari `Button` 的 `onmouseleave`。要看坐标的 `onmouseenter`
+/// 自己写 `EventHandler::new`（进卡片时要读 `client_x` / `client_y`）。
+pub fn hover(run: impl Fn() + 'static) -> Option<EventHandler<MouseEvent>> {
+    Some(EventHandler::new(move |_event: MouseEvent| run()))
+}
+
 /// hikari `Button` 的根元素上再带几个属性。
 pub fn hooked<const N: usize>(node: VNode, attrs: [(&'static str, String); N]) -> VNode {
     with_attrs(node, |el| {

@@ -6,7 +6,7 @@
 //! equip 提示「装备管理随个人中心页移植后接入」）。品质重洗药的
 //! 「原位前后对比面板」与个人中心页联动，随该页移植后补齐。
 
-use hikari_components::{Button, ButtonProps};
+use hikari_components::{Button, ButtonProps, Input, InputProps};
 use tairitsu_macros::{component, rsx};
 use tairitsu_vdom::VNode;
 
@@ -628,19 +628,22 @@ pub fn Inventory(state: Box<AppState>) -> VNode {
                 }
                 div { class: "inventory-card-body",
                     div { class: "inventory-search-bar",
-                        // 回车/失焦提交（change）：先记下输入值，再按它搜索。
-                        input {
-                            class: "inventory-search-input",
-                            r#type: "search",
-                            placeholder: "按物品名称搜索",
-                            value: search_input,
-                            "data-test-inv-search": "1",
-                            onchange: move |e: tairitsu_vdom::ChangeEvent| {
+                        // 回车/失焦提交（change）：先记下输入值，再按它搜索。输入框是 hikari
+                        // `Input` 的裸形态（只出 `<input>`，旧类名落在元素上）。
+                        { Input(InputProps {
+                            bare: true,
+                            class: "inventory-search-input".to_string(),
+                            input_type: Some("search".to_string()),
+                            placeholder: Some("按物品名称搜索".to_string()),
+                            model_value: search_input,
+                            attrs: vec![("data-test-inv-search".to_string(), "1".to_string())],
+                            onchange: Some(tairitsu_vdom::EventHandler::new(move |e: tairitsu_vdom::ChangeEvent| {
                                 let value = e.value;
                                 search_state.inv.search_input.set(value.clone());
                                 apply_search(&search_state, &value);
-                            }
-                        }
+                            })),
+                            ..Default::default()
+                        }) }
                         Button {
                             class: ("inventory-search-btn").to_string(),
                             onclick: crate::button::click(move || apply_search(&submit_state, &submit_state.inv.search_input.get())),

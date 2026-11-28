@@ -5,14 +5,17 @@
 //! 绑定，变更经 signal → mark_dirty → 下一帧 flush → diff → apply_patches，
 //! 只把差异落到 DOM。来龙去脉见 docs/refactor-tairitsu-hikari-research.md。
 //!
-//! 标准件：按钮、徽章、弹窗、提示条、弹出菜单与悬浮提示都是 hikari 组件带着旧版
-//! 类名 / 皮肤承接的（`button.rs`、`badge.rs`、`modal.rs`、`toast.rs`、`popup.rs`、
-//! `hover_tip.rs`）。仍是原生元素的，都是有意保留的，各有原因：
-//! - `<select>` / `<input>` / `<textarea>`：hikari 的 `Select` / `Input` / `Textarea` 是
-//!   带外壳的表单字段（标签、盒子、前后缀），没有属性透传，`Select` 展开后的面板也
-//!   不是原生下拉——承接不了旧版的原生控件，做不到一比一。
-//! - 3 个原生 `<button>`：hikari `Button` 没有鼠标进入 / 离开事件（卡片要靠它们出
-//!   悬浮提示），另一枚是弹窗外壳自带的关闭键（见 `modal.rs`）。
+//! 标准件：按钮、徽章、弹窗、提示条、弹出菜单、悬浮提示、输入框和下拉都是 hikari
+//! 组件带着旧版类名 / 皮肤承接的（`button.rs`、`badge.rs`、`modal.rs`、`toast.rs`、
+//! `popup.rs`、`hover_tip.rs`）。输入框 / 文本域用 hikari `Input` / `Textarea` 的裸
+//! 形态（`bare`：只出 `<input>` / `<textarea>`，旧类名、`maxlength`、`min` / `max` /
+//! `step`、`aria-*` 和回归钩子经 `attrs` 落在元素上，`oninput` 直接拿整字段值）；
+//! 三个下拉用 hikari `Select` 的原生形态（`native`：真的 `<select>`，平台自己的菜单）；
+//! 悬浮卡片用 hikari `Button` 的 `onmouseenter` / `onmouseleave`。
+//!
+//! 仍是原生元素的只有一枚，有意保留：弹窗外壳自带的关闭键（`modal.rs`）——它是 hikari
+//! Modal 外壳的部件，观感来自 hikari 的 window-close 表，换成 `Button` 会被皮肤给旧观感
+//! 按钮准备的撤销层一起退掉。
 
 #[cfg(target_family = "wasm")]
 pub mod api;
