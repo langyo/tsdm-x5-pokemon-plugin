@@ -548,8 +548,8 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "hikari-animation"
-version = "0.6.1"
-source = "git+https://github.com/celestia-island/hikari?rev=192b7cc0#192b7cc0b6f8511bf060c8cb04f7736cddf2efc7"
+version = "0.6.4"
+source = "git+https://github.com/celestia-island/hikari?rev=25fd33c36f9df3cc0453485cda933701f0753b0a#25fd33c36f9df3cc0453485cda933701f0753b0a"
 dependencies = [
  "js-sys",
  "slotmap",
@@ -563,8 +563,8 @@ dependencies = [
 
 [[package]]
 name = "hikari-builder"
-version = "0.6.1"
-source = "git+https://github.com/celestia-island/hikari?rev=192b7cc0#192b7cc0b6f8511bf060c8cb04f7736cddf2efc7"
+version = "0.6.4"
+source = "git+https://github.com/celestia-island/hikari?rev=25fd33c36f9df3cc0453485cda933701f0753b0a#25fd33c36f9df3cc0453485cda933701f0753b0a"
 dependencies = [
  "anyhow",
  "flate2",
@@ -576,8 +576,8 @@ dependencies = [
 
 [[package]]
 name = "hikari-components"
-version = "0.6.1"
-source = "git+https://github.com/celestia-island/hikari?rev=192b7cc0#192b7cc0b6f8511bf060c8cb04f7736cddf2efc7"
+version = "0.6.4"
+source = "git+https://github.com/celestia-island/hikari?rev=25fd33c36f9df3cc0453485cda933701f0753b0a#25fd33c36f9df3cc0453485cda933701f0753b0a"
 dependencies = [
  "hikari-animation",
  "hikari-i18n",
@@ -590,14 +590,15 @@ dependencies = [
  "tairitsu-macros",
  "tairitsu-style",
  "tairitsu-vdom",
+ "tairitsu-web",
  "wasm-bindgen",
  "web-sys",
 ]
 
 [[package]]
 name = "hikari-i18n"
-version = "0.6.1"
-source = "git+https://github.com/celestia-island/hikari?rev=192b7cc0#192b7cc0b6f8511bf060c8cb04f7736cddf2efc7"
+version = "0.6.4"
+source = "git+https://github.com/celestia-island/hikari?rev=25fd33c36f9df3cc0453485cda933701f0753b0a#25fd33c36f9df3cc0453485cda933701f0753b0a"
 dependencies = [
  "anyhow",
  "include_dir",
@@ -607,8 +608,8 @@ dependencies = [
 
 [[package]]
 name = "hikari-icons"
-version = "0.6.1"
-source = "git+https://github.com/celestia-island/hikari?rev=192b7cc0#192b7cc0b6f8511bf060c8cb04f7736cddf2efc7"
+version = "0.6.4"
+source = "git+https://github.com/celestia-island/hikari?rev=25fd33c36f9df3cc0453485cda933701f0753b0a#25fd33c36f9df3cc0453485cda933701f0753b0a"
 dependencies = [
  "anyhow",
  "hikari-builder",
@@ -623,8 +624,8 @@ dependencies = [
 
 [[package]]
 name = "hikari-palette"
-version = "0.6.1"
-source = "git+https://github.com/celestia-island/hikari?rev=192b7cc0#192b7cc0b6f8511bf060c8cb04f7736cddf2efc7"
+version = "0.6.4"
+source = "git+https://github.com/celestia-island/hikari?rev=25fd33c36f9df3cc0453485cda933701f0753b0a#25fd33c36f9df3cc0453485cda933701f0753b0a"
 dependencies = [
  "regex-lite",
  "serde",
@@ -1810,11 +1811,15 @@ dependencies = [
 
 [[package]]
 name = "tairitsu-browser-worlds"
-version = "0.5.26"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7f469327309b4315148ca1460aa6f9d3363e4fc8fc1d83aa9df15673ae96d64"
 
 [[package]]
 name = "tairitsu-hooks"
-version = "0.5.26"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9176060854c0ff45da61dca9cc6308d6d03b0e16cd5bd053549b6b0bfa876f9c"
 dependencies = [
  "anyhow",
  "tairitsu-vdom",
@@ -1824,7 +1829,9 @@ dependencies = [
 
 [[package]]
 name = "tairitsu-macros"
-version = "0.5.26"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "21ed4f9e45422c566191b261ceb791a8fa1f96d0260806508297419d9b748438"
 dependencies = [
  "grass",
  "hex",
@@ -1839,7 +1846,9 @@ dependencies = [
 
 [[package]]
 name = "tairitsu-style"
-version = "0.5.26"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c9f857b2aefa4bc3fc04cf6f0f2c5bce5f53579a30c67e5f5733d7049d4f8b34"
 dependencies = [
  "pest",
  "pest_derive",
@@ -1852,7 +1861,9 @@ dependencies = [
 
 [[package]]
 name = "tairitsu-vdom"
-version = "0.5.26"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7e5093c970e5d43f89e8d4990953ffd70bf714e2f5b35ae09950f5f05679934"
 dependencies = [
  "tracing",
  "wit-bindgen",
@@ -1860,7 +1871,9 @@ dependencies = [
 
 [[package]]
 name = "tairitsu-web"
-version = "0.5.26"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c556111db39530b39614302d325db9d362b47aa247fbf7d0ba2da6ff0ed2eb46"
 dependencies = [
  "anyhow",
  "serde",

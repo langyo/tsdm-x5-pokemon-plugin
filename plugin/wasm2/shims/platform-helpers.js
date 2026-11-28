@@ -1,5 +1,5 @@
 // shim for tairitsu-browser:full/platform-helpers
-import { INTERFACES } from '../glue/platform/index.js?v=1795840361';
+import { INTERFACES } from '../glue/platform/index.js?v=1795888543';
 const obj = INTERFACES['@tairitsu-glue/platform-helpers'];
 export const cancelAnimationFrame = obj.cancelAnimationFrame;
 export const clearInterval = obj.clearInterval;
@@ -14,6 +14,7 @@ export const drawQrcodeOnCanvasById = obj.drawQrcodeOnCanvasById;
 export const fetchPromise = obj.fetchPromise;
 export const getContenteditableState = obj.getContenteditableState;
 export const getCurrentPosition = obj.getCurrentPosition;
+export const getElementById = obj.getElementById;
 export const getElementRectById = obj.getElementRectById;
 export const getGeolocationHandle = obj.getGeolocationHandle;
 export const getSelectionEnd = obj.getSelectionEnd;
