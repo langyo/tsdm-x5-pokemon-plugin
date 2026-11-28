@@ -579,11 +579,26 @@ const readTabLabels = () =>
     const menu = document.querySelector('.mypm-tab-menu');
     const origin = menu.getBoundingClientRect();
     const labels = Array.from(document.querySelectorAll('.mypm-tab')).map((b) => {
-      const span = b.querySelector('span:not(.tab-arrow)') ?? b;
-      const cs = getComputedStyle(span);
-      const r = span.getBoundingClientRect();
+      // 标签文字所在的 span：按内容找，不按类找——#179 那个缺陷正是让标签文字
+      // 落进一个还带着 `tab-arrow` 的节点里，按 `:not(.tab-arrow)` 去找会把
+      // 出问题的节点跳过，断言就变成恒真。
+      const spans = Array.from(b.querySelectorAll('span')).map((sp) => ({
+        text: (sp.textContent ?? '').trim(),
+        cls: sp.className,
+      }));
+      const label = spans.find((sp) => sp.text !== '>' && sp.text !== '<') ?? {
+        text: (b.textContent ?? '').trim(),
+        cls: b.className,
+      };
+      const spanInDom = Array.from(b.querySelectorAll('span')).find(
+        (sp) => (sp.textContent ?? '').trim() === label.text,
+      ) ?? b;
+      const cs = getComputedStyle(spanInDom);
+      const r = spanInDom.getBoundingClientRect();
       return {
-        cls: span.className,
+        cls: label.cls,
+        text: label.text,
+        arrows: spans.filter((sp) => sp.cls.includes('tab-arrow')).length,
         color: cs.color,
         weight: cs.fontWeight,
         rect: [r.x - origin.x, r.y - origin.y, r.width, r.height].map(round),
@@ -922,8 +937,18 @@ async function stepMyPokemon() {
   // 颜色和 2px 偏移上。下面的读数与 Dioxus 版逐项相同。
   const portTabs = await readTabLabels();
   const tabLabels = portTabs.labels;
-  ok('切换页签后页签标签不带残留的类', tabLabels.length === 3 && tabLabels.every((t) => t.cls === ''),
-    JSON.stringify(tabLabels.map((t) => t.cls)));
+  // 标签文字所在的节点不带任何类（带着箭头类就会被箭头的 margin / 颜色带偏）；
+  // 箭头只属于当前活动的那一页签，另外两页签一个都不该有。
+  ok(
+    '切换页签后页签标签不带残留的类',
+    tabLabels.length === 3 && tabLabels.every((t) => t.cls === ''),
+    JSON.stringify(tabLabels.map((t) => ({ text: t.text, cls: t.cls }))),
+  );
+  ok(
+    '箭头只出现在活动页签上',
+    JSON.stringify(tabLabels.map((t) => t.arrows)) === JSON.stringify([0, 0, 2]),
+    JSON.stringify(tabLabels.map((t) => ({ text: t.text, arrows: t.arrows }))),
+  );
   if (dioxusTabs && dioxusTabs.labels.length === 3) {
     const style = (t) => [t.color, t.weight];
     ok(
