@@ -11,10 +11,14 @@
 //! 在打开那一刻定格（`crate::popup_types::slot_menu`），门禁（战斗中、背包满、
 //! 濒危或 HP 归零不能放生）都算在那会儿。
 //!
-//! 事件用 tairitsu 原生绑定：搜索框逐字过滤（oninput，与 Dioxus 版一致）；
-//! 属性 / 等级区间 / 闪光 / 排序走 change（Dioxus 版等级区间同样是 oninput）。
+//! 事件用 tairitsu 原生绑定：搜索框与等级区间逐字过滤（oninput，与 Dioxus 版一致）；
+//! 属性 / 闪光 / 排序三个原生下拉走 change。
+//! 筛选栏的输入框是 hikari `Input` 的裸形态，三个下拉是 hikari `Select` 的原生
+//! 形态（真的 `<select>`，平台自己的菜单）；旧类名和回归钩子落在元素上。
 
-use hikari_components::{Button, ButtonProps};
+use hikari_components::{
+    Button, ButtonProps, Input, InputProps, Select, SelectOption, SelectProps,
+};
 use tairitsu_macros::{component, rsx};
 use tairitsu_vdom::VNode;
 
@@ -458,6 +462,25 @@ pub fn PokemonStorage(state: Box<AppState>) -> VNode {
     let shiny_state = st.clone();
     let sort_state = st.clone();
     let clear_state = st.clone();
+    // 三个原生下拉的选项（hikari `Select` 的 `native` 形态）：与旧版的 `<option>` 一一对应。
+    let option = |value: &str, label: &str| SelectOption {
+        value: value.to_string(),
+        label: label.to_string(),
+        disabled: false,
+    };
+    let mut type_options = vec![option("", "全部属性")];
+    type_options.extend(POKEMON_TYPES.iter().map(|t| option(t, t)));
+    let shiny_options = vec![
+        option("", "全部"),
+        option("shiny", "仅闪光"),
+        option("normal", "非闪光"),
+    ];
+    let sort_options = vec![
+        option("oldest", "取得较早优先"),
+        option("newest", "最近取得优先"),
+        option("level_asc", "等级从低到高"),
+        option("level_desc", "等级从高到低"),
+    ];
     let err_block = match &level_err {
         Some(msg) => {
             let m = msg.clone();
@@ -520,83 +543,95 @@ pub fn PokemonStorage(state: Box<AppState>) -> VNode {
                         div { class: "storage-search-bar",
                             // 搜索逐字过滤（oninput，对齐 Dioxus 版）：事件带整字段值，
                             // 不再挂 change，失焦时不会重复触发一次。
-                            input {
-                                class: "storage-search-input",
-                                r#type: "text",
-                                placeholder: "搜索名字 / 昵称",
-                                value: search_value,
-                                "data-test-st-search": "1",
-                                oninput: move |e: tairitsu_vdom::InputEvent| {
-                                    set_filter(&search_state, "search", &e.value)
-                                }
-                            }
+                            { Input(InputProps {
+                                bare: true,
+                                class: "storage-search-input".to_string(),
+                                input_type: Some("text".to_string()),
+                                placeholder: Some("搜索名字 / 昵称".to_string()),
+                                model_value: search_value,
+                                attrs: vec![("data-test-st-search".to_string(), "1".to_string())],
+                                // hikari `Input` 的 `oninput` 直接给整字段值。
+                                oninput: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
+                                    set_filter(&search_state, "search", &value)
+                                })),
+                                ..Default::default()
+                            }) }
                             div { class: "storage-filter-fields",
                                 label {
                                     "属性"
-                                    select {
-                                        value: type_value,
-                                        "data-test-st-type": "1",
-                                        onchange: move |e: tairitsu_vdom::ChangeEvent| {
-                                            set_filter(&type_state, "type", &e.value)
-                                        },
-                                        option { value: "", "全部属性" }
-                                        for i in 0..POKEMON_TYPES.len() {
-                                            {
-                                                let t = POKEMON_TYPES[i];
-                                                let v = t;
-                                                rsx! { option { value: v, "{t}" } }
-                                            }
-                                        }
-                                    }
+                                    { Select(SelectProps {
+                                        native: true,
+                                        model_value: type_value,
+                                        options: type_options,
+                                        attrs: vec![("data-test-st-type".to_string(), "1".to_string())],
+                                        on_value_change: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
+                                            set_filter(&type_state, "type", &value)
+                                        })),
+                                        ..Default::default()
+                                    }) }
                                 }
                                 label {
                                     "最低等级"
-                                    input {
-                                        r#type: "number", min: "1", step: "1",
-                                        placeholder: "不限",
-                                        value: min_value,
-                                        "data-test-st-min": "1",
-                                        onchange: move |e: tairitsu_vdom::ChangeEvent| {
-                                            set_filter(&min_state, "min", &e.value)
-                                        }
-                                    }
+                                    { Input(InputProps {
+                                        bare: true,
+                                        input_type: Some("number".to_string()),
+                                        placeholder: Some("不限".to_string()),
+                                        model_value: min_value,
+                                        attrs: vec![
+                                            ("min".to_string(), "1".to_string()),
+                                            ("step".to_string(), "1".to_string()),
+                                            ("data-test-st-min".to_string(), "1".to_string()),
+                                        ],
+                                        // 与 Dioxus 版一致：逐字过滤（oninput），不是失焦才提交。
+                                        oninput: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
+                                            set_filter(&min_state, "min", &value)
+                                        })),
+                                        ..Default::default()
+                                    }) }
                                 }
                                 label {
                                     "最高等级"
-                                    input {
-                                        r#type: "number", min: "1", step: "1",
-                                        placeholder: "不限",
-                                        value: max_value,
-                                        onchange: move |e: tairitsu_vdom::ChangeEvent| {
-                                            set_filter(&max_state, "max", &e.value)
-                                        }
-                                    }
+                                    { Input(InputProps {
+                                        bare: true,
+                                        input_type: Some("number".to_string()),
+                                        placeholder: Some("不限".to_string()),
+                                        model_value: max_value,
+                                        attrs: vec![
+                                            ("min".to_string(), "1".to_string()),
+                                            ("step".to_string(), "1".to_string()),
+                                            ("data-test-st-max".to_string(), "1".to_string()),
+                                        ],
+                                        // 与 Dioxus 版一致：逐字过滤（oninput）。
+                                        oninput: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
+                                            set_filter(&max_state, "max", &value)
+                                        })),
+                                        ..Default::default()
+                                    }) }
                                 }
                                 label {
                                     "闪光"
-                                    select {
-                                        value: shiny_value,
-                                        onchange: move |e: tairitsu_vdom::ChangeEvent| {
-                                            set_filter(&shiny_state, "shiny", &e.value)
-                                        },
-                                        option { value: "", "全部" }
-                                        option { value: "shiny", "仅闪光" }
-                                        option { value: "normal", "非闪光" }
-                                    }
+                                    { Select(SelectProps {
+                                        native: true,
+                                        model_value: shiny_value,
+                                        options: shiny_options,
+                                        on_value_change: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
+                                            set_filter(&shiny_state, "shiny", &value)
+                                        })),
+                                        ..Default::default()
+                                    }) }
                                 }
                                 label {
                                     "排序"
-                                    select {
-                                        value: sort_value,
-                                        "data-test-st-sort": "1",
-                                        onchange: move |e: tairitsu_vdom::ChangeEvent| {
-                                            set_filter(&sort_state, "sort", &e.value)
-                                        },
-                                        option { value: "oldest", "取得较早优先" }
-                                        option { value: "newest", "最近取得优先" }
-                                        option { value: "level_asc", "等级从低到高" }
-                                        option { value: "level_desc", "等级从高到低" }
-                                    }
+                                    { Select(SelectProps {
+                                        native: true,
+                                        model_value: sort_value,
+                                        options: sort_options,
+                                        attrs: vec![("data-test-st-sort".to_string(), "1".to_string())],
+                                        on_value_change: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
+                                            set_filter(&sort_state, "sort", &value)
+                                        })),
+                                        ..Default::default()
+                                    }) }
                                 }
                                 { crate::button::hooked(tairitsu_macros::rsx! { Button {
                                     class: ("select-action-btn").to_string(),

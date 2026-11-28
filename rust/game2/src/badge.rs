@@ -5,8 +5,9 @@
 //! 旧规则照常生效；hikari 的徽章表对它整表退回（`styles/main.scss` 的
 //! `hikari-reset` 分层）。
 //!
-//! hikari `Badge` 没有 `class` 属性（和 `Button` 一样没有透传），所以旧类名是
-//! 补在组件产出的根元素上的：它经 `VElement` 搭出来，类名在 `VElement::class` 里。
+//! hikari `Badge` 没有 `class` 属性，也不收 `attrs`（`Button` 两者都有，徽章没有），
+//! 所以旧类名是补在组件产出的根元素上的：它经 `VElement` 搭出来，类名在
+//! `VElement::class` 里。
 
 use hikari_components::{Badge, BadgeProps};
 use tairitsu_vdom::VNode;

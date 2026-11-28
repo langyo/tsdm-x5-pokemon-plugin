@@ -2,8 +2,10 @@
 //!
 //! 2 行 × 3 列：有宠物的格子是精灵图 + 等级标 + 战斗/异常状态角标，空位是
 //! 灰叉；悬浮显示详情 tooltip（HP / EXP 条 + 技能表）。结构、类名与旧版
-//! 完全一致，样式走 game.css（.pm-mini-*）。
+//! 完全一致，样式走 game.css（.pm-mini-*）。格子本身是 hikari `Button`（指针进出
+//! 走它的 `onmouseenter` / `onmouseleave`），hikari 的按钮表对它整表退回。
 
+use hikari_components::{Button, ButtonProps};
 use tairitsu_macros::rsx;
 use tairitsu_vdom::VNode;
 
@@ -117,12 +119,11 @@ fn slot(
     };
     rsx! {
         div { class: "pm-mini-slot-wrapper",
-            button {
-                r#type: "button",
-                class: slot_cls,
-                onclick: move |_| on_select(index),
-                onmouseenter: move |_| hover_enter(Some(index)),
-                onmouseleave: move |_| hover_leave(None),
+            Button {
+                class: (slot_cls).to_string(),
+                onclick: crate::button::click(move || on_select(index)),
+                onmouseenter: crate::button::hover(move || hover_enter(Some(index))),
+                onmouseleave: crate::button::hover(move || hover_leave(None)),
                 img { class: "pm-mini-sprite", src: sprite, alt: alt }
                 if pm.is_shiny || pm.is_legendary {
                     span { class: "pm-mini-marks",

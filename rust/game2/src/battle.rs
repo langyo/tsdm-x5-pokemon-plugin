@@ -16,7 +16,7 @@
 
 use std::rc::Rc;
 
-use hikari_components::{Button, ButtonProps};
+use hikari_components::{Button, ButtonProps, Textarea, TextareaProps};
 use tairitsu_macros::{component, rsx};
 use tairitsu_vdom::VNode;
 
@@ -479,10 +479,9 @@ fn item_card_enter(state: &AppState, key: ItemCardKey, client_x: i32, client_y: 
             class: "battle-item-tooltip",
             x: client_x as f64 - BATTLE_ITEM_TOOLTIP_WIDTH / 2.0,
             y: client_y as f64 + 30.0,
-            in_place_owner: None,
             content: Rc::new(move || match find_card(&lookup, &my, loading, key) {
                 Some(card) => battle_item_tooltip_content(&card),
-                None => VNode::empty(),
+                None => VNode::default(),
             }),
         },
     );
@@ -687,8 +686,9 @@ fn find_card(
 /// 挂在应用根部（`crate::hover_tip`，正文见 [`battle_item_tooltip_content`]），
 /// 详情弹窗渲染在页面层（[`battle_item_details_modal`]）。
 ///
-/// 有意是原生 `button` 而不是 hikari `Button`：卡片要 `mouseenter` / `mouseleave`
-/// （hikari `Button` 只接 `onclick`），与迷你格的格子同一处理。
+/// 卡片是 hikari `Button`：指针进出走它的 `onmouseenter` / `onmouseleave`，旧版按钮上的
+/// `aria-label` / `aria-disabled` / `data-test-*` 走 `attrs`；观感仍由 game.css 的
+/// `.battle-item-card` 给（hikari 的按钮表对它整表退回，见 `button.rs`）。
 fn battle_item_card(st: &AppState, card: &ItemCard) -> VNode {
     let card_cls = if card.disabled {
         "battle-item-card disabled"
@@ -706,6 +706,11 @@ fn battle_item_card(st: &AppState, card: &ItemCard) -> VNode {
     } else {
         format!("item-{}", card.use_id)
     };
+    let card_attrs: Vec<(String, String)> = vec![
+        ("aria-label".to_string(), aria_label),
+        ("aria-disabled".to_string(), aria_disabled.to_string()),
+        ("data-test-bt-item-card".to_string(), hook),
+    ];
     let qty = card.qty.to_string();
     let busy = card.busy;
     let key = card.key;
@@ -714,18 +719,15 @@ fn battle_item_card(st: &AppState, card: &ItemCard) -> VNode {
     let leave_state = st.clone();
     rsx! {
         div { class: "battle-item-card-wrapper",
-            button {
-                r#type: "button",
-                class: card_cls,
-                "aria-label": aria_label,
-                "aria-disabled": aria_disabled,
-                "data-test-bt-item-card": hook,
+            Button {
+                class: (card_cls).to_string(),
                 disabled: busy,
-                onclick: move |_| open_item_details(&click_state, key),
-                onmouseenter: move |e: tairitsu_vdom::MouseEvent| {
+                attrs: card_attrs,
+                onclick: crate::button::click(move || open_item_details(&click_state, key)),
+                onmouseenter: Some(tairitsu_vdom::EventHandler::new(move |e: tairitsu_vdom::MouseEvent| {
                     item_card_enter(&enter_state, key, e.client_x, e.client_y)
-                },
-                onmouseleave: move |_| item_card_leave(&leave_state),
+                })),
+                onmouseleave: crate::button::hover(move || item_card_leave(&leave_state)),
                 div { class: "battle-item-icon",
                     img { src: image_src, alt: alt }
                 }
@@ -1615,10 +1617,20 @@ fn battle_scene(
                 } else {
                     "skill-selection-pp"
                 };
+                // 旧版按钮上的两个属性：回归脚本按 `data-testid="pp-skill-{id}"` 找技能，
+                // `aria-disabled` 跟 `disabled` 同步（旧版布尔属性序列化成 "true" / "false"）。
+                let row_attrs: Vec<(String, String)> = vec![
+                    ("data-testid".to_string(), format!("pp-skill-{skill_id}")),
+                    (
+                        "aria-disabled".to_string(),
+                        if loading { "true" } else { "false" }.to_string(),
+                    ),
+                ];
                 rows.push(rsx! {
                     Button {
                         class: ("skill-selection-item").to_string(),
                         disabled: loading,
+                        attrs: row_attrs,
                         onclick: crate::button::click(move || use_item_on_skill(&row_state, item_id, skill_id)),
                         div { class: "skill-selection-info",
                             span { class: "skill-selection-name", "{name}" }
@@ -1724,13 +1736,20 @@ fn battle_scene(
                         }
                     }
                     label { "for": "battle-share-text", "可贴到论坛的战报" }
-                    textarea {
-                        id: "battle-share-text",
-                        "data-test-bt-log-text": "1",
-                        readonly: true,
-                        rows: "5",
-                        "{bbcode}"
-                    }
+                    // hikari `Textarea` 的裸形态：只出 `<textarea>`，`id` / 回归钩子 /
+                    // 只读走 `attrs`（tairitsu 把 textarea 的 `value` 写成实时属性，
+                    // 与旧版的子文本相同）。
+                    { Textarea(TextareaProps {
+                        bare: true,
+                        model_value: bbcode,
+                        rows: 5,
+                        attrs: vec![
+                            ("id".to_string(), "battle-share-text".to_string()),
+                            ("data-test-bt-log-text".to_string(), "1".to_string()),
+                            ("readonly".to_string(), "readonly".to_string()),
+                        ],
+                        ..Default::default()
+                    }) }
                     { crate::button::hooked(tairitsu_macros::rsx! { Button {
                         class: ("btn btn-primary").to_string(),
                         onclick: crate::button::click(move || copy_log(&copy_state)),

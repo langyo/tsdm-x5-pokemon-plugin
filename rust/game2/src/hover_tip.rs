@@ -6,19 +6,18 @@
 //! 指针进入时记下坐标，挂出一个 `position: fixed`、内联 `left` / `top`、
 //! `pointer-events: none` 的 div，指针离开时摘掉。
 //!
-//! 端口把它们收成应用级的一席（`AppState::hover_tip`）。面板是 `Popover`，零尺寸
-//! 锚点加 `BottomStart`、偏移 0，左上角正好落在各页自己算出的点上；`class` 给旧版
-//! 的类名，底色、阴影、内边距、宽度上下限、层叠和 `pointer-events: none` 都是
-//! game.css 里那条旧规则给的。不要背板、不要 Esc：它只是跟着指针的一层说明。各页
-//! 只管三件事：定位函数、正文、进入 / 离开时调用 [`show`] / [`hide`]。
+//! 端口把它们收成应用级的一席（`AppState::hover_tip`），面板一律挂在应用根部
+//! （[`provider`]）：旧版卡片外面没有变换，固定定位就是视口坐标；落点由各页自己
+//! 算好。面板是 `Popover`，零尺寸锚点加 `BottomStart`、偏移 0，左上角正好落在那个
+//! 点上；`class` 给旧版的类名，底色、阴影、内边距、宽度上下限、层叠和
+//! `pointer-events: none` 都是 game.css 里那条旧规则给的。不要背板、不要 Esc、
+//! 也不要「点外部关闭」（`close_on_backdrop: false`，hikari 的 Popover 只在它开着
+//! 时装外部点击的护盾）：旧版的提示只跟指针走，指针离开才收。各页只管三件事：
+//! 定位函数、正文、进入 / 离开时调用 [`show`] / [`hide`]。
 //!
-//! 提示挂在哪儿有两种，按旧版把它画在哪儿来定：
-//! - 挂到应用根部（[`provider`]）：旧版卡片外面没有变换，固定定位就是视口坐标。
-//!   装备槽 / 物品栏卡片、战斗道具卡是这样。
-//! - 就地渲染（[`surface_for`]）：旧版把提示画在带 `transform` 的卡片里，固定定位
-//!   于是相对那张卡片的内边距盒落位。商店瓦片是这样——悬停时瓦片上移 2px，提示的
-//!   内联 `left` / `top` 是按视口算的，实际却落在「瓦片左上角 + 那两个数」的位置
-//!   （Dioxus 版的实际效果，端口照搬；见 `HoverTip::in_place_owner`）。
+//! 商店瓦片的提示旧版曾画在瓦片里面：瓦片悬停时上移（带 `transform`），固定定位
+//! 于是相对瓦片落位，提示掉到瓦片下方。旧版已把它挪到瓦片外面（同级的
+//! `.shop-tile-cell` 包一层 `display: contents`），端口一律挂根部，两边一致。
 //!
 //! 两处旧版提示没有挪过来：侧栏迷你格的 `.pm-mini-tooltip` 和战斗页玩家块的
 //! `.pokemon-tooltip` 是 CSS 就地定位的（前者 `position: fixed` 不带偏移、留在流内
@@ -29,12 +28,8 @@
 //! - 气泡只有一段文字（`text` 属性），装不下旧版的内容（图标 + 名称 + 描述 +
 //!   加成标签 + 一行提示）；
 //! - 它按触发元素的盒子居中锚定，还要把触发元素包进 `span.hk-tooltip-wrapper` /
-//!   `span.hk-tooltip-trigger`；旧版跟指针走，卡片外面什么也不多包；
-//! - 在 wasm32-wasip2 上它不出现：hikari 只在 `wasm32-unknown-unknown` 上编译
-//!   web 平台，这个目标是 stub（`platform/stub.rs`——`set_timeout` 丢掉回调、
-//!   `query_selector` / `get_bounding_client_rect` 恒为 None），延迟显示的计时器
-//!   不会触发，触发的盒子也量不到（2026-11-28 实测：悬停两秒后气泡仍是
-//!   `opacity: 0`）。`Popover` 不碰平台层，位置全由 `anchor` 给。
+//!   `span.hk-tooltip-trigger`；旧版跟指针走，卡片外面什么也不多包。
+//! - `Popover` 不碰平台层，位置全由 `anchor` 给。
 
 use std::rc::Rc;
 
@@ -88,23 +83,10 @@ fn surface(tip: &HoverTip) -> VNode {
     })
 }
 
-/// 应用根部常驻的一席：有卡片被悬浮、且那张卡片不自己渲染提示时才出节点
-/// （旧版 `if *show_tooltip.read() { … }`）。
+/// 应用根部常驻的一席：有卡片被悬浮才出节点（旧版 `if *show_tooltip.read() { … }`）。
 pub fn provider(state: &AppState) -> Option<VNode> {
     let tip = state.hover_tip.get()?;
-    if tip.in_place_owner.is_some() {
-        return None;
-    }
     Some(surface(&tip))
-}
-
-/// 就地渲染：当前的提示属于下标为 `owner` 的卡片时，给出它的面板，由那张卡片放在
-/// 自己里面（`HoverTip::in_place_owner`）。卡片外面 hikari 还包一层
-/// `div[data-hk-popout-layer]`，皮肤把它设成 `display: contents`，面板于是和旧版
-/// 一样直接落在卡片里（`styles/main.scss`）。
-pub fn surface_for(state: &AppState, owner: usize) -> Option<VNode> {
-    let tip = state.hover_tip.get()?;
-    (tip.in_place_owner == Some(owner)).then(|| surface(&tip))
 }
 
 // ---------------------------------------------------------------------------
@@ -121,7 +103,6 @@ pub fn show_equipment(state: &AppState, item: EquipmentItem, client_x: i32, clie
             class: "equipment-tooltip-inline",
             x,
             y,
-            in_place_owner: None,
             content: Rc::new(move || equipment_content(&item)),
         },
     );
@@ -166,22 +147,6 @@ fn equipment_content(item: &EquipmentItem) -> VNode {
     } else {
         None
     };
-    let hint_node = match hint {
-        Some(text) => {
-            let text = text.to_string();
-            rsx! {
-                div { class: "tooltip-equipped-hint",
-                    {Icon(IconProps {
-                        name: Some(IconName::TriangleAlert),
-                        size: Some(12),
-                        class: Some("lucide-inline".to_string()),
-                    })}
-                    "{text}"
-                }
-            }
-        }
-        None => VNode::empty(),
-    };
 
     let mut nodes: Vec<VNode> = Vec::with_capacity(4);
     nodes.push(rsx! {
@@ -202,6 +167,20 @@ fn equipment_content(item: &EquipmentItem) -> VNode {
             }
         }
     });
-    nodes.push(hint_node);
+    // 没有提示行就不出节点（`VNode::empty()` 是一个空文本节点，会落进 DOM）。
+    if let Some(text) = hint {
+        let text = text.to_string();
+        nodes.push(rsx! {
+            div { class: "tooltip-equipped-hint",
+                {Icon(IconProps {
+                    name: Some(IconName::TriangleAlert),
+                    size: Some(12),
+                    class: Some("lucide-inline".to_string()),
+                })}
+                "{text}"
+            }
+        });
+    }
+
     VNode::Fragment(nodes)
 }

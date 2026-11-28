@@ -546,15 +546,9 @@ impl EquipmentItem {
 pub struct HoverTip {
     /// 旧版提示根节点的类：game.css 里那条规则照常给观感。
     pub class: &'static str,
-    /// 提示左上角，由各页自己的定位函数算好。挂到应用根部时是视口坐标；就地渲染
-    /// （`in_place_owner`）时是所在卡片的内边距盒坐标——见那里的说明。
+    /// 提示左上角的视口坐标，由各页自己的定位函数算好（面板挂在应用根部）。
     pub x: f64,
     pub y: f64,
-    /// `Some(卡片下标)`：由那张卡片自己就地渲染（`hover_tip::surface_for`），不挂到
-    /// 应用根部。旧版把提示画在卡片里面，而卡片带 `transform`（商店瓦片悬停时上移）：
-    /// 固定定位的提示于是相对卡片的内边距盒落位，而不是相对视口——旧版的实际效果
-    /// 就是这样，端口照搬。
-    pub in_place_owner: Option<usize>,
     /// 正文：每次渲染重新生成，页面数据变了内容跟着变（旧版读的是当前信号）。
     pub content: std::rc::Rc<dyn Fn() -> tairitsu_vdom::VNode>,
 }

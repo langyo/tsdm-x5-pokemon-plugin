@@ -8,7 +8,7 @@
 //! 未接入：装备 / 技能标签页、努力值计算器、进化路径与进化弹窗——这些依赖
 //! 各自端点的写流程，随后续阶段补齐；对应按钮不渲染，避免给出无法完成的入口。
 
-use hikari_components::{Button, ButtonProps};
+use hikari_components::{Button, ButtonProps, Input, InputProps};
 use tairitsu_macros::{component, rsx};
 use tairitsu_vdom::VNode;
 
@@ -1368,20 +1368,24 @@ fn stats_panel(
         let cancel_state = st.clone();
         rsx! {
             div { class: "pokemon-name-edit-wrapper",
-                input {
-                    class: "pokemon-name-input",
-                    "aria-label": "宠物昵称",
-                    value: edit_value,
-                    maxlength: NICKNAME_MAX,
-                    placeholder: "输入昵称（最多 14 字）",
+                // hikari `Input` 的裸形态：`oninput` 直接给整字段值。
+                { Input(InputProps {
+                    bare: true,
+                    class: "pokemon-name-input".to_string(),
+                    placeholder: Some("输入昵称（最多 14 字）".to_string()),
+                    model_value: edit_value.to_string(),
                     disabled: saving,
-                    "data-test-my-pm-nick-input": "1",
-                    oninput: move |e: tairitsu_vdom::InputEvent| {
+                    attrs: vec![
+                        ("aria-label".to_string(), "宠物昵称".to_string()),
+                        ("maxlength".to_string(), NICKNAME_MAX.to_string()),
+                        ("data-test-my-pm-nick-input".to_string(), "1".to_string()),
+                    ],
+                    oninput: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
                         // 只记草稿值，不重渲染（输入框是受控的，重渲染会把
                         // 光标顶回末尾）。
-                        input_state.my_pm.edit_value.inner().set(e.value.clone());
-                    },
-                    onkeydown: move |e: tairitsu_vdom::KeyboardEvent| {
+                        input_state.my_pm.edit_value.inner().set(value);
+                    })),
+                    onkeydown: Some(tairitsu_vdom::EventHandler::new(move |e: tairitsu_vdom::KeyboardEvent| {
                         // 对齐 Dioxus 版 handle_key_down：回车提交（空昵称在
                         // submit_rename 里拦下）、Esc 取消；保存中忽略按键。
                         if saving {
@@ -1392,8 +1396,9 @@ fn stats_panel(
                         } else if e.key == "Escape" {
                             cancel_edit(&key_state);
                         }
-                    }
-                }
+                    })),
+                    ..Default::default()
+                }) }
                 div { class: "edit-actions-inline",
                     { crate::button::hooked(tairitsu_macros::rsx! { Button {
                         class: ("edit-action-btn save").to_string(),
@@ -2127,17 +2132,22 @@ fn ev_calculator_modal(st: &AppState) -> VNode {
             let cell_state = st.clone();
             rsx! {
                 div { class: "ev-cell",
-                    input {
-                        class: "ev-input",
-                        r#type: "number",
-                        min: "0",
-                        max: "255",
-                        value: value,
-                        "data-test-ev-input": attr,
-                        oninput: move |e: tairitsu_vdom::InputEvent| {
-                            set_ev_value(&cell_state, i, true, &e.value);
-                        }
-                    }
+                    // hikari `Input` 的裸形态（数字框）：`oninput` 直接给整字段值。
+                    { Input(InputProps {
+                        bare: true,
+                        class: "ev-input".to_string(),
+                        input_type: Some("number".to_string()),
+                        model_value: value,
+                        attrs: vec![
+                            ("min".to_string(), "0".to_string()),
+                            ("max".to_string(), "255".to_string()),
+                            ("data-test-ev-input".to_string(), attr),
+                        ],
+                        oninput: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
+                            set_ev_value(&cell_state, i, true, &value);
+                        })),
+                        ..Default::default()
+                    }) }
                 }
             }
         })

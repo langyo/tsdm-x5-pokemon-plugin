@@ -5,10 +5,12 @@
 //! 所以换前换后计算样式一致。文字和图标作为子节点直接传进去——不用 `label`
 //! 属性，那样 hikari 会多包一层 `span.hk-btn-label`。
 //!
-//! hikari `Button` 没有属性透传（其头注释列的 delta），而回归脚本靠按钮上的
-//! `data-test-*` 找它们，旧标记里的 `title`、`aria-label` 也要留着。tairitsu 的
-//! `VElement::attributes` 是公开的——rsx 自己也是往里写——所以属性补在组件产出的
-//! 根元素上，[`hooked`] 是这件事的写法：
+//! hikari `Button` 自带属性透传（`attrs`）和 `onmouseenter` / `onmouseleave`。
+//! 回归脚本靠按钮上的 `data-test-*` 找它们，旧标记里的 `title`、`aria-label`
+//! 也要留着。[`hooked`] 早于 `attrs` 出现：属性补在组件产出的根元素上
+//! （tairitsu 的 `VElement::attributes` 是公开的——rsx 自己也是往里写），
+//! 名字是 `&'static str`、一处写完，所以既有的调用点沿用这个写法；新写的
+//! 直接传 `attrs`（[`hover`] 是悬停处理器的写法）：
 //!
 //! ```text
 //! { crate::button::hooked(tairitsu_macros::rsx! { Button {
@@ -24,6 +26,12 @@ use tairitsu_vdom::{EventHandler, MouseEvent, VElement, VNode};
 
 /// 「点了就做」→ hikari `Button` 要的处理器。旧按钮的处理器多半不看事件。
 pub fn click(run: impl Fn() + 'static) -> Option<EventHandler<MouseEvent>> {
+    Some(EventHandler::new(move |_event: MouseEvent| run()))
+}
+
+/// 「指针离开就做」→ hikari `Button` 的 `onmouseleave`。要看坐标的 `onmouseenter`
+/// 自己写 `EventHandler::new`（进卡片时要读 `client_x` / `client_y`）。
+pub fn hover(run: impl Fn() + 'static) -> Option<EventHandler<MouseEvent>> {
     Some(EventHandler::new(move |_event: MouseEvent| run()))
 }
 

@@ -279,15 +279,6 @@
   z-index: 999;
 }
 
-// 就地渲染的提示（商店瓦片）：旧版把 `div.shop-tile-tooltip` 直接画在瓦片里，瓦片
-// 悬停时带 `transform`，固定定位的提示于是相对瓦片的内边距盒落位。hikari 在面板
-// 外面多包一层 `div[data-hk-popout-layer]`——它是常规流里的盒子，会在瓦片（纵向
-// flex、带 gap）里多占一格。设成 `display: contents` 后这层不生成盒子，面板和旧版
-// 一样直接落在瓦片里，也不参与瓦片的布局。
-.shop-tile > [data-hk-popout-layer] {
-  display: contents;
-}
-
 // 旧版把「点里面不关」写在容器上（面板内边距那两条 4px 也算里面）。hikari 的面板
 // 没有事件槽，拦截落在它的直接子节点 `.popup-menu` 上；这里给菜单加一块铺满面板
 // 内边距盒的透明命中区，让那两条也算点在菜单上。面板带内联 transform，自成层叠

@@ -569,8 +569,96 @@ async function stepPokemonCenter() {
   }
 }
 
+// 页签条的读数。几何与配色是主题 / 字体 / 视口给的，绝对值写死在别的环境
+// （不同主题、有滚动条、不同字体）会红成假失败；这里把「与 Dioxus 版逐项相同」
+// 落成同一次运行里的对比——那正是这条断言要保的东西。坐标按页签菜单的左上角
+// 折算，滚动位置不同也不影响比较。
+const readTabLabels = () =>
+  evaljs(() => {
+    const round = (v) => Math.round(v * 10) / 10;
+    const menu = document.querySelector('.mypm-tab-menu');
+    const origin = menu.getBoundingClientRect();
+    const labels = Array.from(document.querySelectorAll('.mypm-tab')).map((b) => {
+      // 标签文字所在的 span：按内容找，不按类找——#179 那个缺陷正是让标签文字
+      // 落进一个还带着 `tab-arrow` 的节点里，按 `:not(.tab-arrow)` 去找会把
+      // 出问题的节点跳过，断言就变成恒真。
+      const spans = Array.from(b.querySelectorAll('span')).map((sp) => ({
+        text: (sp.textContent ?? '').trim(),
+        cls: sp.className,
+      }));
+      const label = spans.find((sp) => sp.text !== '>' && sp.text !== '<') ?? {
+        text: (b.textContent ?? '').trim(),
+        cls: b.className,
+      };
+      const spanInDom = Array.from(b.querySelectorAll('span')).find(
+        (sp) => (sp.textContent ?? '').trim() === label.text,
+      ) ?? b;
+      const cs = getComputedStyle(spanInDom);
+      const r = spanInDom.getBoundingClientRect();
+      return {
+        cls: label.cls,
+        text: label.text,
+        arrows: spans.filter((sp) => sp.cls.includes('tab-arrow')).length,
+        color: cs.color,
+        weight: cs.fontWeight,
+        rect: [r.x - origin.x, r.y - origin.y, r.width, r.height].map(round),
+      };
+    });
+    return {
+      menu: [origin.width, origin.height].map(round),
+      labels,
+    };
+  });
+
+// Dioxus 版（`&ui=v1`）的同一读数，读完回到 tairitsu 版。
+async function readDioxusTabLabels() {
+  await goto(`${BASE}/plugin.php?id=pokemon:game&ui=v1&t=${Date.now()}`);
+  await waitFor(
+    async () => await evaljs(() => document.querySelectorAll('.nav-link').length > 0),
+    20000,
+    'Dioxus 主导航',
+  );
+  await evaljs(() => {
+    const target = [...document.querySelectorAll('.nav-link')].find((n) =>
+      (n.textContent ?? '').includes('个人中心'),
+    );
+    target?.click();
+  });
+  await waitFor(
+    async () => await evaljs(() => !!document.querySelector('.mypm-tab')),
+    20000,
+    'Dioxus 我的宠物',
+  );
+  await evaljs(() => {
+    const tabs = [...document.querySelectorAll('.mypm-tab')];
+    (tabs[2] ?? tabs.at(-1))?.click();
+  });
+  await waitFor(
+    async () => await evaljs(() => !!document.querySelector('.skills-grid')),
+    20000,
+    'Dioxus 技能页',
+  );
+  await sleep(700);
+  const reading = await readTabLabels();
+  await goto(`${BASE}/plugin.php?id=pokemon:game&ui=v2&t=${Date.now()}`);
+  await waitFor(
+    async () => await evaljs(() => !!document.querySelector('[data-test-nav]')),
+    25000,
+    '回到 tairitsu 版',
+  );
+  return reading;
+}
+
 async function stepMyPokemon() {
   console.log('[4] 我的宠物（属性页）');
+  // 先读 Dioxus 版的页签条（本步骤末尾拿它做逐项对比）。读不到就跳过对比，
+  // 不让「旧版入口不可用」变成本步骤的失败。
+  let dioxusTabs = null;
+  try {
+    dioxusTabs = await readDioxusTabLabels();
+  } catch (e) {
+    console.log(`  - Dioxus 版页签读数不可得（${e.message}），页签对比跳过`);
+  }
   await navTo('my-pokemon');
   const boot = await evaljs(() => ({
     panic: document.getElementById('app')?.getAttribute('data-panic') ?? null,
@@ -830,6 +918,55 @@ async function stepMyPokemon() {
   // 技能标签页（只读断言：卡片渲染 + 卡片弹出菜单 + 弹窗列表 + 关闭）
   await evaljs(() => document.querySelector('[data-test-my-pm-tab="skills"]')?.click());
   await waitFor(async () => (await evaljs(() => !!document.querySelector('.skills-grid'))), 15000, '技能页');
+  // 页签条在点击后的下一帧才重渲染：等它反映切换后再读标签。
+  await waitFor(
+    async () =>
+      await evaljs(() => {
+        const skills = document.querySelector('[data-test-my-pm-tab="skills"]');
+        const equip = document.querySelector('[data-test-my-pm-tab="equipment"]');
+        return !!skills?.classList.contains('active') && !equip?.classList.contains('active');
+      }),
+    15000,
+    '技能页签变为活动',
+  );
+  // 标签的 color / font-weight 带过渡，等它走完再读。
+  await sleep(700);
+  // 切到「技能」后「属性」页签从活动变为非活动：两个箭头 span 没了，diff 把原先是
+  // 左箭头的节点复用给标签，那个节点必须去掉箭头的类。tairitsu 的 applier 曾把「类被
+  // 清空」的 UpdateClass 整条丢掉（celestia-island/tairitsu#179），标签就留在箭头的
+  // 颜色和 2px 偏移上。下面的读数与 Dioxus 版逐项相同。
+  const portTabs = await readTabLabels();
+  const tabLabels = portTabs.labels;
+  // 标签文字所在的节点不带任何类（带着箭头类就会被箭头的 margin / 颜色带偏）；
+  // 箭头只属于当前活动的那一页签，另外两页签一个都不该有。
+  ok(
+    '切换页签后页签标签不带残留的类',
+    tabLabels.length === 3 && tabLabels.every((t) => t.cls === ''),
+    JSON.stringify(tabLabels.map((t) => ({ text: t.text, cls: t.cls }))),
+  );
+  ok(
+    '箭头只出现在活动页签上',
+    JSON.stringify(tabLabels.map((t) => t.arrows)) === JSON.stringify([0, 0, 2]),
+    JSON.stringify(tabLabels.map((t) => ({ text: t.text, arrows: t.arrows }))),
+  );
+  if (dioxusTabs && dioxusTabs.labels.length === 3) {
+    const style = (t) => [t.color, t.weight];
+    ok(
+      '页签标签的颜色与字重和 Dioxus 版逐项相同',
+      JSON.stringify(tabLabels.map(style)) === JSON.stringify(dioxusTabs.labels.map(style)),
+      JSON.stringify({ port: tabLabels.map(style), dioxus: dioxusTabs.labels.map(style) }),
+    );
+    // 三个标签在页签菜单里的相对位置与尺寸：Dioxus 版怎么摆，端口就得怎么摆。
+    // 带着箭头类的标签会被箭头的 margin 挪开，所以这一条同时盯住「类被清空」。
+    const geometry = (t) => t.rect;
+    ok(
+      '三个页签标签的位置与尺寸和 Dioxus 版逐项相同',
+      JSON.stringify(tabLabels.map(geometry)) === JSON.stringify(dioxusTabs.labels.map(geometry)),
+      JSON.stringify({ port: tabLabels.map(geometry), dioxus: dioxusTabs.labels.map(geometry) }),
+    );
+  } else {
+    skip('页签标签与 Dioxus 版逐项相同', 'Dioxus 版读数不可得（&ui=v1 不可用）');
+  }
   const skView = await evaljs(() => ({
     cards: document.querySelectorAll('[data-test-skill-card]').length,
     emptySlots: document.querySelectorAll('[data-test-skill-learn-slot]').length,
@@ -962,10 +1099,13 @@ async function stepStorage() {
     const levelsBefore = await evaljs(() => [...document.querySelectorAll('.storage-grid .pokemon-level')]
       .map((n) => Number(n.textContent?.replace(/\D+/g, '') ?? 0)));
     if (firstLevel > 0 && levelsBefore.length >= 2) {
+      // hikari `Input` 把 `oninput` 接在 DOM 的 input 事件上（`onchange` 才是
+      // change 事件）；端口两个等级框都挂在 `oninput`，所以这里派发 input。
+      // 派发 change 会在正确实现上什么都不触发——等待超时，检查形同不存在。
       await evaljs((min) => {
         const el = document.querySelector('[data-test-st-min]');
         el.value = String(min);
-        el.dispatchEvent(new Event('change', { bubbles: true }));
+        el.dispatchEvent(new Event('input', { bubbles: true }));
       }, firstLevel);
       await waitFor(
         async () => (await evaljs(() => document.querySelectorAll('.storage-grid [data-test-st-card]').length)) < levelsBefore.length,

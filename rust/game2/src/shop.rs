@@ -13,7 +13,7 @@
 
 use std::rc::Rc;
 
-use hikari_components::{Button, ButtonProps};
+use hikari_components::{Button, ButtonProps, Input, InputProps};
 use tairitsu_macros::{component, rsx};
 use tairitsu_vdom::VNode;
 
@@ -193,8 +193,8 @@ pub fn refresh(state: &ShopState) {
     crate::request_remount();
 }
 
-pub fn viewport_width_or_default() -> f64 {
-    crate::shop_logic::viewport_width().unwrap_or(1280.0)
+pub fn viewport_size_or_default() -> (f64, f64) {
+    crate::shop_logic::viewport_size().unwrap_or((1280.0, 720.0))
 }
 
 /// tooltip 估算高度（定位用，需与 .shop-tile-tooltip 的 CSS 尺寸一致）。
@@ -202,31 +202,27 @@ const ITEM_TOOLTIP_H: f64 = 130.0;
 const PET_TOOLTIP_H: f64 = 190.0;
 
 /// 指针进入瓦片：按光标位置算出提示落点，挂到应用级的悬浮提示上
-/// （`crate::hover_tip`，面板由 hikari `Popover` 承接）。提示由瓦片自己就地渲染
-/// （`in_place_owner`），原因见 `HoverTip::in_place_owner`。`content` 每次渲染时
-/// 生成正文，瓦片的数据在进入那一刻拷进闭包（旧版 `ShopItemTooltip { item:
-/// item.clone() }`）。
+/// （`crate::hover_tip`，面板由 hikari `Popover` 承接，挂在应用根部）。落点是视口
+/// 坐标，提示落在光标上方——旧版把提示画在瓦片里面，瓦片悬停时带 `transform`，
+/// 固定定位于是相对瓦片落位（提示掉到瓦片下方）；旧版已把提示挪到瓦片外面
+/// （`ShopItemTile` 的 `.shop-tile-cell` 包一层 `display: contents`），端口挂在
+/// 根部，效果相同。`content` 每次渲染时生成正文，瓦片的数据在进入那一刻拷进闭包
+/// （旧版 `ShopItemTooltip { item: item.clone() }`）。
 fn tooltip_enter(
     app: &AppState,
-    idx: usize,
     tooltip_h: f64,
     client_x: i32,
     client_y: i32,
     content: Rc<dyn Fn() -> VNode>,
 ) {
-    let (x, y) = shop_tooltip_position(
-        client_x as f64,
-        client_y as f64,
-        tooltip_h,
-        viewport_width_or_default(),
-    );
+    let (win_w, win_h) = viewport_size_or_default();
+    let (x, y) = shop_tooltip_position(client_x as f64, client_y as f64, tooltip_h, win_w, win_h);
     hover_tip::show(
         app,
         HoverTip {
             class: "shop-tile-tooltip",
             x,
             y,
-            in_place_owner: Some(idx),
             content,
         },
     );
@@ -506,21 +502,23 @@ fn FilterPopover(state: Box<ShopState>) -> VNode {
         div { class: "shop-filter-popover",
             label { class: "shop-filter-label", "按名称筛选" }
             div { class: "shop-filter-row",
-                input {
-                    class: "shop-filter-input",
-                    r#type: "search",
-                    placeholder: "输入名称，动态匹配",
-                    value: keyword,
-                    autocomplete: "off",
-                    // 逐字即时匹配：InputEvent 带整字段值。change（失焦/回车）
-                    // 同样按完整值重载。
-                    oninput: move |e: tairitsu_vdom::InputEvent| {
-                        reload_from_filter(&input_state, &e.value)
-                    },
-                    onchange: move |e: tairitsu_vdom::ChangeEvent| {
+                // hikari `Input` 的裸形态：`oninput` 直接给整字段值（逐字即时匹配）；
+                // change（失焦/回车）同样按完整值重载。
+                { Input(InputProps {
+                    bare: true,
+                    class: "shop-filter-input".to_string(),
+                    input_type: Some("search".to_string()),
+                    placeholder: Some("输入名称，动态匹配".to_string()),
+                    model_value: keyword,
+                    autocomplete: Some("off".to_string()),
+                    oninput: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
+                        reload_from_filter(&input_state, &value)
+                    })),
+                    onchange: Some(tairitsu_vdom::EventHandler::new(move |e: tairitsu_vdom::ChangeEvent| {
                         reload_from_filter(&change_state, &e.value)
-                    },
-                }
+                    })),
+                    ..Default::default()
+                }) }
                 if has_value {
                     { crate::button::hooked(tairitsu_macros::rsx! { Button {
                         class: ("shop-filter-clear").to_string(),
@@ -561,8 +559,8 @@ fn ItemsTab(state: Box<ShopState>, app: Box<AppState>) -> VNode {
             // `.shop-card-body > .shop-tiles-grid` 这类子选择器不再命中。rsx 的多个
             // 根节点会展开成 Fragment。
             div { class: "shop-tiles-grid",
-                for (idx , item) in items.iter().enumerate() {
-                    { rsx! { ItemTile { state: Some(state.clone()), app: Some(app.clone()), idx: Some(idx), item: Some(item.clone()) } } }
+                for item in items.iter() {
+                    { rsx! { ItemTile { state: Some(state.clone()), app: Some(app.clone()), item: Some(item.clone()) } } }
                 }
             }
             Paginator { state: Some(state) }
@@ -594,8 +592,8 @@ fn PetsTab(state: Box<ShopState>, app: Box<AppState>) -> VNode {
         }
         Some(Ok(pets)) => rsx! {
             div { class: "shop-tiles-grid",
-                for (idx , pet) in pets.iter().enumerate() {
-                    { rsx! { PetTile { state: Some(state.clone()), app: Some(app.clone()), idx: Some(idx), pet: Some(pet.clone()) } } }
+                for pet in pets.iter() {
+                    { rsx! { PetTile { state: Some(state.clone()), app: Some(app.clone()), pet: Some(pet.clone()) } } }
                 }
             }
             Paginator { state: Some(state) }
@@ -603,12 +601,10 @@ fn PetsTab(state: Box<ShopState>, app: Box<AppState>) -> VNode {
     }
 }
 
-/// 单个商品宫格：悬浮展示详情提示（光标上方，不遮挡价格/购买按钮；面板由
-/// `crate::hover_tip` 承接，正文见 [`item_tooltip_content`]）。
+/// 单个商品宫格：悬浮展示详情提示（光标上方，不遮挡价格/购买按钮；面板挂在应用
+/// 根部，由 `crate::hover_tip` 承接，正文见 [`item_tooltip_content`]）。
 #[component]
-fn ItemTile(state: Box<ShopState>, app: Box<AppState>, idx: usize, item: ShopItem) -> VNode {
-    // 这张瓦片的悬浮提示（指针正在它上面时才有）。
-    let tip_node = hover_tip::surface_for(&app, idx).unwrap_or_else(VNode::empty);
+fn ItemTile(state: Box<ShopState>, app: Box<AppState>, item: ShopItem) -> VNode {
     let img_src = format!("{IMG_PATH}/item/{}.gif", item.image);
     let buy_class = if item.can_buy {
         "buy-btn"
@@ -637,7 +633,6 @@ fn ItemTile(state: Box<ShopState>, app: Box<AppState>, idx: usize, item: ShopIte
             onmouseenter: move |e: tairitsu_vdom::MouseEvent| {
                 tooltip_enter(
                     &enter_app,
-                    idx,
                     ITEM_TOOLTIP_H,
                     e.client_x,
                     e.client_y,
@@ -663,7 +658,6 @@ fn ItemTile(state: Box<ShopState>, app: Box<AppState>, idx: usize, item: ShopIte
                     "购买"
                                 }
             }
-            ..vec![tip_node]
         }
     }
 }
@@ -713,12 +707,10 @@ fn item_tooltip_content(item: &ShopItem) -> VNode {
     VNode::Fragment(nodes)
 }
 
-/// 单个宠物宫格：悬浮展示六维种族值提示（面板由 `crate::hover_tip` 承接，正文见
-/// [`pet_tooltip_content`]）。
+/// 单个宠物宫格：悬浮展示六维种族值提示（面板挂在应用根部，由 `crate::hover_tip`
+/// 承接，正文见 [`pet_tooltip_content`]）。
 #[component]
-fn PetTile(state: Box<ShopState>, app: Box<AppState>, idx: usize, pet: ShopPet) -> VNode {
-    // 这张瓦片的悬浮提示（指针正在它上面时才有）。
-    let tip_node = hover_tip::surface_for(&app, idx).unwrap_or_else(VNode::empty);
+fn PetTile(state: Box<ShopState>, app: Box<AppState>, pet: ShopPet) -> VNode {
     let img_src = format!("{IMG_PATH}/spm/{}.gif", pet.id);
     let buy_class = if pet.can_buy {
         "buy-btn"
@@ -766,7 +758,6 @@ fn PetTile(state: Box<ShopState>, app: Box<AppState>, idx: usize, pet: ShopPet) 
             onmouseenter: move |e: tairitsu_vdom::MouseEvent| {
                 tooltip_enter(
                     &enter_app,
-                    idx,
                     PET_TOOLTIP_H,
                     e.client_x,
                     e.client_y,
@@ -790,7 +781,6 @@ fn PetTile(state: Box<ShopState>, app: Box<AppState>, idx: usize, pet: ShopPet) 
                     "购买"
                                 }
             }
-            ..vec![tip_node]
         }
     }
 }

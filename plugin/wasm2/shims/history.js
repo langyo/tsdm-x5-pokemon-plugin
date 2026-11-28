@@ -1,5 +1,5 @@
 // shim for tairitsu-browser:full/history
-import { INTERFACES } from '../glue/html/index.js?v=1795840361';
+import { INTERFACES } from '../glue/html/index.js?v=1795890881';
 const obj = INTERFACES['@tairitsu-glue/history'];
 export const pushState = obj.pushState;
 export const replaceState = obj.replaceState;
