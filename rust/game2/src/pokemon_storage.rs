@@ -599,6 +599,7 @@ pub fn PokemonStorage(state: Box<AppState>) -> VNode {
                                         attrs: vec![
                                             ("min".to_string(), "1".to_string()),
                                             ("step".to_string(), "1".to_string()),
+                                            ("data-test-st-max".to_string(), "1".to_string()),
                                         ],
                                         // 与 Dioxus 版一致：逐字过滤（oninput）。
                                         oninput: Some(tairitsu_vdom::EventHandler::new(move |value: String| {

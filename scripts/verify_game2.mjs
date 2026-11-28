@@ -1099,10 +1099,13 @@ async function stepStorage() {
     const levelsBefore = await evaljs(() => [...document.querySelectorAll('.storage-grid .pokemon-level')]
       .map((n) => Number(n.textContent?.replace(/\D+/g, '') ?? 0)));
     if (firstLevel > 0 && levelsBefore.length >= 2) {
+      // hikari `Input` 把 `oninput` 接在 DOM 的 input 事件上（`onchange` 才是
+      // change 事件）；端口两个等级框都挂在 `oninput`，所以这里派发 input。
+      // 派发 change 会在正确实现上什么都不触发——等待超时，检查形同不存在。
       await evaljs((min) => {
         const el = document.querySelector('[data-test-st-min]');
         el.value = String(min);
-        el.dispatchEvent(new Event('change', { bubbles: true }));
+        el.dispatchEvent(new Event('input', { bubbles: true }));
       }, firstLevel);
       await waitFor(
         async () => (await evaljs(() => document.querySelectorAll('.storage-grid [data-test-st-card]').length)) < levelsBefore.length,
