@@ -45,16 +45,18 @@ pub fn windowed_entries(current: usize, total: usize) -> Vec<PagerEntry> {
 
 /// 悬浮详情定位（视口坐标，配合 .shop-tile-tooltip 的 position:fixed）：
 /// 显示在光标上方，避免盖住当前卡片下方的价格与购买按钮；上边距不足时
-/// 翻到光标下方，横向按估算宽度收拢在视口内。`tooltip_h` 为按内容高度的
-/// 估算上限，需与 .shop-tile-tooltip 的 CSS 尺寸保持一致。
+/// 翻到光标下方，横向按估算宽度收拢在视口内，纵向按估算高度收拢在视口底部
+/// （翻到下方后靠近底边时不再溢出视口）。`tooltip_h` 为按内容高度的估算上限，
+/// 需与 .shop-tile-tooltip 的 CSS 尺寸保持一致。
 ///
-/// 与 Dioxus 版的差异：视口宽度来自 tairitsu 平台接口；高度接口未导入，
-/// 纵向不做下限钳制（tooltip 本身 fixed 定位，超出视口可滚动查看）。
+/// 两个视口读数都来自 tairitsu 平台接口（`inner_width` / `inner_height`），
+/// 与 Dioxus 版 `web_sys::window()` 的两条读数一一对应，钳制算式也逐项相同。
 pub fn shop_tooltip_position(
     client_x: f64,
     client_y: f64,
     tooltip_h: f64,
     win_w: f64,
+    win_h: f64,
 ) -> (f64, f64) {
     const TOOLTIP_W: f64 = 230.0; // CSS max-width
     const GAP: f64 = 12.0;
@@ -65,22 +67,22 @@ pub fn shop_tooltip_position(
 
     let mut y = client_y - tooltip_h - GAP;
     if y < MARGIN {
-        y = client_y + GAP;
+        y = (client_y + GAP).min((win_h - tooltip_h - MARGIN).max(MARGIN));
     }
     (x, y)
 }
 
-/// wasm 环境读视口宽度；native（测试）下返回 None，由调用方用默认值。
+/// wasm 环境读视口尺寸；native（测试）下返回 None，由调用方用默认值。
 #[cfg(target_family = "wasm")]
-pub fn viewport_width() -> Option<f64> {
+pub fn viewport_size() -> Option<(f64, f64)> {
     use tairitsu_vdom::platform::LayoutOps;
     tairitsu_web::WitPlatform::new()
         .ok()
-        .map(|p| p.inner_width() as f64)
+        .map(|p| (p.inner_width() as f64, p.inner_height() as f64))
 }
 
 #[cfg(not(target_family = "wasm"))]
-pub fn viewport_width() -> Option<f64> {
+pub fn viewport_size() -> Option<(f64, f64)> {
     None
 }
 
@@ -122,23 +124,35 @@ mod tests {
     #[test]
     fn tooltip_sits_above_cursor_centered() {
         // 宽视口中央：水平居中于光标，垂直在光标上方留 GAP。
-        let (x, y) = shop_tooltip_position(640.0, 400.0, 130.0, 1280.0);
+        let (x, y) = shop_tooltip_position(640.0, 400.0, 130.0, 1280.0, 800.0);
         assert_eq!(x, 640.0 - 115.0);
         assert_eq!(y, 400.0 - 130.0 - 12.0);
     }
 
     #[test]
     fn tooltip_flips_below_near_top_edge() {
-        let (_x, y) = shop_tooltip_position(640.0, 50.0, 130.0, 1280.0);
+        let (_x, y) = shop_tooltip_position(640.0, 50.0, 130.0, 1280.0, 800.0);
         assert_eq!(y, 50.0 + 12.0);
+    }
+
+    #[test]
+    fn tooltip_does_not_spill_past_the_bottom_edge_when_flipped() {
+        // 上方放不下（翻到下方），下方也放不下：收在底部 MARGIN 之上，
+        // 与 Dioxus 版的 `(client_y + GAP).min((win_h - h - MARGIN).max(MARGIN))` 相同。
+        // 190 高的提示、300 高的视口：翻到下方 = 162，但底部只剩 102。
+        let (_x, y) = shop_tooltip_position(640.0, 150.0, 190.0, 1280.0, 300.0);
+        assert_eq!(y, 300.0 - 190.0 - 8.0);
+        // 视口比提示还矮：落在 MARGIN（不越过顶边）。
+        let (_x, tight) = shop_tooltip_position(640.0, 20.0, 190.0, 1280.0, 120.0);
+        assert_eq!(tight, 8.0);
     }
 
     #[test]
     fn tooltip_clamps_horizontally_into_viewport() {
         // 光标贴左缘：不小于 MARGIN；贴右缘：不超过 win_w - W - MARGIN。
-        let (x_left, _) = shop_tooltip_position(10.0, 400.0, 130.0, 1280.0);
+        let (x_left, _) = shop_tooltip_position(10.0, 400.0, 130.0, 1280.0, 800.0);
         assert_eq!(x_left, 8.0);
-        let (x_right, _) = shop_tooltip_position(1270.0, 400.0, 130.0, 1280.0);
+        let (x_right, _) = shop_tooltip_position(1270.0, 400.0, 130.0, 1280.0, 800.0);
         assert_eq!(x_right, 1280.0 - 230.0 - 8.0);
     }
 }

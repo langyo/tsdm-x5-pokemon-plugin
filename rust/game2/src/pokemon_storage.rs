@@ -11,8 +11,8 @@
 //! 在打开那一刻定格（`crate::popup_types::slot_menu`），门禁（战斗中、背包满、
 //! 濒危或 HP 归零不能放生）都算在那会儿。
 //!
-//! 事件用 tairitsu 原生绑定：搜索框逐字过滤（oninput，与 Dioxus 版一致）；
-//! 属性 / 等级区间 / 闪光 / 排序走 change（Dioxus 版等级区间同样是 oninput）。
+//! 事件用 tairitsu 原生绑定：搜索框与等级区间逐字过滤（oninput，与 Dioxus 版一致）；
+//! 属性 / 闪光 / 排序三个原生下拉走 change。
 //! 筛选栏的输入框是 hikari `Input` 的裸形态，三个下拉是 hikari `Select` 的原生
 //! 形态（真的 `<select>`，平台自己的菜单）；旧类名和回归钩子落在元素上。
 
@@ -582,8 +582,9 @@ pub fn PokemonStorage(state: Box<AppState>) -> VNode {
                                             ("step".to_string(), "1".to_string()),
                                             ("data-test-st-min".to_string(), "1".to_string()),
                                         ],
-                                        onchange: Some(tairitsu_vdom::EventHandler::new(move |e: tairitsu_vdom::ChangeEvent| {
-                                            set_filter(&min_state, "min", &e.value)
+                                        // 与 Dioxus 版一致：逐字过滤（oninput），不是失焦才提交。
+                                        oninput: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
+                                            set_filter(&min_state, "min", &value)
                                         })),
                                         ..Default::default()
                                     }) }
@@ -599,8 +600,9 @@ pub fn PokemonStorage(state: Box<AppState>) -> VNode {
                                             ("min".to_string(), "1".to_string()),
                                             ("step".to_string(), "1".to_string()),
                                         ],
-                                        onchange: Some(tairitsu_vdom::EventHandler::new(move |e: tairitsu_vdom::ChangeEvent| {
-                                            set_filter(&max_state, "max", &e.value)
+                                        // 与 Dioxus 版一致：逐字过滤（oninput）。
+                                        oninput: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
+                                            set_filter(&max_state, "max", &value)
                                         })),
                                         ..Default::default()
                                     }) }

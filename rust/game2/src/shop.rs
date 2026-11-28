@@ -193,8 +193,8 @@ pub fn refresh(state: &ShopState) {
     crate::request_remount();
 }
 
-pub fn viewport_width_or_default() -> f64 {
-    crate::shop_logic::viewport_width().unwrap_or(1280.0)
+pub fn viewport_size_or_default() -> (f64, f64) {
+    crate::shop_logic::viewport_size().unwrap_or((1280.0, 720.0))
 }
 
 /// tooltip 估算高度（定位用，需与 .shop-tile-tooltip 的 CSS 尺寸一致）。
@@ -215,12 +215,8 @@ fn tooltip_enter(
     client_y: i32,
     content: Rc<dyn Fn() -> VNode>,
 ) {
-    let (x, y) = shop_tooltip_position(
-        client_x as f64,
-        client_y as f64,
-        tooltip_h,
-        viewport_width_or_default(),
-    );
+    let (win_w, win_h) = viewport_size_or_default();
+    let (x, y) = shop_tooltip_position(client_x as f64, client_y as f64, tooltip_h, win_w, win_h);
     hover_tip::show(
         app,
         HoverTip {

@@ -775,6 +775,9 @@ console.log('[poc] component started');
 </body>
 </html>
 """
+    # poc.html 的独立启动脚本里也写着构建戳占位符：不替换的话页面会按
+    # `_game2.js?b=__BUILD_ID__` 取模块，浏览器每轮都命中同一个陈旧缓存键。
+    html = html.replace("'__BUILD_ID__'", repr(build_id))
     (OUT / "poc.html").write_text(html, encoding="utf-8")
     print("[poc] wrote poc.html, boot.js, manifest.json")
 
