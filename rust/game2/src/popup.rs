@@ -144,7 +144,9 @@ pub fn provider(state: &AppState) -> Option<VNode> {
         placement: PopoverPlacement::BottomStart,
         offset: 0.0,
         // 背板与外部点击关闭都留着（默认值）：背板是上面说的点击挡板；
-        // `close_on_backdrop` 在锚定分支只是声明，hikari 这一波没有接监听。
+        // `close_on_backdrop` 还接着 hikari 的页级外部点击监听（捕获阶段），
+        // 所以外面的点击先经 `on_open_change(false)` 关菜单，再冒泡到根——
+        // 两条路都到 `close`，它幂等。
         backdrop: true,
         close_on_backdrop: true,
         // 外观全由 game.css 的 `.popup-container` 给，不要 hikari 的玻璃面板表。

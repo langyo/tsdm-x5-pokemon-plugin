@@ -830,6 +830,55 @@ async function stepMyPokemon() {
   // 技能标签页（只读断言：卡片渲染 + 卡片弹出菜单 + 弹窗列表 + 关闭）
   await evaljs(() => document.querySelector('[data-test-my-pm-tab="skills"]')?.click());
   await waitFor(async () => (await evaljs(() => !!document.querySelector('.skills-grid'))), 15000, '技能页');
+  // 页签条在点击后的下一帧才重渲染：等它反映切换后再读标签。
+  await waitFor(
+    async () =>
+      await evaljs(() => {
+        const skills = document.querySelector('[data-test-my-pm-tab="skills"]');
+        const equip = document.querySelector('[data-test-my-pm-tab="equipment"]');
+        return !!skills?.classList.contains('active') && !equip?.classList.contains('active');
+      }),
+    15000,
+    '技能页签变为活动',
+  );
+  // 标签的 color / font-weight 带过渡，等它走完再读。
+  await sleep(700);
+  // 切到「技能」后「属性」页签从活动变为非活动：两个箭头 span 没了，diff 把原先是
+  // 左箭头的节点复用给标签，那个节点必须去掉箭头的类。tairitsu 的 applier 曾把「类被
+  // 清空」的 UpdateClass 整条丢掉（celestia-island/tairitsu#179），标签就留在箭头的
+  // 颜色和 2px 偏移上。下面的读数与 Dioxus 版逐项相同。
+  const tabLabels = await evaljs(() =>
+    Array.from(document.querySelectorAll('.mypm-tab')).map((b) => {
+      const span = b.querySelector('span:not(.tab-arrow)') ?? b;
+      const cs = getComputedStyle(span);
+      const r = span.getBoundingClientRect();
+      return {
+        cls: span.className,
+        color: cs.color,
+        weight: cs.fontWeight,
+        rect: [r.x, r.y, r.width, r.height].map((v) => Math.round(v * 10) / 10),
+      };
+    }),
+  );
+  ok('切换页签后页签标签不带残留的类', tabLabels.length === 3 && tabLabels.every((t) => t.cls === ''),
+    JSON.stringify(tabLabels.map((t) => t.cls)));
+  ok(
+    '非活动页签标签颜色（属性 / 装备）',
+    tabLabels[0]?.color === 'rgb(108, 117, 125)' && tabLabels[1]?.color === 'rgb(108, 117, 125)',
+    JSON.stringify(tabLabels.map((t) => t.color)),
+  );
+  ok(
+    '活动页签标签颜色与字重（技能）',
+    tabLabels[2]?.color === 'rgb(33, 37, 41)' && tabLabels[2]?.weight === '700',
+    JSON.stringify(tabLabels[2]),
+  );
+  // 1280×900 下三个标签的位置与尺寸相同（x = 109.5，32 × 24）：与 Dioxus 版逐项相同。
+  // 带着箭头类的标签会被箭头的 margin 挪开。
+  ok(
+    '三个页签标签的位置与尺寸',
+    tabLabels.every((t) => t.rect[0] === 109.5 && t.rect[2] === 32 && t.rect[3] === 24),
+    JSON.stringify(tabLabels.map((t) => t.rect)),
+  );
   const skView = await evaljs(() => ({
     cards: document.querySelectorAll('[data-test-skill-card]').length,
     emptySlots: document.querySelectorAll('[data-test-skill-learn-slot]').length,
