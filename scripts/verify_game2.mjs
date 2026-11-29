@@ -124,6 +124,14 @@ const EXE_CANDIDATES = [
   'C:/Program Files/Microsoft/Edge/Application/msedge.exe',
   'C:/Program Files/Google/Chrome/Application/chrome.exe',
   'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+  // Linux（GitHub 托管的 runner、开发容器）：发行版与各家包管理器的常见安装路径。
+  // 都找不到才报错，仍可用 TSDM_VERIFY_BROWSER 指定。
+  '/usr/bin/google-chrome',
+  '/usr/bin/google-chrome-stable',
+  '/opt/google/chrome/chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+  '/snap/bin/chromium',
 ].filter(Boolean);
 
 async function launchBrowser() {
