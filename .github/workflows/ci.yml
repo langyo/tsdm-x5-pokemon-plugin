@@ -247,3 +247,61 @@ jobs:
           name: game-browser-failure
           path: scripts/browser/artifacts/
           retention-days: 7
+
+  tairitsu:
+    name: tairitsu components (wasm32-wasip2) build and browser smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      # game2 / admin2 / capprobe are excluded from the root workspace: they
+      # only build for wasm32-wasip2 as WASM components (see Cargo.toml).
+      - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          targets: wasm32-wasip2
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/game2/target
+            rust/admin2/target
+            rust/capprobe/target
+          key: ${{ runner.os }}-cargo-wasip2-${{ hashFiles('rust/game2/Cargo.lock', 'rust/admin2/Cargo.lock', 'rust/capprobe/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-wasip2-
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: scripts/browser/package-lock.json
+
+      # The vendored glue and wasi shim in plugin/wasm2/ are tracked, so the
+      # build scripts re-assemble the shims and boot files around them.
+      - name: Build the three tairitsu components and assemble plugin/wasm2
+        run: |
+          python scripts/publish/build_tairitsu_poc.py --skip-vendor
+          python scripts/publish/build_tairitsu_admin.py --skip-vendor
+          python scripts/publish/build_tairitsu_cap.py --skip-vendor
+
+      - name: Install Chromium
+        working-directory: scripts/browser
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+
+      - name: Boot the freshly built game component in Chromium
+        working-directory: scripts/browser
+        run: node tairitsu-smoke.cjs
+
+      - name: Save smoke diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: tairitsu-smoke-failure
+          path: scripts/browser/artifacts/tairitsu-smoke/
+          if-no-files-found: ignore
