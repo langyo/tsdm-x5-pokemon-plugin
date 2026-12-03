@@ -263,16 +263,18 @@ def main() -> None:
     build_id = str(int(wasm.stat().st_mtime))
     bust_wrapper_cache(build_id)
     poc.verify_imports()
-    if not args.skip_vendor:
-        poc.vendor_copy()
-    elif not (OUT / "glue").is_dir() or not (OUT / "wasi").is_dir():
-        sys.exit("--skip-vendor requires existing plugin/wasm2/glue and plugin/wasm2/wasi")
-    # glue getParentElement 补丁已随上游 #124 的合入退役（见 poc 脚本主流程注释）。
-    poc.verify_glue_exports()
-    poc.write_boot_assets()  # 刷新 boot.js 模板（importmap 随 INTERFACE_MAP 变化）
-    poc.shims_from_glue(build_id)
-    poc.glue_core()
-    write_boot_assets(build_id)
+    # 共享资产段（glue / shims / boot.js）与另两份构建串行，见 poc.shared_assets_lock。
+    with poc.shared_assets_lock():
+        if not args.skip_vendor:
+            poc.vendor_copy()
+        elif not (OUT / "glue").is_dir() or not (OUT / "wasi").is_dir():
+            sys.exit("--skip-vendor requires existing plugin/wasm2/glue and plugin/wasm2/wasi")
+        # glue getParentElement 补丁已随上游 #124 的合入退役（见 poc 脚本主流程注释）。
+        poc.verify_glue_exports()
+        poc.write_boot_assets()  # 刷新 boot.js 模板（importmap 随 INTERFACE_MAP 变化）
+        poc.shims_from_glue(build_id)
+        poc.glue_core()
+        write_boot_assets(build_id)
     print("[admin] done →", OUT)
 
 

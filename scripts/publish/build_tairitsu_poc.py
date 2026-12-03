@@ -18,6 +18,7 @@ Requirements: rust wasm32-wasip2 target, node + @bytecodealliance/jco (npx).
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
@@ -25,7 +26,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
+from typing import Iterator
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "plugin" / "wasm2"
@@ -384,6 +387,51 @@ def verify_glue_exports() -> None:
     print("[poc] every INTERFACE_MAP function is implemented by the vendored glue")
 
 
+def _glue_source_marker(glue_src: Path) -> str:
+    """glue 的来源 rev：vendor 的 glue 必须与组件构建所用的 tairitsu 同源。
+
+    三份组件的 wrapper 按 crates.io 上某一版 tairitsu 的 WIT 生成，回调的
+    参数形状（record 还是散落的基本类型）由那一版决定；vendored glue 若来自
+    另一个 rev，构建期的函数名对账查不出形状差异，只有浏览器里首次回调
+    才会以 TypeError 暴露（2026-12-04 实测：0.6.0 组件 + 旧 platform glue，
+    resize / geo 回调各炸一次）。标记写进 glue/SOURCE.txt，漂移一眼可见。
+    优先取 TAIRITSU_POC_NPM_REV；否则从 vendor 目录的 git 工作副本读。
+    """
+    rev = os.environ.get("TAIRITSU_POC_NPM_REV")
+    if not rev:
+        try:
+            rev = subprocess.run(
+                ["git", "-C", str(glue_src), "rev-parse", "HEAD"],
+                capture_output=True, text=True, check=True, timeout=20,
+            ).stdout.strip()
+        except (OSError, subprocess.SubprocessError):
+            rev = "unknown"
+    try:
+        dirty = subprocess.run(
+            ["git", "-C", str(glue_src), "status", "--porcelain"],
+            capture_output=True, text=True, check=True, timeout=20,
+        ).stdout.strip()
+        if dirty:
+            rev += " (dirty working copy)"
+    except (OSError, subprocess.SubprocessError):
+        pass
+    version = ""
+    pkg = glue_src.parent / "package.json"
+    if pkg.exists():
+        try:
+            version = json.loads(pkg.read_text(encoding="utf-8")).get("version", "")
+        except (OSError, ValueError):
+            version = ""
+    return (
+        "tairitsu-web-glue dist vendored from:\n"
+        f"  path: {glue_src}\n"
+        f"  package version: {version or 'unknown'}\n"
+        f"  git rev: {rev}\n"
+        "The three components in component-wrapper/ are compiled against the\n"
+        "tairitsu crates of the same line; re-vendor together with them.\n"
+    )
+
+
 def vendor_copy() -> None:
     """从 npm 解包目录拷贝 glue 域模块与 wasi browser shims。"""
     if not NPM_VENDOR:
@@ -394,7 +442,7 @@ def vendor_copy() -> None:
             "(build it with `pnpm -C <tairitsu>/packages/npm/celestia-tairitsu-web-glue build`),"
             "\nor pass --skip-vendor to reuse the glue already in plugin/wasm2/."
         )
-    glue_src = Path(NPM_VENDOR)
+    glue_src = Path(NPM_VENDOR).resolve()
     glue_dir = OUT / "glue"
     if glue_dir.exists():
         shutil.rmtree(glue_dir)
@@ -405,6 +453,7 @@ def vendor_copy() -> None:
             sys.exit(f"vendor glue missing: {src}")
         dst.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, dst)
+    (glue_dir / "SOURCE.txt").write_text(_glue_source_marker(glue_src), encoding="utf-8", newline="\n")
 
     # wasi browser shims 很少变：没给目录就沿用 plugin/wasm2/wasi 里现有的。
     wasi_dir = OUT / "wasi"
@@ -1091,6 +1140,60 @@ def compile_skin_css() -> None:
     )
 
 
+# 三份构建脚本（poc / admin / cap）各自只转译自己的组件，但都会重写
+# plugin/wasm2 里的共享资产：shims/、glue-core.js、boot.js、manifest.json、
+# （vendor 模式下）glue/ 与 wasi/。两份构建同时跑到这一段，一个正在读
+# wasm2 的浏览器会话就可能拿到半写的 shim。cargo 与 jco 阶段各写各的，
+# 不需要锁；只有共享资产这一段用 OS 文件锁串行化——进程被杀时锁由内核
+# 释放，不会留下需要手动清理的僵尸锁。锁文件放在 target/（已 gitignore）。
+SHARED_LOCK = ROOT / "target" / "wasm2-shared-assets.lock"
+
+
+def _lock_file(fh) -> None:
+    try:
+        import msvcrt
+
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+    except ImportError:
+        import fcntl
+
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unlock_file(fh) -> None:
+    try:
+        import msvcrt
+
+        msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+    except ImportError:
+        import fcntl
+
+        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+@contextlib.contextmanager
+def shared_assets_lock() -> Iterator[None]:
+    SHARED_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    fh = open(SHARED_LOCK, "a+b")
+    try:
+        waited = False
+        while True:
+            try:
+                _lock_file(fh)
+                break
+            except OSError:
+                if not waited:
+                    waited = True
+                    print("[wasm2] another build is writing the shared assets; waiting")
+                time.sleep(0.5)
+        yield
+    finally:
+        try:
+            _unlock_file(fh)
+        finally:
+            fh.close()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--skip-build", action="store_true", help="复用已有 wasm 产物")
@@ -1108,17 +1211,18 @@ def main() -> None:
     build_id = str(int(wasm.stat().st_mtime))
     bust_wrapper_cache(build_id)
     verify_imports()
-    if not args.skip_vendor:
-        vendor_copy()
-    elif not (OUT / "glue").is_dir() or not (OUT / "wasi").is_dir():
-        sys.exit("--skip-vendor requires existing plugin/wasm2/glue and plugin/wasm2/wasi")
-    # glue getParentElement 补丁已退役（2026-11-07）：上游
-    # celestia-island/tairitsu#124 合入并随 dist 重新 vendor，vendored
-    # dom glue 自带 __storeNode 实现，无需再改写。
-    shims_from_glue(build_id)
-    glue_core()
-    verify_glue_exports()
-    write_boot_assets()
+    with shared_assets_lock():
+        if not args.skip_vendor:
+            vendor_copy()
+        elif not (OUT / "glue").is_dir() or not (OUT / "wasi").is_dir():
+            sys.exit("--skip-vendor requires existing plugin/wasm2/glue and plugin/wasm2/wasi")
+        # glue getParentElement 补丁已退役（2026-11-07）：上游
+        # celestia-island/tairitsu#124 合入并随 dist 重新 vendor，vendored
+        # dom glue 自带 __storeNode 实现，无需再改写。
+        shims_from_glue(build_id)
+        glue_core()
+        verify_glue_exports()
+        write_boot_assets()
     print("[poc] done →", OUT)
 
 
