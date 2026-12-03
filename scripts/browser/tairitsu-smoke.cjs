@@ -18,6 +18,7 @@ const fs = require('node:fs/promises');
 const http = require('node:http');
 const path = require('node:path');
 const { chromium, firefox, webkit } = require('@playwright/test');
+const { serveStatic } = require('./bundle.cjs');
 
 const ENGINES = { chromium, firefox, webkit };
 // 引擎二选一来源：argv（npm run 跨平台友好）优先于 PM_BROWSER 环境变量。
@@ -25,16 +26,9 @@ const engineName = process.argv[2] || process.env.PM_BROWSER || 'chromium';
 const engine = ENGINES[engineName];
 if (!engine) throw new Error(`未知引擎 PM_BROWSER=${engineName}（可选 chromium/firefox/webkit）`);
 
-const wasmDirectory = path.resolve(__dirname, '../../plugin/wasm2');
 const prefix = '/source/plugin/pokemon/wasm2/';
 const artifacts = path.join(__dirname, 'artifacts/tairitsu-smoke');
 const port = 18923 + ['chromium', 'firefox', 'webkit'].indexOf(engineName);
-
-// MIME 与 Caddy 语义对齐；.d.ts 仅 tsc 用，text/plain 即可。
-const MIME = {
-  '.wasm': 'application/wasm', '.js': 'text/javascript', '.mjs': 'text/javascript',
-  '.json': 'application/json', '.html': 'text/html', '.d.ts': 'text/plain',
-};
 
 // game2 的 API 面：/plugin.php?id=pokemon:pokemon&endpoint=...&action=...
 // 冒烟只要求"合法 JSON + 不 500"，字段级对齐交给 verify_game2 的活栈回归。
@@ -57,19 +51,8 @@ async function startServer() {
         res.end(JSON.stringify(mockApi(url)));
         return;
       }
-      if (url.pathname.startsWith(prefix)) {
-        const rel = url.pathname.slice(prefix.length).split('?')[0];
-        const file = path.join(wasmDirectory, rel);
-        if (!file.startsWith(wasmDirectory) || !(await fs.stat(file).catch(() => null))?.isFile()) {
-          res.writeHead(404); res.end('not found'); return;
-        }
-        res.writeHead(200, {
-          'Content-Type': MIME[path.extname(file)] || 'application/octet-stream',
-          'Cache-Control': 'no-cache',
-        });
-        res.end(await fs.readFile(file));
-        return;
-      }
+      // 静态资源与回归套件共用 bundle.cjs 的 serveStatic：同一个根目录、同一张 MIME 表。
+      if (await serveStatic(req, res, url)) return;
       // 页面骨架复刻 game_v2.inc.php：#app[data-booting] + boot.js + 启动脚本。
       const page = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
 <title>tairitsu smoke</title><div id="app" data-booting></div>

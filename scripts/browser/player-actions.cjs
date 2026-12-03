@@ -5,11 +5,11 @@ const http=require('node:http');
 const path=require('node:path');
 const {chromium,expect:baseExpect}=require('@playwright/test');
 const expect=baseExpect.configure({timeout:10000});
-const wasmDirectory=process.env.GAME_WASM_DIRECTORY || path.resolve(__dirname,'../../plugin/wasm');
+const {gameBundle, gameShell, serveStatic, staticMounts, waitForApp}=require('./bundle.cjs');
+const bundle=gameBundle();
 const artifacts=path.join(__dirname,'artifacts/player-actions');
-const prefix='/source/plugin/pokemon/wasm/';
 const pixel=Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64');
-const html=`<!doctype html><html><meta charset="utf-8"><link rel="stylesheet" href="${prefix}game.css"><div id="main"></div><script type="module">import init,{WebHandle} from '${prefix}_game.js';await init({module_or_path:'${prefix}_game_bg.wasm'});await new WebHandle().start();</script></html>`;
+const html=gameShell(bundle);
 function pet(id,name,site,hp=50) {
   return {id,name,nickname:`昵称${id}`,type_id:id,level:5,exp:20,exp_to_next_level:80,exp_for_current_level:0,exp_for_next_level:100,hp,max_hp:50,gender:0,is_shiny:false,site,state:1,state_text:'正常',state_class:'normal',skills:[],base_info:{id,name,type_1:'水',type_2:null}};
 }
@@ -160,7 +160,7 @@ async function fixture(options={}) {
     const url=new URL(req.url,'http://localhost');
     if(url.pathname==='/plugin.php' && url.searchParams.get('endpoint')==='avatar') {res.writeHead(200,{'Content-Type':'image/gif'});res.end(pixel);}
     else if(url.pathname==='/plugin.php' && url.searchParams.has('endpoint')) {let body='';for await(const chunk of req)body+=chunk;const result=await dispatch(url,body?JSON.parse(body):{});res.writeHead(result.code||200,{'Content-Type':'application/json'});res.end(JSON.stringify(result));}
-    else if(url.pathname.startsWith(prefix)) {const filename=path.resolve(wasmDirectory,decodeURIComponent(url.pathname.slice(prefix.length)));assert(filename.startsWith(path.resolve(wasmDirectory)+path.sep));const bytes=await fs.readFile(filename);res.writeHead(200,{'Content-Type':{'.js':'text/javascript','.wasm':'application/wasm','.css':'text/css'}[path.extname(filename)]||'application/octet-stream'});res.end(bytes);}
+    else if(await serveStatic(req,res,url,staticMounts(bundle))) { /* Static bundle assets are served by bundle.cjs. */ }
     else if(url.pathname.includes('/images/')) {res.writeHead(200,{'Content-Type':'image/gif'});res.end(pixel);}
     else {res.writeHead(200,{'Content-Type':'text/html'});res.end(html);}
   } catch(error) {state.unexpected.push(String(error));res.writeHead(500,{'Content-Type':'application/json'});res.end(JSON.stringify({success:false,error:String(error)}));}});
@@ -174,7 +174,7 @@ async function runCase(browser,name,options,test) {
   context.setDefaultTimeout(12000);context.setDefaultNavigationTimeout(20000);
   await context.route('https://**/*',route=>route.fulfill({status:200,contentType:'image/gif',body:pixel}));
   const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(String(error)));
-  try {await page.goto(app.url);await test(page,app);assert.deepEqual(errors,[]);assert.deepEqual(app.state.unexpected,[]);console.log(`PASS ${name}`);}
+  try {await page.goto(app.url);await waitForApp(page,bundle);await test(page,app);assert.deepEqual(errors,[]);assert.deepEqual(app.state.unexpected,[]);console.log(`PASS ${name}`);}
   catch(error) {await page.screenshot({path:path.join(artifacts,`${name}-failure.png`),fullPage:true});console.error('Requests:',JSON.stringify(app.state.requests),'page errors:',errors,'fixture errors:',app.state.unexpected);throw error;}
   finally {await context.close();await app.close();}
 }

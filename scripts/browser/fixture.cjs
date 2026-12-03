@@ -1,21 +1,12 @@
-// Only the API is simulated: Chromium runs the shipped Dioxus/WASM application.
+// Only the API is simulated: Chromium runs the shipped WASM application, selected
+// with ADMIN_WASM_DIRECTORY (Dioxus plugin/wasm by default, tairitsu plugin/wasm2).
 // PHP validation and dispatch behavior are covered by scripts/test/run.py.
 const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
 const http = require('node:http');
-const path = require('node:path');
+const {adminBundle, adminShell, serveStatic, staticMounts} = require('./bundle.cjs');
 
-const wasmDirectory = path.resolve(__dirname, '../../plugin/wasm');
-const assetPrefix = '/source/plugin/pokemon/wasm/';
-const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<title>Pokemon admin browser fixture</title>
-<link rel="stylesheet" href="${assetPrefix}admin.css">
-<script src="${assetPrefix}lucide.min.js"></script>
-<div id="main"></div><script type="module">
-import init, { WebHandle } from '${assetPrefix}_admin.js';
-await init({module_or_path: '${assetPrefix}_admin_bg.wasm'});
-await new WebHandle().start();
-</script></html>`;
+const bundle = adminBundle();
+const html = adminShell(bundle, {lang: 'zh-CN', title: 'Pokemon admin browser fixture'});
 
 async function startFixture() {
   const state = {
@@ -90,14 +81,8 @@ async function startFixture() {
       } else if (url.pathname === '/plugin.php') {
         response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'});
         response.end(html);
-      } else if (url.pathname.startsWith(assetPrefix)) {
-        const relative = decodeURIComponent(url.pathname.slice(assetPrefix.length));
-        const filename = path.resolve(wasmDirectory, relative);
-        assert.ok(filename.startsWith(wasmDirectory + path.sep));
-        const contentType = {'.wasm': 'application/wasm', '.js': 'text/javascript', '.css': 'text/css'};
-        const bytes = await fs.readFile(filename);
-        response.writeHead(200, {'Content-Type': contentType[path.extname(filename)] || 'application/octet-stream'});
-        response.end(bytes);
+      } else if (await serveStatic(request, response, url, staticMounts(bundle))) {
+        // Static bundle assets are served by bundle.cjs.
       } else {
         response.writeHead(404);
         response.end();
@@ -116,4 +101,4 @@ async function startFixture() {
   };
 }
 
-module.exports = {startFixture};
+module.exports = {startFixture, bundle};

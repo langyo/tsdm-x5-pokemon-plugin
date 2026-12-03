@@ -5,15 +5,11 @@ const http = require('node:http');
 const path = require('node:path');
 const {chromium, expect: baseExpect} = require('@playwright/test');
 const expect = baseExpect.configure({timeout: 12000});
-const wasmDirectory = process.env.GAME_WASM_DIRECTORY || path.resolve(__dirname, '../../plugin/wasm');
+const {gameBundle, gameShell, serveStatic, staticMounts, waitForApp} = require('./bundle.cjs');
+const bundle = gameBundle();
 const artifacts = path.join(__dirname, 'artifacts/storage-inventory');
-const prefix = '/source/plugin/pokemon/wasm/';
 const pixel = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
-const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Storage fixture</title>
-<link rel="stylesheet" href="${prefix}game.css"><div id="main"></div><script type="module">
-import init, {WebHandle} from '${prefix}_game.js';
-await init({module_or_path:'${prefix}_game_bg.wasm'}); await new WebHandle().start();
-</script></html>`;
+const html = gameShell(bundle, {title: 'Storage fixture', lang: 'zh-CN', viewportMeta: true});
 
 function pokemon(id, site=3) {
   return {id, name:`宠物${id}`, nickname:id === 125 ? 'Faraway friend' : null,
@@ -77,11 +73,8 @@ async function startFixture() {
         response.writeHead(status,{'Content-Type':'application/json; charset=utf-8'}); response.end(JSON.stringify(result));
       } else if(url.pathname === '/plugin.php' || url.pathname === '/') {
         response.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}); response.end(html);
-      } else if(url.pathname.startsWith(prefix)) {
-        const filename=path.resolve(wasmDirectory,decodeURIComponent(url.pathname.slice(prefix.length)));
-        assert(filename.startsWith(path.resolve(wasmDirectory)+path.sep));
-        const bytes=await fs.readFile(filename);
-        response.writeHead(200,{'Content-Type':{'.wasm':'application/wasm','.js':'text/javascript','.css':'text/css'}[path.extname(filename)] || 'application/octet-stream'}); response.end(bytes);
+      } else if(await serveStatic(request,response,url,staticMounts(bundle))) {
+        // Static bundle assets are served by bundle.cjs.
       } else if(url.pathname.includes('/images/')) {
         response.writeHead(200,{'Content-Type':'image/gif'}); response.end(pixel);
       } else {response.writeHead(404); response.end();}
@@ -108,6 +101,7 @@ async function withPage(browser,name,test,{mobile=false}={}) {
   page.on('pageerror',error=>errors.push(String(error)));
   try {
     await page.goto(fixture.url);
+    await waitForApp(page,bundle);
     await page.getByText('野外冒险',{exact:true}).click();
     await expect(page.locator('.page-adventure')).toBeVisible();
     await test(page,fixture);

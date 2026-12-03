@@ -3,10 +3,10 @@ const http = require('node:http');
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const {chromium, expect} = require('@playwright/test');
-const assetRoot = path.resolve(process.env.ADMIN_WASM_DIRECTORY || path.join(__dirname, '../../plugin/wasm'));
+const {adminBundle, adminShell, serveStatic, staticMounts, waitForApp} = require('./bundle.cjs');
+const bundle = adminBundle();
 const artifacts = path.join(__dirname, 'artifacts/admin-actions');
-const prefix = '/source/plugin/pokemon/wasm/';
-const html = `<!doctype html><html><meta charset="utf-8"><link rel="stylesheet" href="${prefix}admin.css"><script src="${prefix}lucide.min.js"></script><div id="main"></div><script type="module">import init,{WebHandle} from '${prefix}_admin.js';await init({module_or_path:'${prefix}_admin_bg.wasm'});await new WebHandle().start();</script></html>`;
+const html = adminShell(bundle);
 async function fixture(options = {}) {
   const state = {requests: [], rows: {}, unexpected: [], hold: null, afterHold: null, fail: null, releases: [], completed: [], itemReplies: {},
     config: {_TYPE:'global_config',version:'proof',ann_title:'server title',ann_url:'https://example.invalid/notice',medical_price:7777,egg_price:3210},
@@ -46,11 +46,8 @@ async function fixture(options = {}) {
         if (state.afterHold?.(payload)) await new Promise(resolve => state.releases.push(resolve));
         state.completed.push(payload);
         res.writeHead(200, {'Content-Type':'application/json; charset=utf-8'}); res.end(JSON.stringify(result));
-      } else if (url.pathname.startsWith(prefix)) {
-        const filename = path.resolve(assetRoot, decodeURIComponent(url.pathname.slice(prefix.length)));
-        assert.ok(filename.startsWith(assetRoot + path.sep));
-        const bytes = await fs.readFile(filename);
-        res.writeHead(200, {'Content-Type':{'.wasm':'application/wasm','.js':'text/javascript','.css':'text/css'}[path.extname(filename)] || 'application/octet-stream'});res.end(bytes);
+      } else if (await serveStatic(req, res, url, staticMounts(bundle))) {
+        // Static bundle assets are served by bundle.cjs.
       } else if (url.pathname === '/plugin.php') { res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(html); }
       else {res.writeHead(404);res.end();}
     } catch (error) {state.unexpected.push(String(error));res.writeHead(500);res.end(String(error));}
@@ -68,6 +65,7 @@ async function run(name, action, options = {}) {
   const page = await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
   try {
     await page.goto(app.url);
+    await waitForApp(page, bundle);
     await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
     await action(page,app.state);
     assert.deepEqual(errors,[],'No unhandled browser errors');

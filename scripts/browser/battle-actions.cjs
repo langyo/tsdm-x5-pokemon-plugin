@@ -5,15 +5,11 @@ const http = require('node:http');
 const path = require('node:path');
 const {chromium, expect: baseExpect} = require('@playwright/test');
 const expect = baseExpect.configure({timeout: 12000});
-const wasmDirectory = process.env.GAME_WASM_DIRECTORY || path.resolve(__dirname, '../../plugin/wasm');
+const {gameBundle, gameShell, serveStatic, staticMounts, waitForApp} = require('./bundle.cjs');
+const bundle = gameBundle();
 const artifacts = path.join(__dirname, 'artifacts/battle-actions');
-const prefix = '/source/plugin/pokemon/wasm/';
 const pixel = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
-const html = `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Battle fixture</title>
-<link rel="stylesheet" href="${prefix}game.css"><div id="main"></div><script type="module">
-import init, {WebHandle} from '${prefix}_game.js';
-await init({module_or_path:'${prefix}_game_bg.wasm'}); await new WebHandle().start();
-</script></html>`;
+const html = gameShell(bundle, {title: 'Battle fixture', lang: 'zh-CN', viewportMeta: true});
 
 function pet(id, species, name, hp, site) {
   return {id, name, nickname:null, type_id:species, level:5, exp:20,
@@ -168,11 +164,8 @@ async function startFixture({fainted=false, holdList=false, bossMap=false, hybri
         response.writeHead(status,{'Content-Type':'application/json; charset=utf-8'}); response.end(JSON.stringify(result));
       } else if (url.pathname==='/plugin.php' || url.pathname==='/') {
         response.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}); response.end(html);
-      } else if (url.pathname.startsWith(prefix)) {
-        const filename=path.resolve(wasmDirectory,decodeURIComponent(url.pathname.slice(prefix.length)));
-        assert(filename.startsWith(path.resolve(wasmDirectory)+path.sep));
-        const bytes=await fs.readFile(filename);
-        response.writeHead(200,{'Content-Type':{'.wasm':'application/wasm','.js':'text/javascript','.css':'text/css'}[path.extname(filename)]||'application/octet-stream'}); response.end(bytes);
+      } else if (await serveStatic(request, response, url, staticMounts(bundle))) {
+        // Static bundle assets are served by bundle.cjs.
       } else if (url.pathname.includes('/images/')) {
         response.writeHead(200,{'Content-Type':'image/gif'}); response.end(pixel);
       } else {response.writeHead(404); response.end();}
@@ -201,6 +194,7 @@ async function withPage(browser,name,options,test) {
   page.on('pageerror',error=>errors.push(String(error)));
   try {
     await page.goto(fixture.url);
+    await waitForApp(page, bundle);
     if(options.bossMap) {
       await page.getByRole('button',{name:'野外冒险',exact:true}).click();
       await page.locator('.map-marker').click();
@@ -253,6 +247,7 @@ async function run() {
       const pending=await page.evaluate(()=>JSON.parse(sessionStorage.getItem('pokemon_pending_battle_1')));
       assert.equal(pending.request.boss_index,1);
       await page.reload();
+      await waitForApp(page, bundle);
       await expect(page.getByTestId('battle-action-retry')).toBeEnabled();
       await page.getByTestId('battle-action-retry').click();
       await expect(page.getByTestId('battle-connection')).toHaveCount(0);
@@ -273,6 +268,7 @@ async function run() {
       await page.getByRole('button',{name:/普通攻击/}).click();
       await expect(page.locator('.turn-number')).toHaveText('2');
       await page.reload();
+      await waitForApp(page, bundle);
       await expect(page.locator('.enemy-pokemon-block')).toContainText('[BOSS] Pikachu');
       await expect(page.locator('.enemy-pokemon-block')).toContainText('Lv.80');
       assert.equal(fixture.state.revision,2);
@@ -340,6 +336,7 @@ async function run() {
       await expect(page.getByTestId('battle-action-retry')).toBeVisible();
       const first=fixture.state.requests.filter(r=>r.key==='battle/use_item')[0].body;
       await page.reload();
+      await waitForApp(page, bundle);
       await expect(page.getByTestId('battle-action-retry')).toBeEnabled();
       await page.getByTestId('battle-action-retry').click();
       await expect(page.getByTestId('pp-skill-701')).toBeVisible();
@@ -383,6 +380,7 @@ async function run() {
       await expect(page.getByTestId('battle-action-retry')).toBeVisible();
       fixture.state.revision++; fixture.state.turn++; fixture.state.hp=25;
       await page.reload();
+      await waitForApp(page, bundle);
       await expect(page.getByTestId('battle-action-retry')).toBeEnabled();
       await page.getByTestId('battle-action-retry').click();
       await expect(page.getByTestId('battle-reconnect')).toBeVisible();
@@ -399,6 +397,7 @@ async function run() {
       await page.evaluate(pending=>sessionStorage.setItem('pokemon_pending_battle_1',JSON.stringify(pending)),{action:'start',request});
       fixture.state.engineId=38; fixture.state.revision=1; fixture.state.turn=1;
       await page.reload();
+      await waitForApp(page, bundle);
       await expect(page.getByTestId('battle-action-retry')).toBeEnabled();
       await page.getByTestId('battle-action-retry').click();
       await expect(page.getByTestId('battle-reconnect')).toBeVisible();
@@ -415,6 +414,7 @@ async function run() {
       await expect(page.getByTestId('battle-action-retry')).toBeVisible();
       assert.equal(fixture.state.finished,true);
       await page.reload();
+      await waitForApp(page, bundle);
       await expect(page.getByTestId('battle-action-retry')).toBeEnabled();
       assert.equal(await page.evaluate(()=>sessionStorage.getItem('pokemon_pending_battle_0')),null);
       await page.getByTestId('battle-action-retry').click();
@@ -433,6 +433,7 @@ async function run() {
       await expect(page.getByTestId('battle-action-retry')).toBeVisible();
       fixture.state.finished=true; fixture.state.revision++;
       await page.reload();
+      await waitForApp(page, bundle);
       await expect(page.getByTestId('battle-action-retry')).toBeEnabled();
       await page.getByTestId('battle-action-retry').click();
       await expect(page.getByTestId('battle-connection')).toHaveCount(0);
@@ -451,6 +452,7 @@ async function run() {
       await expect(page.getByTestId('battle-connection')).toContainText('重新登录');
       assert(await page.evaluate(()=>sessionStorage.getItem('pokemon_pending_battle_1')));
       await page.reload();
+      await waitForApp(page, bundle);
       await expect(page.getByTestId('battle-action-retry')).toBeEnabled();
       await page.getByTestId('battle-action-retry').click();
       await expect(page.getByTestId('battle-end-log')).toBeVisible();
