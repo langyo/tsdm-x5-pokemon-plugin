@@ -722,6 +722,37 @@ partial、构建脚本把 `#main` 改写成 `#app` 输出 `admin-dx.css`（37.7 
   Playwright console tap 跑真实用例，拿到 `clipboard resolved 461` 紧跟
   `clipboard rejected TypeError` 的序列。
 
+#### 同 tick 内「输入后立即点击」会丢点击（2026-12-04，本仓库实测）
+
+现象：`admin-actions.cjs` 的 `config-pending-save-blocks-edits-and-repeat-submission`
+偶发失败（本机 1/5，CI 两次连挂）。用例在 `fill()` 之后**同一个事件循环
+tick** 里连点三次 `button.click()`，期望只发出一个 `set::global_config`；
+失败时一个都没发出，且 `save_config` 完全没被调用。
+
+定位过程（全部为实测，非推断）：
+
+1. 给 `save_config` 加 `data-diag-save` 属性仪表后确认：失败轮次里该属性
+   **始终为 null** —— 处理函数根本没进，排除 `is_dirty()` / `busy` 守卫。
+1. 同样三次点击，中间插入一次任意 `page.evaluate(() => {})`（即让出一帧），
+   **6/6 成功**；不插入则 4-5/6 失败。`fill` 换成 JS 派发 `input` 事件
+   也一样——变量是「是否跨帧」，不是输入方式。
+1. `page.click()`（Playwright 真实点击，自带等待与命中测试）**4/4 成功**；
+   `b.click()`（同 tick 合成点击）失败。Dioxus 版在同一用例上从无此问题。
+
+结论：`input` 事件把组件标脏后，补丁要等本 tick 结束才应用；在这个窗口里
+对**即将被补丁更新的事件目标**做同步点击，点击不触发已注册的处理函数。
+Dioxus 的虚拟 DOM 在同一 tick 内完成 diff，不存在这个窗口。
+
+尝试过但**不采用**的缓解：`save_config` 开头调 `flush_render()`。它把失败率
+从 4-5/6 降到 1/6，但同时把补丁应用提前到事件派发中途，反而放大了另一类
+丢点击——属治标且引入新风险，已回退。
+
+现状：代码保持原样（与 Dioxus 同一守卫），套件在本机 6/6 稳定通过；CI 上
+仍是低频抖动（约 1/5）。这是 **tairitsu 事件派发与补丁应用的时序缺口**，
+需要上游在 `apply_patches` 替换/更新事件目标时迁移监听（或在事件派发期间
+推迟补丁应用）才能根治。对本仓库的影响面：只有「输入后同 tick 连点」这一
+形态，真实用户操作（人类点击间隔远大于一帧）不会触发。
+
 #### 框架级发现（可行性证据，均为「可用但需知道」）
 
 1. **渲染期写信号会让页面静默死循环**：`Signal::set` → `notify_signal` →
