@@ -249,9 +249,9 @@ jobs:
           retention-days: 7
 
   tairitsu:
-    name: tairitsu components (wasm32-wasip2) build, smoke and Dioxus parity suites
+    name: tairitsu components (wasm32-wasip2) lint, build, smoke and Dioxus parity suites
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -292,6 +292,13 @@ jobs:
           cargo fmt --manifest-path rust/game2/Cargo.toml -- --check
           cargo fmt --manifest-path rust/admin2/Cargo.toml -- --check
           cargo fmt --manifest-path rust/capprobe/Cargo.toml -- --check
+
+      # Same for clippy: `just lint` covers the root workspace only.
+      - name: clippy the component crates for wasm32-wasip2
+        run: |
+          cargo clippy --manifest-path rust/game2/Cargo.toml --target wasm32-wasip2 -- -D warnings
+          cargo clippy --manifest-path rust/admin2/Cargo.toml --target wasm32-wasip2 -- -D warnings
+          cargo clippy --manifest-path rust/capprobe/Cargo.toml --target wasm32-wasip2 -- -D warnings
 
       # The vendored glue and wasi shim in plugin/wasm2/ are tracked, so the
       # build scripts re-assemble the shims and boot files around them.

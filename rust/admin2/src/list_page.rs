@@ -32,6 +32,13 @@ use crate::pages::{
 };
 use crate::state::{EntitySpec, ListState, RowMenu};
 
+/// 表格规格里的三个闭包槽（列头 / 行主键 / 单元格 / 行操作）。
+type CellsFn<'a> = Box<dyn Fn(&serde_json::Value) -> Vec<String> + 'a>;
+type RowActionsFn<'a> = Box<dyn Fn(&AppState, &str) -> Vec<HkAction> + 'a>;
+type RowsFn<'a> = Box<dyn Fn(&AppState) -> Vec<VNode> + 'a>;
+/// Dioxus 表格的「新增」按钮：(文案, 点击回调)。
+type CreateAction = Option<(&'static str, Rc<dyn Fn()>)>;
+
 /// 清空并重新拉取一张列表（「刷新」与错误态的重试共用）。
 fn reload(st: &AppState, spec: EntitySpec, ls: &ListState) {
     ls.loaded.inner().set(None);
@@ -47,9 +54,9 @@ pub struct TableShape<'a> {
     /// 行主键：表格的行身份，也是 `on_manage` 回传的键。
     pub key: Box<dyn Fn(&serde_json::Value) -> String + 'a>,
     /// 一行的文本单元格。
-    pub cells: Box<dyn Fn(&serde_json::Value) -> Vec<String> + 'a>,
+    pub cells: CellsFn<'a>,
     /// 一行可做的操作，按行主键给出。
-    pub actions: Box<dyn Fn(&AppState, &str) -> Vec<HkAction> + 'a>,
+    pub actions: RowActionsFn<'a>,
 }
 
 /// 筛选输入框。输入只写状态、不请求重挂（重挂会打断输入）；回车或点
@@ -366,7 +373,7 @@ pub struct DxTableShape<'a> {
     pub columns: &'static [&'static str],
     /// 表格的 BEM 修饰键（`admin-table--user` 的 `user`）。
     pub kind: &'static str,
-    pub rows: Box<dyn Fn(&AppState) -> Vec<VNode> + 'a>,
+    pub rows: RowsFn<'a>,
     /// 空表提示；None 用「暂无{标题}数据。」（标题本身带「数据」二字的页面
     /// 给出 Dioxus 原句，免得拼出「暂无用户数据数据。」）。
     pub empty_hint: Option<&'static str>,
@@ -411,7 +418,7 @@ pub fn dx_table_page(
     ls: &ListState,
     key: &str,
     shape: DxTableShape<'_>,
-    create: Option<(&'static str, Rc<dyn Fn()>)>,
+    create: CreateAction,
 ) -> VNode {
     let load_state = ls.loaded.get();
     let busy = st.busy.get() || ls.busy.get();

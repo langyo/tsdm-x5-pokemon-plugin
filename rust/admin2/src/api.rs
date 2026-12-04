@@ -313,7 +313,6 @@ pub fn list_user_instances(
 
 /// 地图野怪管理三连（dispatch 的 direct_actions 分支，动作名即原始字符串）。
 /// 野怪关系存在 pm_data.mapid（CSV）里：add 追加并排序去重，remove 差集后重排。
-
 pub fn wild_list(map_id: u64, on_done: Box<dyn FnOnce(Result<Vec<Value>, String>)>) {
     let body = serde_json::json!({
         "action": "get_wild_pokemons_for_map",

@@ -92,7 +92,7 @@ pub fn request_remount() {
 pub fn dbg_attr(name: &str, value: &str) {
     use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::element::set_attribute;
     if let Some(app) = get_element_by_id(0, "app") {
-        let _ = set_attribute(app, name, value);
+        set_attribute(app, name, value);
     }
 }
 
@@ -291,13 +291,13 @@ fn run_app() -> Result<()> {
         {
             use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::element::set_attribute;
             if let Some(app) = get_element_by_id(0, "app") {
-                let _ = set_attribute(app, "data-panic", &msg);
+                set_attribute(app, "data-panic", &msg);
             }
         }
         eprintln!("{msg}");
     }));
 
-    let component_id = tairitsu_vdom::use_component(|| tairitsu_vdom::VNode::empty());
+    let component_id = tairitsu_vdom::use_component(tairitsu_vdom::VNode::empty);
     let boot = read_boot_info();
     let state =
         tairitsu_vdom::runtime::with_component(component_id, || app_state::AppState::new(boot));
@@ -326,7 +326,7 @@ fn run_app() -> Result<()> {
     }
     // init_runtime 注册调度（rAF）与补丁落地（相对 root）回调；随后的两个
     // set_*_callback 用同语义版本覆盖，仅叠加管线仪表。
-    tairitsu_web::init_runtime(root_element.clone());
+    tairitsu_web::init_runtime(root_element);
     PATCH_ROOT.with(|r| *r.borrow_mut() = Some(root_element));
 
     tairitsu_vdom::runtime::set_schedule_callback(Box::new(|callback: Box<dyn FnOnce()>| {
@@ -375,7 +375,7 @@ fn run_app() -> Result<()> {
             let mut signature = std::collections::BTreeMap::new();
             patch_signature(&patches, &mut signature);
             dbg_attr("data-dbg-sig", &format!("{signature:?}"));
-            let root = PATCH_ROOT.with(|r| r.borrow().clone());
+            let root = PATCH_ROOT.with(|r| *r.borrow());
             if let Some(root) = root {
                 if let Ok(platform) = WitPlatform::new() {
                     tairitsu_web::wit_platform::wasm_impl::with_render_component(

@@ -16,6 +16,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::state::{ItemEffect, ShopItem, ShopPet};
 
+/// 回调通用形状：成功带 T，失败带错误文案（不走 `Envelope` 的接口用它）。
+pub type VecDone<T> = Box<dyn FnOnce(Result<T, String>)>;
+/// 进行中的回调格：取走后置 None，保证只跑一次。
+type DoneCell<T> =
+    std::rc::Rc<std::cell::RefCell<Option<Box<dyn FnOnce(Result<Envelope<T>, String>)>>>>;
+/// 背包各分类件数 `(type_id, count)`。
+pub type BagCounts = Vec<(u64, i64)>;
+
 // ---- wire 类型（与 rust/utils/src/types/api_shop.rs 字段一致） ----
 
 #[derive(Deserialize)]
@@ -233,8 +241,7 @@ fn send<T: DeserializeOwned + 'static>(
         Some(payload) => serde_json::json!({ "method": "POST", "body": payload }).to_string(),
         None => r#"{"method":"GET"}"#.to_string(),
     };
-    let done: Rc<RefCell<Option<Box<dyn FnOnce(Result<Envelope<T>, String>)>>>> =
-        Rc::new(RefCell::new(Some(on_done)));
+    let done: DoneCell<T> = Rc::new(RefCell::new(Some(on_done)));
     if let Some(kind) = timeout {
         let message = match kind {
             Timeout::Read => TIMEOUT_READ,
@@ -623,7 +630,7 @@ pub fn profile(on_done: Box<dyn FnOnce(Result<crate::state::UserProfile, String>
 
 /// 背包各分类的件数 `(type_id, count)`（侧栏背包迷你卡用，对齐 Dioxus 版
 /// `get_inventory_stats`）。
-pub fn inventory_stats(on_done: Box<dyn FnOnce(Result<Vec<(u64, i64)>, String>)>) {
+pub fn inventory_stats(on_done: VecDone<BagCounts>) {
     #[derive(Deserialize)]
     struct CategoryDto {
         #[serde(default)]
@@ -1401,20 +1408,7 @@ fn map_learnable(d: LearnableSkillDto) -> crate::state::LearnableSkill {
 }
 
 /// 可学习技能列表：返回 (可学习, 等级不足)。
-pub fn learnable_skills(
-    pokemon_id: u64,
-    on_done: Box<
-        dyn FnOnce(
-            Result<
-                (
-                    Vec<crate::state::LearnableSkill>,
-                    Vec<crate::state::LearnableSkill>,
-                ),
-                String,
-            >,
-        ),
-    >,
-) {
+pub fn learnable_skills(pokemon_id: u64, on_done: VecDone<crate::state::LearnableSplit>) {
     request_timed(
         "pokemon",
         &format!("learnable_skills&pokemon_id={pokemon_id}"),
@@ -1775,6 +1769,9 @@ fn battle_get<T: DeserializeOwned + 'static>(
 
 /// 战斗动作结果：新场景或 PP 恢复道具的技能选择。
 #[derive(Clone)]
+// 两个变体只在动作回调里各构造一次、立刻被匹配掉，装 Box 省下的栈空间不值得
+// 多一次分配与解引用。
+#[allow(clippy::large_enum_variant)]
 pub enum BattleMutation {
     Scene(crate::battle_types::BattleScene),
     Selection(crate::battle_types::SkillSelection),

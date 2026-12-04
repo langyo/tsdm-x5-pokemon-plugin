@@ -41,6 +41,9 @@ pub struct OnlinePlayer {
     pub username: String,
 }
 
+/// 在线玩家快照：(总数, 列表)。
+pub type OnlineSnapshot = (usize, Vec<OnlinePlayer>);
+
 /// 侧栏状态（对齐 Dioxus 版 Sidebar 读的全局信号：USER_STATE /
 /// SELECTED_POKEMON_INDEX + 组件内的徽章信号）。携带宠物列表不在这里：
 /// `center.pokemons` 就是全应用共享的那份宠物列表（各页写操作后都会重拉它）。
@@ -49,7 +52,7 @@ pub struct SidebarState {
     /// None = 尚未载入；Some(Err) = 失败。
     pub profile: ReactiveSignal<Option<Result<crate::state::UserProfile, String>>>,
     /// 背包各分类件数 `(type_id, count)`。
-    pub bag_counts: ReactiveSignal<Option<Result<Vec<(u64, i64)>, String>>>,
+    pub bag_counts: ReactiveSignal<Option<Result<crate::api::BagCounts, String>>>,
     /// 迷你格里当前选中的宠物 id（非战斗时的高亮）。
     pub selected_id: ReactiveSignal<Option<u64>>,
     /// 悬浮中的迷你格下标（tooltip 显隐）。
@@ -85,6 +88,12 @@ impl SidebarState {
     }
 }
 
+impl Default for SidebarState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 /// 应用级持久状态（含各页面子状态）。
 #[derive(Clone)]
 pub struct AppState {
@@ -115,7 +124,7 @@ pub struct AppState {
     // ---- 首页 ----
     /// 话题+新闻合并列表。None = 加载中；Some(Err) = 失败。
     pub topics: ReactiveSignal<Option<Result<Vec<TopicItem>, String>>>,
-    pub online: ReactiveSignal<Option<Result<(usize, Vec<OnlinePlayer>), String>>>,
+    pub online: ReactiveSignal<Option<Result<OnlineSnapshot, String>>>,
 
     // ---- 商店页 ----
     pub shop: ShopState,
@@ -158,6 +167,12 @@ impl AppState {
             storage: crate::state::StorageState::new(),
             battle: crate::state::BattleState::new(),
         }
+    }
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

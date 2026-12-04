@@ -94,7 +94,7 @@ pub struct CapState {
 type Done = Box<dyn FnOnce(CapStatus, String)>;
 
 #[cfg(target_family = "wasm")]
-pub fn new_state(component_id: usize) -> CapState {
+pub fn new_state(_component_id: usize) -> CapState {
     CapState {
         results: tairitsu_hooks::use_signal(Vec::new),
         evt_counters: tairitsu_hooks::use_signal(Vec::new),
@@ -280,20 +280,18 @@ fn form_probe_reset(state: &CapState) {
 fn form_probe_verify(state: &CapState) {
     let live = |id: &str| {
         get_element_by_id(0, id)
-            .map(|handle| get_value(handle))
+            .map(get_value)
             .unwrap_or_else(|| "<元素缺失>".to_string())
     };
     let text = live("cap-form-text");
     let area = live("cap-form-area");
     let pick = live("cap-form-select");
-    let checked = get_element_by_id(0, "cap-form-check").map(|handle| get_checked(handle));
+    let checked = get_element_by_id(0, "cap-form-check").map(get_checked);
     // 第二个下拉框：整值与逐项选中态都要回到模型。元素缺失记为 None，
     // 不折成 false——否则「元素不在」会被当成「本来就不该选中」而蒙混过关。
     let selected: Vec<Option<bool>> = ["a", "b", "c"]
         .iter()
-        .map(|key| {
-            get_element_by_id(0, &format!("cap-form-opt-{key}")).map(|handle| get_selected(handle))
-        })
+        .map(|key| get_element_by_id(0, &format!("cap-form-opt-{key}")).map(get_selected))
         .collect();
     let expected = [Some(false), Some(false), Some(true)];
     let ok = text == FORM_MODEL_TEXT
@@ -368,13 +366,13 @@ fn finish_check(state: &CapState) {
     let pending = v.iter().filter(|r| r.status == CapStatus::Pending).count();
     if let Some(app) = get_element_by_id(0, "app") {
         use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::element::set_attribute;
-        let _ = set_attribute(
+        set_attribute(
             app,
             "data-pm-cap-summary",
             &format!("{p}/{f}/{s}/{}", pending),
         );
         if pending == 0 {
-            let _ = set_attribute(app, "data-pm-cap-done", "1");
+            set_attribute(app, "data-pm-cap-done", "1");
         }
     }
 }
@@ -461,7 +459,7 @@ fn idb_delete(state: &CapState, db: u64, done: Done) {
 }
 
 #[cfg(target_family = "wasm")]
-fn idb_clear(state: &CapState, db: u64, done: Done) {
+fn idb_clear(_state: &CapState, db: u64, done: Done) {
     use tairitsu_vdom::platform::IdbOps;
     let Ok(platform) = WitPlatform::new() else {
         return;
@@ -479,8 +477,8 @@ fn idb_clear(state: &CapState, db: u64, done: Done) {
 #[cfg(target_family = "wasm")]
 fn run_test(state: &CapState, idx: usize, done: Done) {
     use tairitsu_vdom::platform::{
-        CanvasOps, ClipboardOps, ContentEditableOps, DomOps, FileOps, GeoOps, IdbOps, LayoutOps,
-        MediaOps, MediaQueryOps, ObserverOps, QueryOps, ScrollOps, TimerOps,
+        CanvasOps, ClipboardOps, ContentEditableOps, DomOps, GeoOps, LayoutOps, MediaOps,
+        MediaQueryOps, ObserverOps, QueryOps, ScrollOps, TimerOps,
     };
     let platform = match WitPlatform::new() {
         Ok(p) => p,
@@ -557,7 +555,7 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
             platform.set_inner_html(&d, "<b>hi</b><i>ok</i>".to_string());
             let got = platform.get_inner_html(&d);
             if got.contains("<b>") && got.contains("<i>") {
-                done(CapStatus::Pass, format!("{got}"));
+                done(CapStatus::Pass, got.to_string());
             } else {
                 done(CapStatus::Fail, format!("roundtrip={got}"));
             }
@@ -727,7 +725,7 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
             }
         }
         // ---- evt（CDP 派发；此处只挂监听 + 计数）----
-        16 | 17 | 18 | 19 => {
+        16..=19 => {
             let evt_name = match idx {
                 16 => "click",
                 17 => "keydown",
@@ -774,7 +772,7 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
             tairitsu_web::fetch_text(
                 "plugin.php?id=pokemon:game",
                 Box::new(|r| match r {
-                    Ok(t) if t.len() > 0 => done(CapStatus::Pass, format!("{} 字节", t.len())),
+                    Ok(t) if !t.is_empty() => done(CapStatus::Pass, format!("{} 字节", t.len())),
                     Ok(_) => done(CapStatus::Fail, "空响应".into()),
                     Err(e) => done(CapStatus::Fail, e),
                 }),
@@ -1172,12 +1170,9 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
             use tairitsu_web::batch_ops::BatchOps;
             let d = scratch();
             let d2 = platform.create_element("p");
-            let mut b = BatchOps::new();
-            b.add_style(d.clone(), "margin", "1px");
-            b.add_attrs(
-                d.clone(),
-                vec![("data-cap-b1".to_string(), "1".to_string())],
-            );
+            let b = BatchOps::new();
+            b.add_style(d, "margin", "1px");
+            b.add_attrs(d, vec![("data-cap-b1".to_string(), "1".to_string())]);
             b.add_removal(d2);
             let n = b.apply();
             let got = platform.get_attribute(&d, "data-cap-b1");
@@ -1414,7 +1409,7 @@ fn form_probe(state: &CapState) -> tairitsu_vdom::VNode {
                 value: text,
                 oninput: move |_event: tairitsu_vdom::InputEvent| {
                     // 模型跟着输入走：整值从 DOM 读（事件只带本次插入的片段）。
-                    if let Some(typed) = get_element_by_id(0, "cap-form-text").map(|handle| get_value(handle)) {
+                    if let Some(typed) = get_element_by_id(0, "cap-form-text").map(get_value) {
                         type_state.form_text.inner().set(typed);
                     }
                     request_remount();
@@ -1441,7 +1436,7 @@ fn form_probe(state: &CapState) -> tairitsu_vdom::VNode {
                     // 模型跟着用户走。没有这一手它就不是受控的：重置把模型设回
                     // 原值时新旧虚拟节点相同、不出补丁，页面停在用户的选择上——
                     // 那是 diff 的本意，不是平台的问题，但会让用例测不到它想测的。
-                    if let Some(picked) = get_element_by_id(0, "cap-form-select").map(|handle| get_value(handle)) {
+                    if let Some(picked) = get_element_by_id(0, "cap-form-select").map(get_value) {
                         pick_state.form_pick.inner().set(picked);
                     }
                     request_remount();
@@ -1456,7 +1451,7 @@ fn form_probe(state: &CapState) -> tairitsu_vdom::VNode {
                 "data-test-cap": "form-select-opt",
                 onchange: move |_event: tairitsu_vdom::ChangeEvent| {
                     // 模型跟着用户走：整值从 DOM 读。
-                    if let Some(picked) = get_element_by_id(0, "cap-form-select-opt").map(|handle| get_value(handle)) {
+                    if let Some(picked) = get_element_by_id(0, "cap-form-select-opt").map(get_value) {
                         opt_state.form_pick_opt.inner().set(picked);
                     }
                     request_remount();
@@ -1494,11 +1489,11 @@ fn run_app() -> Result<()> {
         let msg = format!("[capprobe] PANIC: {info}");
         if let Some(app) = get_element_by_id(0, "app") {
             use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::element::set_attribute;
-            let _ = set_attribute(app, "data-panic", &msg);
+            set_attribute(app, "data-panic", &msg);
         }
     }));
 
-    let component_id = tairitsu_vdom::use_component(|| tairitsu_vdom::VNode::empty());
+    let component_id = tairitsu_vdom::use_component(tairitsu_vdom::VNode::empty);
     let state = tairitsu_vdom::runtime::with_component(component_id, || new_state(component_id));
     ROOT_COMPONENT.with(|id| id.set(component_id));
 
@@ -1534,7 +1529,7 @@ fn run_app() -> Result<()> {
     let children_handle = get_child_nodes(app_handle);
     let vnode_root_handle = item(children_handle, 0).expect("rendered vnode root not found");
     let root_element = WitElement::from_raw(vnode_root_handle);
-    tairitsu_web::init_runtime(root_element.clone());
+    tairitsu_web::init_runtime(root_element);
     tairitsu_vdom::runtime::store_initial_vnode(component_id, vnode);
 
     // 自动开跑：下一帧起顺序执行（给首帧渲染让路）。
@@ -1557,7 +1552,7 @@ pub extern "C" fn run() {
     if let Err(err) = run_app() {
         if let Some(app) = get_element_by_id(0, "app") {
             use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::element::set_attribute;
-            let _ = set_attribute(app, "data-panic", &format!("{err:?}"));
+            set_attribute(app, "data-panic", &format!("{err:?}"));
         }
     }
 }

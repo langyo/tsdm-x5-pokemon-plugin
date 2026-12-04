@@ -102,6 +102,9 @@ pub fn request_remount() {
 /// 结构与类名对齐 Dioxus 版 `components/layout`（Layout / Header / PageContainer /
 /// Sidebar / Footer）。
 #[cfg(target_family = "wasm")]
+// 根节点的 `..vec![...]` 子节点展开由 rsx! 生成，clippy 会把它当成多余的
+// struct update 报出来；那是宏的形状，不是这里能改的。
+#[allow(clippy::needless_update)]
 fn render_route(state: &app_state::AppState) -> tairitsu_vdom::VNode {
     use app_state::Route;
     use sidebar::{Sidebar, SidebarProps};
@@ -117,7 +120,6 @@ fn render_route(state: &app_state::AppState) -> tairitsu_vdom::VNode {
     if state.route.get() == Route::Welcome {
         return welcome::Welcome(welcome::WelcomeProps {
             state: Some(Box::new(state.clone())),
-            ..Default::default()
         });
     }
     // 各页首次进入时装载（对齐 Dioxus 版 use_resource 首次求值时机）。
@@ -143,36 +145,29 @@ fn render_route(state: &app_state::AppState) -> tairitsu_vdom::VNode {
     let page = match state.route.get() {
         Route::Home => home::Home(home::HomeProps {
             state: Some(Box::new(state.clone())),
-            ..Default::default()
         }),
         // Welcome 已在上方整屏返回；此臂只为穷尽匹配。
         Route::Welcome => unreachable!(),
         Route::Shop => shop::Shop(shop::ShopProps {
             state: Some(Box::new(state.shop.clone())),
             app: Some(Box::new(state.clone())),
-            ..Default::default()
         }),
         Route::Inventory => inventory::Inventory(inventory::InventoryProps {
             state: Some(Box::new(state.clone())),
-            ..Default::default()
         }),
         Route::PokemonCenter => pokemon_center::PokemonCenter(pokemon_center::PokemonCenterProps {
             state: Some(Box::new(state.clone())),
-            ..Default::default()
         }),
         Route::MyPokemon => my_pokemon::MyPokemon(my_pokemon::MyPokemonProps {
             state: Some(Box::new(state.clone())),
-            ..Default::default()
         }),
         Route::PokemonStorage => {
             pokemon_storage::PokemonStorage(pokemon_storage::PokemonStorageProps {
                 state: Some(Box::new(state.clone())),
-                ..Default::default()
             })
         }
         Route::Adventure => battle::Adventure(battle::AdventureProps {
             state: Some(Box::new(state.clone())),
-            ..Default::default()
         }),
     };
     // 携带宠物列表与背包分类件数（旧版 Layout 上的 use_pokemon_state /
@@ -221,7 +216,6 @@ fn render_route(state: &app_state::AppState) -> tairitsu_vdom::VNode {
     let mut tail: Vec<tairitsu_vdom::VNode> = Vec::with_capacity(4);
     tail.push(footer::Footer(footer::FooterProps {
         state: Some(Box::new(state.clone())),
-        ..Default::default()
     }));
     if state.show_about.get() {
         tail.push(footer::about_modal(state));
@@ -417,7 +411,7 @@ pub fn run_app() -> Result<()> {
         {
             use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::element::set_attribute;
             if let Some(app) = get_element_by_id(0, "app") {
-                let _ = set_attribute(app, "data-panic", &msg);
+                set_attribute(app, "data-panic", &msg);
             }
         }
         eprintln!("{msg}");
@@ -425,7 +419,7 @@ pub fn run_app() -> Result<()> {
 
     // 状态归属：先注册组件拿 id，再在 with_component 上下文里创建信号，
     // 这样 ReactiveSignal::set 的 mark_dirty 会落到本组件。
-    let component_id = tairitsu_vdom::use_component(|| tairitsu_vdom::VNode::empty());
+    let component_id = tairitsu_vdom::use_component(tairitsu_vdom::VNode::empty);
     let state = tairitsu_vdom::runtime::with_component(component_id, app_state::AppState::new);
     state.component_id.set(component_id as u32);
     state.shop.component_id.set(component_id as u32);

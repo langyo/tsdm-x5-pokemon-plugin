@@ -1327,7 +1327,7 @@ fn stats_panel(
                 let msg = e.clone();
                 rsx! { p { class: "error-message", role: "alert", "{msg}" } }
             })
-            .unwrap_or_else(|| VNode::empty());
+            .unwrap_or_else(VNode::empty);
         let input_state = st.clone();
         let key_state = st.clone();
         let save_state = st.clone();

@@ -416,7 +416,6 @@ pub fn render_route(state: &AppState) -> VNode {
     ensure_loaded(state);
     Admin(AdminProps {
         state: Some(Box::new(state.clone())),
-        ..Default::default()
     })
 }
 
@@ -1795,14 +1794,12 @@ pub fn submit_item_editor(state: &AppState) {
     // 提前拦住能给出更清楚的原因。
     let tag_kind = ed.tag_kind.get();
     let tag_value = ed.tag_value.get();
-    if tag_kind == "ball" || tag_kind == "evolution" {
-        if tag_value.trim().parse::<u64>().is_err() {
-            ed.err
-                .inner()
-                .set(Some("该类型需要一个非负整数 ID".to_string()));
-            crate::request_remount();
-            return;
-        }
+    if (tag_kind == "ball" || tag_kind == "evolution") && tag_value.trim().parse::<u64>().is_err() {
+        ed.err
+            .inner()
+            .set(Some("该类型需要一个非负整数 ID".to_string()));
+        crate::request_remount();
+        return;
     }
     if tag_kind == "armor" && !matches!(tag_value.trim(), "head" | "necklace" | "weapon" | "armor")
     {

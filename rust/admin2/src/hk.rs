@@ -374,6 +374,8 @@ pub fn text_field(
 
 /// 带占位文字的 `text_field`（对齐 Dioxus 编辑器的 placeholder，浏览器回归
 /// 按 `getByPlaceholder('道具名称')` 找输入框）。
+// 参数与 Dioxus 组件的 props 逐项对应，不合并。
+#[allow(clippy::too_many_arguments)]
 pub fn text_field_ph(
     st: &AppState,
     set: Setter,

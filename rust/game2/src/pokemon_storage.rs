@@ -413,11 +413,7 @@ pub fn PokemonStorage(state: Box<AppState>) -> VNode {
     let select_bar = if select_mode && !filtered.is_empty() {
         let all_label = format!("全选筛选结果 ({storage_count})");
         let release_label = format!("放生 ({selected_count})");
-        let release_cls = if selected_count == 0 {
-            "select-action-btn danger"
-        } else {
-            "select-action-btn danger"
-        };
+        let release_cls = "select-action-btn danger";
         let all_state = st.clone();
         let release_state = st.clone();
         rsx! {

@@ -93,9 +93,9 @@ pub fn matching_storage_ids(
                 && (filters.pokemon_type.is_empty()
                     || entry.type_1 == filters.pokemon_type
                     || entry.type_2 == Some(filters.pokemon_type))
-                && filters.min_level.map_or(true, |min| entry.level >= min)
-                && filters.max_level.map_or(true, |max| entry.level <= max)
-                && filters.shiny.map_or(true, |shiny| entry.shiny == shiny)
+                && filters.min_level.is_none_or(|min| entry.level >= min)
+                && filters.max_level.is_none_or(|max| entry.level <= max)
+                && filters.shiny.is_none_or(|shiny| entry.shiny == shiny)
         })
         .collect();
     matched.sort_by(|a, b| match filters.sort {

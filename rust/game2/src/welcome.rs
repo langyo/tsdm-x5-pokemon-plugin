@@ -75,7 +75,7 @@ fn schedule_reload(ms: i32) {
             use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::element::set_attribute;
             use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::non_element_parent_node::get_element_by_id;
             if let Some(app) = get_element_by_id(0, "app") {
-                let _ = set_attribute(app, "data-reload", "1");
+                set_attribute(app, "data-reload", "1");
             }
         }),
         ms,

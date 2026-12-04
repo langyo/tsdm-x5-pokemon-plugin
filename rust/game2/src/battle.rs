@@ -169,25 +169,22 @@ pub fn recover_for_launch(state: &AppState) {
     // loading 立即置位：场景信号要等 fetch 回调才写，没有守卫会无限重复发起。
     bt.loading.inner().set(true);
     crate::api::recover_current_battle(Box::new(move |result| {
-        match result {
-            Ok(scene) => {
-                let has_scene = scene.is_some();
-                set_battle_scene(&st, scene);
-                st.route.inner().set(crate::app_state::Route::Adventure);
-                if has_scene {
-                    let st2 = st.clone();
-                    refresh_battle_inventory(
-                        &bt,
-                        Box::new(move || {
-                            st2.battle.loading.inner().set(false);
-                            crate::request_remount();
-                        }),
-                    );
-                    crate::request_remount();
-                    return;
-                }
+        if let Ok(scene) = result {
+            let has_scene = scene.is_some();
+            set_battle_scene(&st, scene);
+            st.route.inner().set(crate::app_state::Route::Adventure);
+            if has_scene {
+                let st2 = st.clone();
+                refresh_battle_inventory(
+                    &bt,
+                    Box::new(move || {
+                        st2.battle.loading.inner().set(false);
+                        crate::request_remount();
+                    }),
+                );
+                crate::request_remount();
+                return;
             }
-            Err(_) => {}
         }
         bt.loading.inner().set(false);
         crate::request_remount();
@@ -2396,7 +2393,7 @@ fn result_modal(st: &AppState, scene: &crate::battle_types::BattleScene, loading
     crate::modal::modal_with(
         crate::modal::ModalSpec {
             body_class: "battle-result-section",
-            ..crate::modal::ModalSpec::new(&title, false)
+            ..crate::modal::ModalSpec::new(title, false)
         },
         move || {
             if loading || needs_replacement {

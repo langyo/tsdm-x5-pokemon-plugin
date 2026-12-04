@@ -194,6 +194,8 @@ pub fn textarea_input(
 }
 
 /// `UnsignedNumberField`：解析失败（清空、输入中）不写回，与 Dioxus 一致。
+// 参数与 Dioxus 组件的 props 逐项对应，不合并。
+#[allow(clippy::too_many_arguments)]
 pub fn number_input(
     label: &str,
     value: u64,
@@ -434,6 +436,8 @@ pub fn action_modal(title: &str, wide: bool, on_close: Rc<dyn Fn()>, body: VNode
 
 /// `ConfirmActionModal`：一段说明 + 取消 / 确认。
 #[allow(dead_code)]
+// 参数与 Dioxus 组件的 props 逐项对应，不合并。
+#[allow(clippy::too_many_arguments)]
 pub fn confirm_modal(
     title: &str,
     message: &str,
@@ -504,6 +508,8 @@ pub fn step_indicator(steps: &[&str], current: usize) -> VNode {
 /// `TwoStepWizardModal`：标题 + 步骤条 + `children` + 「取消 / 下一步」或
 /// 「← 返回 / 确认」。`footer_testid` 给「确认」挂 testid（发放弹窗的验收
 /// 不用，留给效果 / 技能向导）。
+// 参数与 Dioxus 组件的 props 逐项对应，不合并。
+#[allow(clippy::too_many_arguments)]
 pub fn wizard_modal(
     title: &str,
     steps: &[&str],

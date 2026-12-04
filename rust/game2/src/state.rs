@@ -225,6 +225,12 @@ impl InventoryState {
     }
 }
 
+impl Default for InventoryState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl std::fmt::Debug for InventoryState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("InventoryState").finish()
@@ -265,6 +271,12 @@ impl ShopState {
             total_pages: use_signal(|| 1usize),
             buying: use_signal(|| false),
         }
+    }
+}
+
+impl Default for ShopState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -472,6 +484,12 @@ impl CenterState {
     }
 }
 
+impl Default for CenterState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl std::fmt::Debug for CenterState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("CenterState").finish()
@@ -664,8 +682,7 @@ pub struct MyPokemonState {
     // ---- 技能标签页 ----
     pub learn_modal_open: ReactiveSignal<bool>,
     /// None = 加载中；Some(Err) = 失败。(可学习, 等级不足)
-    pub learnable:
-        ReactiveSignal<Option<Result<(Vec<LearnableSkill>, Vec<LearnableSkill>), String>>>,
+    pub learnable: ReactiveSignal<Option<Result<LearnableSplit, String>>>,
     /// 学习/遗忘进行中（互斥守卫）。
     pub skill_loading: ReactiveSignal<bool>,
 
@@ -767,6 +784,12 @@ impl MyPokemonState {
     }
 }
 
+impl Default for MyPokemonState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl std::fmt::Debug for MyPokemonState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MyPokemonState").finish()
@@ -817,6 +840,12 @@ impl StorageState {
     pub fn reset_view(&self) {
         self.selected_ids.inner().set(Vec::new());
         self.visible_count.inner().set(STORAGE_PAGE_SIZE);
+    }
+}
+
+impl Default for StorageState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -928,6 +957,9 @@ pub struct BattleState {
 /// 道具 / 精灵球卡的标识：`(是否精灵球, 列表下标)`。
 pub type ItemCardKey = (bool, usize);
 
+/// 可学习技能：(可学习, 等级不足)。
+pub type LearnableSplit = (Vec<LearnableSkill>, Vec<LearnableSkill>);
+
 impl BattleState {
     pub fn new() -> Self {
         Self {
@@ -952,6 +984,12 @@ impl BattleState {
             item_details: use_signal(|| None),
             player_hover: use_signal(|| false),
         }
+    }
+}
+
+impl Default for BattleState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

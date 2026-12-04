@@ -169,6 +169,12 @@ impl GlobalConfigState {
     }
 }
 
+impl Default for GlobalConfigState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl std::fmt::Debug for GlobalConfigState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GlobalConfigState").finish()
@@ -211,6 +217,12 @@ impl ConfigFormState {
             ann_url: use_signal(String::new),
             raw_mode: use_signal(|| false),
         }
+    }
+}
+
+impl Default for ConfigFormState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -259,6 +271,12 @@ impl ListState {
             f_a: use_signal(String::new),
             f_b: use_signal(String::new),
         }
+    }
+}
+
+impl Default for ListState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -470,6 +488,12 @@ impl PokemonEditorState {
     }
 }
 
+impl Default for PokemonEditorState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl std::fmt::Debug for PokemonEditorState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PokemonEditorState").finish()
@@ -526,6 +550,12 @@ impl ItemEditorState {
             saving: use_signal(|| false),
             err: use_signal(|| None),
         }
+    }
+}
+
+impl Default for ItemEditorState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -629,6 +659,12 @@ impl MapEditorState {
     }
 }
 
+impl Default for MapEditorState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl std::fmt::Debug for MapEditorState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MapEditorState").finish()
@@ -699,6 +735,12 @@ impl SkillEditorState {
     }
 }
 
+impl Default for SkillEditorState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl std::fmt::Debug for SkillEditorState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SkillEditorState").finish()
@@ -740,6 +782,12 @@ impl EvolutionEditorState {
             saving: use_signal(|| false),
             err: use_signal(|| None),
         }
+    }
+}
+
+impl Default for EvolutionEditorState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -845,6 +893,12 @@ impl GrantState {
     }
 }
 
+impl Default for GrantState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl std::fmt::Debug for GrantState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GrantState").finish()
@@ -879,6 +933,12 @@ impl DeleteState {
             busy: use_signal(|| false),
             err: use_signal(|| None),
         }
+    }
+}
+
+impl Default for DeleteState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -946,6 +1006,12 @@ impl EffectEditorState {
     }
 }
 
+impl Default for EffectEditorState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl std::fmt::Debug for EffectEditorState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("EffectEditorState").finish()
@@ -972,6 +1038,12 @@ impl EffectPageState {
             delete_error: use_signal(|| None),
             busy: use_signal(|| false),
         }
+    }
+}
+
+impl Default for EffectPageState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -1046,6 +1118,12 @@ impl UserDrillState {
             delete_item: use_signal(|| None),
             delete_count: use_signal(String::new),
         }
+    }
+}
+
+impl Default for UserDrillState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
