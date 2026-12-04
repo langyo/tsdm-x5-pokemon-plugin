@@ -105,6 +105,14 @@ fn get_region_names() -> std::collections::HashMap<String, String> {
     names.insert("野外".to_string(), "野外地区".to_string());
     names.insert("特殊".to_string(), "特殊地区".to_string());
     names.insert("未知".to_string(), "未知地区".to_string());
+    // 宝可梦世代地区名（种子里的地图直接用这些做 region）。不在表里时它们会
+    // 各自兜底成「未知地区」，地图上就出现两个同名标记（实测：关都 10 张、
+    // 初代 2 张）。显示名用本名，不加「地区」后缀——它们本身已是地名。
+    names.insert("关都".to_string(), "关都".to_string());
+    names.insert("初代".to_string(), "初代".to_string());
+    names.insert("城都".to_string(), "城都".to_string());
+    names.insert("丰缘".to_string(), "丰缘".to_string());
+    names.insert("神奥".to_string(), "神奥".to_string());
     names
 }
 
@@ -148,6 +156,12 @@ fn get_region_order(region_id: &str) -> u8 {
         "野外" => 13,
         "特殊" => 14,
         "未知" => 99,
+        // 世代地区名排在所有地区之后、兜底之前，彼此保持稳定次序。
+        "关都" => 15,
+        "初代" => 16,
+        "城都" => 17,
+        "丰缘" => 18,
+        "神奥" => 19,
         _ => 99,
     }
 }
