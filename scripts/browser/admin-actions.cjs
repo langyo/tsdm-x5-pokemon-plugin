@@ -136,7 +136,10 @@ async function openUser(page, uid) {
     await expect(title).toHaveValue('server title');
     await title.fill('  canonical title  ');
     state.hold='set::global_config';
-    await page.getByRole('button',{name:'保存配置',exact:true}).evaluate(button=>{button.click();button.click();button.click();});
+    // 连点的意义是「只发一次」，前提是按钮已启用：fill 之后按钮要等一帧重渲染才从
+    // disabled 变回来，慢机器上同一 tick 的 evaluate 会点到禁用态（celestia-island/tairitsu#187）。
+    const save=page.getByRole('button',{name:'保存配置',exact:true});await expect(save).toBeEnabled();
+    await save.evaluate(button=>{button.click();button.click();button.click();});
     await expect.poll(()=>state.releases.length).toBe(1);
     await expect(title).toBeDisabled();
     await title.focus();await page.keyboard.type('late edit');
@@ -180,7 +183,8 @@ async function openUser(page, uid) {
     await openCreate(page,'道具数据','新增道具');
     await page.getByPlaceholder('道具名称',{exact:true}).fill('proof item');
     state.hold='insert::item_type';
-    await page.getByRole('button',{name:'创建记录',exact:true}).evaluate(button=>{button.click();button.click();button.click();});
+    const create=page.getByRole('button',{name:'创建记录',exact:true});await expect(create).toBeEnabled();
+    await create.evaluate(button=>{button.click();button.click();button.click();});
     await expect.poll(()=>state.requests.filter(p=>p.action==='insert::item_type').length).toBeGreaterThan(0);
     await page.waitForTimeout(100);
     assert.equal(state.requests.filter(p=>p.action==='insert::item_type').length,1,'One click burst creates one request');
@@ -308,7 +312,8 @@ async function openUser(page, uid) {
     const grant=page.locator('.admin-action-modal').filter({has:page.getByRole('heading',{name:'给予物品给用户 #1',exact:true})});
     await grant.locator('input[type=number]').fill('7');
     state.hold='insert::item_info';state.fail='insert::item_info';
-    await grant.getByRole('button',{name:'确认',exact:true}).evaluate(button=>{button.click();button.click();button.click();});
+    const confirm=grant.getByRole('button',{name:'确认',exact:true});await expect(confirm).toBeEnabled();
+    await confirm.evaluate(button=>{button.click();button.click();button.click();});
     await expect.poll(()=>state.releases.length).toBe(1);
     assert.equal(state.requests.filter(p=>p.action==='insert::item_info').length,1);
     await grant.getByRole('button',{name:'关闭',exact:true}).focus();
