@@ -7025,7 +7025,67 @@ const _trampoline49 = function(arg0) {
 	task.exit();
 };
 _trampoline49.fnName = "tairitsu-browser:full/platform-helpers@0.2.0#cancelAnimationFrame";
-const _trampoline50 = function(arg0, arg1, arg2) {
+const _trampoline50 = function(arg0) {
+	_debugLog("[iface=\"tairitsu-browser:full/event-target@0.2.0\", function=\"stop-propagation\"] [Instruction::CallInterface] (sync, @ enter)");
+	let parentTask;
+	let task;
+	let threadID;
+	let subtask;
+	let createTask = () => {
+		({task, threadID} = createNewCurrentImplicitThread(_jcoTaskCreateContext, {
+			componentIdx: -1,
+			isAsync: !1,
+			entryFnName: "stopPropagation",
+			getCallbackFn: () => null,
+			callbackFnName: null,
+			errHandling: "none",
+			callingWasmExport: !1
+		}));
+	};
+	taskCreation: {
+		parentTask = getCurrentTask(_jcoTaskLookupContext, 0, _getGlobalCurrentThreadMeta(CURRENT_TASK_META, 0)?.taskID)?.task;
+		if (!parentTask) {
+			createTask();
+			break taskCreation;
+		}
+		createTask();
+		subtask = parentTask.getLatestSubtask();
+		if (!subtask) throw Error(`Missing subtask (in parent task [${parentTask.id()}]) for host import, has the import been lowered? (ensure asyncImports are set properly)`);
+		task.setParentSubtask(subtask);
+	}
+	task.enterSync();
+	let ret;
+	try {
+		_withGlobalCurrentThreadMeta(CURRENT_TASK_META, {
+			componentIdx: task.componentIdx(),
+			taskID: task.id(),
+			threadID,
+			fn: () => _trackHostOperation(_jcoComponentHostOperationContext, () => stopPropagation(BigInt.asUintN(64, BigInt(arg0))))
+		});
+	} catch (err) {
+		_debugLog("[Instruction::CallInterface] error during sync call", {
+			taskID: task.id(),
+			subtaskID: task.getParentSubtask()?.id(),
+			err
+		});
+		getOrCreateAsyncState(_jcoComponentStateLookupContext, 0).markTrapped(err);
+		task.setErrored(err);
+		task.reject(err);
+		task.exit();
+		throw err;
+	}
+	getOrCreateAsyncState(_jcoComponentStateLookupContext, 0).throwIfInterrupted();
+	_debugLog("[iface=\"tairitsu-browser:full/event-target@0.2.0\", function=\"stop-propagation\"][Instruction::Return]", {
+		funcName: "stop-propagation",
+		paramCount: 0,
+		async: !1,
+		postReturn: !1
+	});
+	task.resolve([ret]);
+	task.exit();
+};
+_trampoline50.fnName = "tairitsu-browser:full/event-target@0.2.0#stopPropagation";
+const _trampoline51 = function(arg0, arg1, arg2) {
 	let variant0;
 	switch (arg1) {
 		case 0:
@@ -7094,8 +7154,8 @@ const _trampoline50 = function(arg0, arg1, arg2) {
 	task.resolve([ret]);
 	task.exit();
 };
-_trampoline50.fnName = "tairitsu-browser:full/media-query-list@0.2.0#addListener";
-const _trampoline51 = function() {
+_trampoline51.fnName = "tairitsu-browser:full/media-query-list@0.2.0#addListener";
+const _trampoline52 = function() {
 	_debugLog("[iface=\"tairitsu-browser:full/location@0.2.0\", function=\"reload\"] [Instruction::CallInterface] (sync, @ enter)");
 	let parentTask;
 	let task;
@@ -7154,67 +7214,7 @@ const _trampoline51 = function() {
 	task.resolve([ret]);
 	task.exit();
 };
-_trampoline51.fnName = "tairitsu-browser:full/location@0.2.0#reload";
-const _trampoline52 = function(arg0) {
-	_debugLog("[iface=\"tairitsu-browser:full/event-target@0.2.0\", function=\"stop-propagation\"] [Instruction::CallInterface] (sync, @ enter)");
-	let parentTask;
-	let task;
-	let threadID;
-	let subtask;
-	let createTask = () => {
-		({task, threadID} = createNewCurrentImplicitThread(_jcoTaskCreateContext, {
-			componentIdx: -1,
-			isAsync: !1,
-			entryFnName: "stopPropagation",
-			getCallbackFn: () => null,
-			callbackFnName: null,
-			errHandling: "none",
-			callingWasmExport: !1
-		}));
-	};
-	taskCreation: {
-		parentTask = getCurrentTask(_jcoTaskLookupContext, 0, _getGlobalCurrentThreadMeta(CURRENT_TASK_META, 0)?.taskID)?.task;
-		if (!parentTask) {
-			createTask();
-			break taskCreation;
-		}
-		createTask();
-		subtask = parentTask.getLatestSubtask();
-		if (!subtask) throw Error(`Missing subtask (in parent task [${parentTask.id()}]) for host import, has the import been lowered? (ensure asyncImports are set properly)`);
-		task.setParentSubtask(subtask);
-	}
-	task.enterSync();
-	let ret;
-	try {
-		_withGlobalCurrentThreadMeta(CURRENT_TASK_META, {
-			componentIdx: task.componentIdx(),
-			taskID: task.id(),
-			threadID,
-			fn: () => _trackHostOperation(_jcoComponentHostOperationContext, () => stopPropagation(BigInt.asUintN(64, BigInt(arg0))))
-		});
-	} catch (err) {
-		_debugLog("[Instruction::CallInterface] error during sync call", {
-			taskID: task.id(),
-			subtaskID: task.getParentSubtask()?.id(),
-			err
-		});
-		getOrCreateAsyncState(_jcoComponentStateLookupContext, 0).markTrapped(err);
-		task.setErrored(err);
-		task.reject(err);
-		task.exit();
-		throw err;
-	}
-	getOrCreateAsyncState(_jcoComponentStateLookupContext, 0).throwIfInterrupted();
-	_debugLog("[iface=\"tairitsu-browser:full/event-target@0.2.0\", function=\"stop-propagation\"][Instruction::Return]", {
-		funcName: "stop-propagation",
-		paramCount: 0,
-		async: !1,
-		postReturn: !1
-	});
-	task.resolve([ret]);
-	task.exit();
-};
-_trampoline52.fnName = "tairitsu-browser:full/event-target@0.2.0#stopPropagation";
+_trampoline52.fnName = "tairitsu-browser:full/location@0.2.0#reload";
 const _trampoline59 = function(arg0) {
 	let variant0;
 	switch (arg0) {
@@ -9619,111 +9619,7 @@ const _trampoline90 = function(arg0, arg1, arg2, arg3) {
 	task.exit();
 };
 _trampoline90.fnName = "tairitsu-browser:full/non-element-parent-node@0.2.0#getElementById";
-const _trampoline91 = function(arg0, arg1, arg2) {
-	_debugLog("[iface=\"tairitsu-browser:full/event-target@0.2.0\", function=\"remove-event-listener\"] [Instruction::CallInterface] (sync, @ enter)");
-	let parentTask;
-	let task;
-	let threadID;
-	let subtask;
-	let createTask = () => {
-		({task, threadID} = createNewCurrentImplicitThread(_jcoTaskCreateContext, {
-			componentIdx: -1,
-			isAsync: !1,
-			entryFnName: "removeEventListener",
-			getCallbackFn: () => null,
-			callbackFnName: null,
-			errHandling: "result-catch-handler",
-			callingWasmExport: !1
-		}));
-	};
-	taskCreation: {
-		parentTask = getCurrentTask(_jcoTaskLookupContext, 0, _getGlobalCurrentThreadMeta(CURRENT_TASK_META, 0)?.taskID)?.task;
-		if (!parentTask) {
-			createTask();
-			break taskCreation;
-		}
-		createTask();
-		subtask = parentTask.getLatestSubtask();
-		if (!subtask) throw Error(`Missing subtask (in parent task [${parentTask.id()}]) for host import, has the import been lowered? (ensure asyncImports are set properly)`);
-		task.setParentSubtask(subtask);
-	}
-	task.enterSync();
-	let ret;
-	try {
-		let hostRet0 = _withGlobalCurrentThreadMeta(CURRENT_TASK_META, {
-			componentIdx: task.componentIdx(),
-			taskID: task.id(),
-			threadID,
-			fn: () => _trackHostOperation(_jcoComponentHostOperationContext, () => removeEventListener(BigInt.asUintN(64, BigInt(arg0)), BigInt.asUintN(64, BigInt(arg1))))
-		});
-		ret = typeof hostRet0 == "object" && hostRet0 && (hostRet0.tag === "ok" || hostRet0.tag === "err") ? hostRet0 : {
-			tag: "ok",
-			val: hostRet0
-		};
-	} catch (e) {
-		if (getOrCreateAsyncState(_jcoComponentStateLookupContext, 0).markTrapped(e)) throw e;
-		ret = {
-			tag: "err",
-			val: getErrorPayload(hasOwnProperty, e)
-		};
-	}
-	getOrCreateAsyncState(_jcoComponentStateLookupContext, 0).throwIfInterrupted();
-	var variant2 = ret;
-	switch (variant2.tag) {
-		case "ok":
-			variant2.val;
-			dataView(_jcoDataViewCacheContext, memory0).setInt8((arg2 >>> 0) + 0, 0, !0);
-			break;
-		case "err": {
-			let e = variant2.val;
-			dataView(_jcoDataViewCacheContext, memory0).setInt8((arg2 >>> 0) + 0, 1, !0);
-			var encodeRes = _utf8AllocateAndEncode(TEXT_ENCODER_UTF8, e, ((...args) => {
-				let state = getOrCreateAsyncState(_jcoComponentStateLookupContext, 0);
-				let previousMayLeave = state.mayLeave;
-				let meta = _getGlobalCurrentThreadMeta(CURRENT_TASK_META, 0);
-				let thread = meta && getCurrentThread(_jcoThreadLookupContext, meta.componentIdx, meta.threadID, meta.taskID)?.thread;
-				let previousStorage = thread?.storage;
-				thread && (thread.storage = [0, 0]);
-				state.mayLeave = !1;
-				let restore = () => {
-					state.mayLeave = previousMayLeave;
-					thread && (thread.storage = previousStorage);
-				};
-				let result;
-				try {
-					result = realloc0(...args);
-				} catch (err) {
-					restore();
-					throw err;
-				}
-				if (result && typeof result.then == "function") return Promise.resolve(result).finally(restore);
-				restore();
-				return result;
-			}), memory0);
-			var ptr1 = encodeRes.ptr;
-			var len1 = encodeRes.len;
-			dataView(_jcoDataViewCacheContext, memory0).setUint32((arg2 >>> 0) + 8, len1, !0);
-			dataView(_jcoDataViewCacheContext, memory0).setUint32((arg2 >>> 0) + 4, ptr1, !0);
-			break;
-		}
-		default:
-			_debugLog("ERROR: invalid value (expected result as object with 'tag' member)", {
-				value: variant2,
-				valueType: typeof variant2
-			});
-			throw TypeError("invalid variant specified for result");
-	}
-	_debugLog("[iface=\"tairitsu-browser:full/event-target@0.2.0\", function=\"remove-event-listener\"][Instruction::Return]", {
-		funcName: "remove-event-listener",
-		paramCount: 0,
-		async: !1,
-		postReturn: !1
-	});
-	task.resolve([ret]);
-	task.exit();
-};
-_trampoline91.fnName = "tairitsu-browser:full/event-target@0.2.0#removeEventListener";
-const _trampoline92 = function(arg0, arg1, arg2, arg3, arg4) {
+const _trampoline91 = function(arg0, arg1, arg2, arg3, arg4) {
 	var ptr0 = arg1 >>> 0 >>> 0;
 	var len0 = arg2 >>> 0;
 	if (ptr0 > memory0.buffer.byteLength || len0 > Math.floor((memory0.buffer.byteLength - ptr0) / 1)) throw new WebAssemblyRuntimeError("string pointer/length out of bounds of memory");
@@ -9833,7 +9729,111 @@ const _trampoline92 = function(arg0, arg1, arg2, arg3, arg4) {
 	task.resolve([ret]);
 	task.exit();
 };
-_trampoline92.fnName = "tairitsu-browser:full/event-target@0.2.0#addEventListener";
+_trampoline91.fnName = "tairitsu-browser:full/event-target@0.2.0#addEventListener";
+const _trampoline92 = function(arg0, arg1, arg2) {
+	_debugLog("[iface=\"tairitsu-browser:full/event-target@0.2.0\", function=\"remove-event-listener\"] [Instruction::CallInterface] (sync, @ enter)");
+	let parentTask;
+	let task;
+	let threadID;
+	let subtask;
+	let createTask = () => {
+		({task, threadID} = createNewCurrentImplicitThread(_jcoTaskCreateContext, {
+			componentIdx: -1,
+			isAsync: !1,
+			entryFnName: "removeEventListener",
+			getCallbackFn: () => null,
+			callbackFnName: null,
+			errHandling: "result-catch-handler",
+			callingWasmExport: !1
+		}));
+	};
+	taskCreation: {
+		parentTask = getCurrentTask(_jcoTaskLookupContext, 0, _getGlobalCurrentThreadMeta(CURRENT_TASK_META, 0)?.taskID)?.task;
+		if (!parentTask) {
+			createTask();
+			break taskCreation;
+		}
+		createTask();
+		subtask = parentTask.getLatestSubtask();
+		if (!subtask) throw Error(`Missing subtask (in parent task [${parentTask.id()}]) for host import, has the import been lowered? (ensure asyncImports are set properly)`);
+		task.setParentSubtask(subtask);
+	}
+	task.enterSync();
+	let ret;
+	try {
+		let hostRet0 = _withGlobalCurrentThreadMeta(CURRENT_TASK_META, {
+			componentIdx: task.componentIdx(),
+			taskID: task.id(),
+			threadID,
+			fn: () => _trackHostOperation(_jcoComponentHostOperationContext, () => removeEventListener(BigInt.asUintN(64, BigInt(arg0)), BigInt.asUintN(64, BigInt(arg1))))
+		});
+		ret = typeof hostRet0 == "object" && hostRet0 && (hostRet0.tag === "ok" || hostRet0.tag === "err") ? hostRet0 : {
+			tag: "ok",
+			val: hostRet0
+		};
+	} catch (e) {
+		if (getOrCreateAsyncState(_jcoComponentStateLookupContext, 0).markTrapped(e)) throw e;
+		ret = {
+			tag: "err",
+			val: getErrorPayload(hasOwnProperty, e)
+		};
+	}
+	getOrCreateAsyncState(_jcoComponentStateLookupContext, 0).throwIfInterrupted();
+	var variant2 = ret;
+	switch (variant2.tag) {
+		case "ok":
+			variant2.val;
+			dataView(_jcoDataViewCacheContext, memory0).setInt8((arg2 >>> 0) + 0, 0, !0);
+			break;
+		case "err": {
+			let e = variant2.val;
+			dataView(_jcoDataViewCacheContext, memory0).setInt8((arg2 >>> 0) + 0, 1, !0);
+			var encodeRes = _utf8AllocateAndEncode(TEXT_ENCODER_UTF8, e, ((...args) => {
+				let state = getOrCreateAsyncState(_jcoComponentStateLookupContext, 0);
+				let previousMayLeave = state.mayLeave;
+				let meta = _getGlobalCurrentThreadMeta(CURRENT_TASK_META, 0);
+				let thread = meta && getCurrentThread(_jcoThreadLookupContext, meta.componentIdx, meta.threadID, meta.taskID)?.thread;
+				let previousStorage = thread?.storage;
+				thread && (thread.storage = [0, 0]);
+				state.mayLeave = !1;
+				let restore = () => {
+					state.mayLeave = previousMayLeave;
+					thread && (thread.storage = previousStorage);
+				};
+				let result;
+				try {
+					result = realloc0(...args);
+				} catch (err) {
+					restore();
+					throw err;
+				}
+				if (result && typeof result.then == "function") return Promise.resolve(result).finally(restore);
+				restore();
+				return result;
+			}), memory0);
+			var ptr1 = encodeRes.ptr;
+			var len1 = encodeRes.len;
+			dataView(_jcoDataViewCacheContext, memory0).setUint32((arg2 >>> 0) + 8, len1, !0);
+			dataView(_jcoDataViewCacheContext, memory0).setUint32((arg2 >>> 0) + 4, ptr1, !0);
+			break;
+		}
+		default:
+			_debugLog("ERROR: invalid value (expected result as object with 'tag' member)", {
+				value: variant2,
+				valueType: typeof variant2
+			});
+			throw TypeError("invalid variant specified for result");
+	}
+	_debugLog("[iface=\"tairitsu-browser:full/event-target@0.2.0\", function=\"remove-event-listener\"][Instruction::Return]", {
+		funcName: "remove-event-listener",
+		paramCount: 0,
+		async: !1,
+		postReturn: !1
+	});
+	task.resolve([ret]);
+	task.exit();
+};
+_trampoline92.fnName = "tairitsu-browser:full/event-target@0.2.0#removeEventListener";
 const _trampoline93 = function(arg0, arg1, arg2, arg3) {
 	let variant1;
 	switch (arg1) {
@@ -17218,6 +17218,24 @@ let trampoline50 = _lowerImportBackwardsCompat.bind(null, _jcoTaskCompatImportCo
 	componentIdx: 0,
 	isAsync: !1,
 	isManualAsync: _trampoline50.manuallyAsync,
+	paramLiftFns: [_liftFlatU64],
+	resultLowerFns: [],
+	hasResultPointer: !1,
+	funcTypeIsAsync: !1,
+	getCallbackFn: () => null,
+	getPostReturnFn: () => null,
+	isCancellable: !1,
+	memoryIdx: null,
+	stringEncoding: "utf8",
+	getMemoryFn: () => null,
+	getReallocFn: void 0,
+	importFn: _trampoline50
+});
+let trampoline51 = _lowerImportBackwardsCompat.bind(null, _jcoTaskCompatImportContext, {
+	trampolineIdx: 51,
+	componentIdx: 0,
+	isAsync: !1,
+	isManualAsync: _trampoline51.manuallyAsync,
 	paramLiftFns: [_liftFlatU64, _liftFlatOption(_jcoLiftVariantContext, {
 		caseMetas: [[
 			"none",
@@ -17251,24 +17269,6 @@ let trampoline50 = _lowerImportBackwardsCompat.bind(null, _jcoTaskCompatImportCo
 	stringEncoding: "utf8",
 	getMemoryFn: () => null,
 	getReallocFn: void 0,
-	importFn: _trampoline50
-});
-let trampoline51 = _lowerImportBackwardsCompat.bind(null, _jcoTaskCompatImportContext, {
-	trampolineIdx: 51,
-	componentIdx: 0,
-	isAsync: !1,
-	isManualAsync: _trampoline51.manuallyAsync,
-	paramLiftFns: [],
-	resultLowerFns: [],
-	hasResultPointer: !1,
-	funcTypeIsAsync: !1,
-	getCallbackFn: () => null,
-	getPostReturnFn: () => null,
-	isCancellable: !1,
-	memoryIdx: null,
-	stringEncoding: "utf8",
-	getMemoryFn: () => null,
-	getReallocFn: void 0,
 	importFn: _trampoline51
 });
 let trampoline52 = _lowerImportBackwardsCompat.bind(null, _jcoTaskCompatImportContext, {
@@ -17276,7 +17276,7 @@ let trampoline52 = _lowerImportBackwardsCompat.bind(null, _jcoTaskCompatImportCo
 	componentIdx: 0,
 	isAsync: !1,
 	isManualAsync: _trampoline52.manuallyAsync,
-	paramLiftFns: [_liftFlatU64],
+	paramLiftFns: [],
 	resultLowerFns: [],
 	hasResultPointer: !1,
 	funcTypeIsAsync: !1,
@@ -18367,42 +18367,6 @@ let trampoline91 = _lowerImportBackwardsCompat.bind(null, _jcoTaskCompatImportCo
 	componentIdx: 0,
 	isAsync: !1,
 	isManualAsync: _trampoline91.manuallyAsync,
-	paramLiftFns: [_liftFlatU64, _liftFlatU64],
-	resultLowerFns: [_lowerFlatResult(_jcoStrictNumericContext, {
-		caseMetas: [[
-			"ok",
-			null,
-			12,
-			4,
-			4
-		], [
-			"err",
-			_lowerFlatStringAny.bind(void 0, _jcoLowerStringContext),
-			12,
-			4,
-			4
-		]],
-		variantSize32: 12,
-		variantAlign32: 4,
-		variantPayloadOffset32: 4,
-		variantFlatCount: 3
-	})],
-	hasResultPointer: !0,
-	funcTypeIsAsync: !1,
-	getCallbackFn: () => null,
-	getPostReturnFn: () => null,
-	isCancellable: !1,
-	memoryIdx: 0,
-	stringEncoding: "utf8",
-	getMemoryFn: () => memory0,
-	getReallocFn: () => realloc0,
-	importFn: _trampoline91
-});
-let trampoline92 = _lowerImportBackwardsCompat.bind(null, _jcoTaskCompatImportContext, {
-	trampolineIdx: 92,
-	componentIdx: 0,
-	isAsync: !1,
-	isManualAsync: _trampoline92.manuallyAsync,
 	paramLiftFns: [
 		_liftFlatU64,
 		_liftFlatStringAny.bind(void 0, _jcoLiftStringContext),
@@ -18425,6 +18389,42 @@ let trampoline92 = _lowerImportBackwardsCompat.bind(null, _jcoTaskCompatImportCo
 		variantSize32: 16,
 		variantAlign32: 8,
 		variantPayloadOffset32: 8,
+		variantFlatCount: 3
+	})],
+	hasResultPointer: !0,
+	funcTypeIsAsync: !1,
+	getCallbackFn: () => null,
+	getPostReturnFn: () => null,
+	isCancellable: !1,
+	memoryIdx: 0,
+	stringEncoding: "utf8",
+	getMemoryFn: () => memory0,
+	getReallocFn: () => realloc0,
+	importFn: _trampoline91
+});
+let trampoline92 = _lowerImportBackwardsCompat.bind(null, _jcoTaskCompatImportContext, {
+	trampolineIdx: 92,
+	componentIdx: 0,
+	isAsync: !1,
+	isManualAsync: _trampoline92.manuallyAsync,
+	paramLiftFns: [_liftFlatU64, _liftFlatU64],
+	resultLowerFns: [_lowerFlatResult(_jcoStrictNumericContext, {
+		caseMetas: [[
+			"ok",
+			null,
+			12,
+			4,
+			4
+		], [
+			"err",
+			_lowerFlatStringAny.bind(void 0, _jcoLowerStringContext),
+			12,
+			4,
+			4
+		]],
+		variantSize32: 12,
+		variantAlign32: 4,
+		variantPayloadOffset32: 4,
 		variantFlatCount: 3
 	})],
 	hasResultPointer: !0,
@@ -19158,11 +19158,11 @@ let trampoline111 = _lowerImportBackwardsCompat.bind(null, _jcoTaskCompatImportC
 });
 await (() => {
 	let gen = (function* _initGenerator() {
-		let module0 = fetchCompile(_jcoFetchCompileContext, new URL("./_admin2.core.wasm?v=1796351918", import.meta.url));
+		let module0 = fetchCompile(_jcoFetchCompileContext, new URL("./_admin2.core.wasm?v=1796406822", import.meta.url));
 		Promise.resolve(module0).catch(() => {});
-		let module1 = base64Compile(_jcoBase64CompileContext, "AGFzbQEAAAABkgEVYAR+f39/AGACfn8AYAV/f39/fwF+YAJ/fwF/YAN/f38AYAN+f38AYAh+f39/f39/fwBgBH5/f38AYAV+f39/fwBgA35/fwBgAn9/AX5gCH9/f39/f39/AX5gAX8AYAN8fH8AYAN+fn8AYAV+f39/fwBgBH5/f38BfmADfn9/AX9gAn9/AGACf38AYAR/f39/AAMvLgABAQIDBAUGBwEICQcJAQcCCgsMDQEJAQcODxAKAQEBCQkRBxIMBBMUEwwMDAwEBQFwAS4uB+gBLwEwAAABMQABATIAAgEzAAMBNAAEATUABQE2AAYBNwAHATgACAE5AAkCMTAACgIxMQALAjEyAAwCMTMADQIxNAAOAjE1AA8CMTYAEAIxNwARAjE4ABICMTkAEwIyMAAUAjIxABUCMjIAFgIyMwAXAjI0ABgCMjUAGQIyNgAaAjI3ABsCMjgAHAIyOQAdAjMwAB4CMzEAHwIzMgAgAjMzACECMzQAIgIzNQAjAjM2ACQCMzcAJQIzOAAmAjM5ACcCNDAAKAI0MQApAjQyACoCNDMAKwI0NAAsAjQ1AC0IJGltcG9ydHMBAAqDBS4PACAAIAEgAiADQQARAAALCwAgACABQQERAQALCwAgACABQQIRAQALEQAgACABIAIgAyAEQQMRAgALCwAgACABQQQRAwALDQAgACABIAJBBREEAAsNACAAIAEgAkEGEQUACxcAIAAgASACIAMgBCAFIAYgB0EHEQYACw8AIAAgASACIANBCBEHAAsLACAAIAFBCREBAAsRACAAIAEgAiADIARBChEIAAsNACAAIAEgAkELEQkACw8AIAAgASACIANBDBEHAAsNACAAIAEgAkENEQkACwsAIAAgAUEOEQEACw8AIAAgASACIANBDxEHAAsRACAAIAEgAiADIARBEBECAAsLACAAIAFBEREKAAsXACAAIAEgAiADIAQgBSAGIAdBEhELAAsJACAAQRMRDAALDQAgACABIAJBFBENAAsLACAAIAFBFREBAAsNACAAIAEgAkEWEQkACwsAIAAgAUEXEQEACw8AIAAgASACIANBGBEHAAsNACAAIAEgAkEZEQ4ACxEAIAAgASACIAMgBEEaEQ8ACw8AIAAgASACIANBGxEQAAsLACAAIAFBHBEKAAsLACAAIAFBHREBAAsLACAAIAFBHhEBAAsLACAAIAFBHxEBAAsNACAAIAEgAkEgEQkACw0AIAAgASACQSERCQALDQAgACABIAJBIhERAAsPACAAIAEgAiADQSMRBwALCwAgACABQSQREgALCQAgAEElEQwACw0AIAAgASACQSYRBAALCwAgACABQScREwALDwAgACABIAIgA0EoERQACwsAIAAgAUEpERMACwkAIABBKhEMAAsJACAAQSsRDAALCQAgAEEsEQwACwkAIABBLREMAAsALwlwcm9kdWNlcnMBDHByb2Nlc3NlZC1ieQENd2l0LWNvbXBvbmVudAcwLjI1NC4w");
+		let module1 = base64Compile(_jcoBase64CompileContext, "AGFzbQEAAAABkgEVYAR+f39/AGACfn8AYAV/f39/fwF+YAJ/fwF/YAN/f38AYAN+f38AYAh+f39/f39/fwBgBH5/f38AYAV+f39/fwBgA35/fwBgAn9/AX5gCH9/f39/f39/AX5gAX8AYAN8fH8AYAV+f39/fwBgA35+fwBgBH5/f38BfmADfn9/AX9gAn9/AGACf38AYAR/f39/AAMvLgABAQIDBAUGBwEICQcJAQcCCgsMDQEJAQcODxAKAQEBCQkRBxIMBBMUEwwMDAwEBQFwAS4uB+gBLwEwAAABMQABATIAAgEzAAMBNAAEATUABQE2AAYBNwAHATgACAE5AAkCMTAACgIxMQALAjEyAAwCMTMADQIxNAAOAjE1AA8CMTYAEAIxNwARAjE4ABICMTkAEwIyMAAUAjIxABUCMjIAFgIyMwAXAjI0ABgCMjUAGQIyNgAaAjI3ABsCMjgAHAIyOQAdAjMwAB4CMzEAHwIzMgAgAjMzACECMzQAIgIzNQAjAjM2ACQCMzcAJQIzOAAmAjM5ACcCNDAAKAI0MQApAjQyACoCNDMAKwI0NAAsAjQ1AC0IJGltcG9ydHMBAAqDBS4PACAAIAEgAiADQQARAAALCwAgACABQQERAQALCwAgACABQQIRAQALEQAgACABIAIgAyAEQQMRAgALCwAgACABQQQRAwALDQAgACABIAJBBREEAAsNACAAIAEgAkEGEQUACxcAIAAgASACIAMgBCAFIAYgB0EHEQYACw8AIAAgASACIANBCBEHAAsLACAAIAFBCREBAAsRACAAIAEgAiADIARBChEIAAsNACAAIAEgAkELEQkACw8AIAAgASACIANBDBEHAAsNACAAIAEgAkENEQkACwsAIAAgAUEOEQEACw8AIAAgASACIANBDxEHAAsRACAAIAEgAiADIARBEBECAAsLACAAIAFBEREKAAsXACAAIAEgAiADIAQgBSAGIAdBEhELAAsJACAAQRMRDAALDQAgACABIAJBFBENAAsLACAAIAFBFREBAAsNACAAIAEgAkEWEQkACwsAIAAgAUEXEQEACw8AIAAgASACIANBGBEHAAsRACAAIAEgAiADIARBGREOAAsNACAAIAEgAkEaEQ8ACw8AIAAgASACIANBGxEQAAsLACAAIAFBHBEKAAsLACAAIAFBHREBAAsLACAAIAFBHhEBAAsLACAAIAFBHxEBAAsNACAAIAEgAkEgEQkACw0AIAAgASACQSERCQALDQAgACABIAJBIhERAAsPACAAIAEgAiADQSMRBwALCwAgACABQSQREgALCQAgAEElEQwACw0AIAAgASACQSYRBAALCwAgACABQScREwALDwAgACABIAIgA0EoERQACwsAIAAgAUEpERMACwkAIABBKhEMAAsJACAAQSsRDAALCQAgAEEsEQwACwkAIABBLREMAAsALwlwcm9kdWNlcnMBDHByb2Nlc3NlZC1ieQENd2l0LWNvbXBvbmVudAcwLjI1NC4w");
 		Promise.resolve(module1).catch(() => {});
-		let module2 = base64Compile(_jcoBase64CompileContext, "AGFzbQEAAAABkgEVYAR+f39/AGACfn8AYAV/f39/fwF+YAJ/fwF/YAN/f38AYAN+f38AYAh+f39/f39/fwBgBH5/f38AYAV+f39/fwBgA35/fwBgAn9/AX5gCH9/f39/f39/AX5gAX8AYAN8fH8AYAN+fn8AYAV+f39/fwBgBH5/f38BfmADfn9/AX9gAn9/AGACf38AYAR/f39/AAKaAi8AATAAAAABMQABAAEyAAEAATMAAgABNAADAAE1AAQAATYABQABNwAGAAE4AAcAATkAAQACMTAACAACMTEACQACMTIABwACMTMACQACMTQAAQACMTUABwACMTYAAgACMTcACgACMTgACwACMTkADAACMjAADQACMjEAAQACMjIACQACMjMAAQACMjQABwACMjUADgACMjYADwACMjcAEAACMjgACgACMjkAAQACMzAAAQACMzEAAQACMzIACQACMzMACQACMzQAEQACMzUABwACMzYAEgACMzcADAACMzgABAACMzkAEwACNDAAFAACNDEAEwACNDIADAACNDMADAACNDQADAACNDUADAAIJGltcG9ydHMBcAEuLgk0AQBBAAsuAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLQAvCXByb2R1Y2VycwEMcHJvY2Vzc2VkLWJ5AQ13aXQtY29tcG9uZW50BzAuMjU0LjA");
+		let module2 = base64Compile(_jcoBase64CompileContext, "AGFzbQEAAAABkgEVYAR+f39/AGACfn8AYAV/f39/fwF+YAJ/fwF/YAN/f38AYAN+f38AYAh+f39/f39/fwBgBH5/f38AYAV+f39/fwBgA35/fwBgAn9/AX5gCH9/f39/f39/AX5gAX8AYAN8fH8AYAV+f39/fwBgA35+fwBgBH5/f38BfmADfn9/AX9gAn9/AGACf38AYAR/f39/AAKaAi8AATAAAAABMQABAAEyAAEAATMAAgABNAADAAE1AAQAATYABQABNwAGAAE4AAcAATkAAQACMTAACAACMTEACQACMTIABwACMTMACQACMTQAAQACMTUABwACMTYAAgACMTcACgACMTgACwACMTkADAACMjAADQACMjEAAQACMjIACQACMjMAAQACMjQABwACMjUADgACMjYADwACMjcAEAACMjgACgACMjkAAQACMzAAAQACMzEAAQACMzIACQACMzMACQACMzQAEQACMzUABwACMzYAEgACMzcADAACMzgABAACMzkAEwACNDAAFAACNDEAEwACNDIADAACNDMADAACNDQADAACNDUADAAIJGltcG9ydHMBcAEuLgk0AQBBAAsuAAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLQAvCXByb2R1Y2VycwEMcHJvY2Vzc2VkLWJ5AQ13aXQtY29tcG9uZW50BzAuMjU0LjA");
 		Promise.resolve(module2).catch(() => {});
 		let instanceFlags0 = new WebAssembly.Global({
 			value: "i32",
@@ -19203,10 +19203,10 @@ await (() => {
 				"set-scroll-top": Object.assign(_guardTrap(_jcoComponentRecordTrapContext, 0, trampoline41, !1), { _jcoMaySuspend: !1 })
 			},
 			"tairitsu-browser:full/event-target@0.2.0": {
-				"add-event-listener": Object.assign(exports0[26], { _jcoMaySuspend: !1 }),
+				"add-event-listener": Object.assign(exports0[25], { _jcoMaySuspend: !1 }),
 				"prevent-default": Object.assign(_guardTrap(_jcoComponentRecordTrapContext, 0, trampoline11, !1), { _jcoMaySuspend: !1 }),
-				"remove-event-listener": Object.assign(exports0[25], { _jcoMaySuspend: !1 }),
-				"stop-propagation": Object.assign(_guardTrap(_jcoComponentRecordTrapContext, 0, trampoline52, !1), { _jcoMaySuspend: !1 })
+				"remove-event-listener": Object.assign(exports0[26], { _jcoMaySuspend: !1 }),
+				"stop-propagation": Object.assign(_guardTrap(_jcoComponentRecordTrapContext, 0, trampoline50, !1), { _jcoMaySuspend: !1 })
 			},
 			"tairitsu-browser:full/event@0.2.0": {
 				"get-current-target": Object.assign(exports0[30], { _jcoMaySuspend: !1 }),
@@ -19220,10 +19220,10 @@ await (() => {
 			},
 			"tairitsu-browser:full/html-option-element@0.2.0": { "set-selected": Object.assign(_guardTrap(_jcoComponentRecordTrapContext, 0, trampoline7, !1), { _jcoMaySuspend: !1 }) },
 			"tairitsu-browser:full/location@0.2.0": {
-				reload: Object.assign(_guardTrap(_jcoComponentRecordTrapContext, 0, trampoline51, !1), { _jcoMaySuspend: !1 }),
+				reload: Object.assign(_guardTrap(_jcoComponentRecordTrapContext, 0, trampoline52, !1), { _jcoMaySuspend: !1 }),
 				"set-href": Object.assign(exports0[36], { _jcoMaySuspend: !1 })
 			},
-			"tairitsu-browser:full/media-query-list@0.2.0": { "add-listener": Object.assign(_guardTrap(_jcoComponentRecordTrapContext, 0, trampoline50, !1), { _jcoMaySuspend: !1 }) },
+			"tairitsu-browser:full/media-query-list@0.2.0": { "add-listener": Object.assign(_guardTrap(_jcoComponentRecordTrapContext, 0, trampoline51, !1), { _jcoMaySuspend: !1 }) },
 			"tairitsu-browser:full/mouse-event@0.2.0": {
 				"get-alt-key": Object.assign(_guardTrap(_jcoComponentRecordTrapContext, 0, trampoline24, !1), { _jcoMaySuspend: !1 }),
 				"get-button": Object.assign(_guardTrap(_jcoComponentRecordTrapContext, 0, trampoline20, !1), { _jcoMaySuspend: !1 }),

@@ -422,11 +422,15 @@ def _glue_source_marker(glue_src: Path) -> str:
             version = json.loads(pkg.read_text(encoding="utf-8")).get("version", "")
         except (OSError, ValueError):
             version = ""
+    if version and (not rev or rev.startswith("unknown")):
+        # npm 包（`npm pack @celestia-island/tairitsu-web-glue@x.y.z`）没有 .git：
+        # 包名 + 版本就是它的来源，比一行 "unknown" 诚实得多。
+        rev = f"npm @celestia-island/tairitsu-web-glue@{version}"
     return (
         "tairitsu-web-glue dist vendored from:\n"
         f"  path: {glue_src}\n"
         f"  package version: {version or 'unknown'}\n"
-        f"  git rev: {rev}\n"
+        f"  source: {rev}\n"
         "The three components in component-wrapper/ are compiled against the\n"
         "tairitsu crates of the same line; re-vendor together with them.\n"
     )

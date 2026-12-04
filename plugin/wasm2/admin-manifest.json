@@ -1,8 +1,8 @@
 {
-  "build_id": "1796351918",
+  "build_id": "1796406822",
   "base": "/source/plugin/pokemon/wasm2",
-  "entry": "/source/plugin/pokemon/wasm2/admin-boot.js?v=1796351918",
-  "component": "/source/plugin/pokemon/wasm2/component-wrapper/_admin2.js?b=1796351918",
+  "entry": "/source/plugin/pokemon/wasm2/admin-boot.js?v=1796406822",
+  "component": "/source/plugin/pokemon/wasm2/component-wrapper/_admin2.js?b=1796406822",
   "interfaces": [
     "canvas-fill-stroke-styles",
     "canvas-rect",

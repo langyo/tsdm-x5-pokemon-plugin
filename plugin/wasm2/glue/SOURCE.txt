@@ -1,6 +1,6 @@
 tairitsu-web-glue dist vendored from:
-  path: D:\源代码\工程项目\celestia\tairitsu\packages\npm\celestia-tairitsu-web-glue\dist
-  package version: 0.6.1
-  git rev: 904aa3e667511c1b725d8248c0edd2c4ecf07341
+  path: C:\Users\langy\AppData\Local\Temp\tairitsu-glue-0.6.2\package\dist
+  package version: 0.6.2
+  source: npm @celestia-island/tairitsu-web-glue@0.6.2
 The three components in component-wrapper/ are compiled against the
 tairitsu crates of the same line; re-vendor together with them.

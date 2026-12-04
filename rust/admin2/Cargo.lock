@@ -171,9 +171,9 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cc"
-version = "1.12.0"
+version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95e45cf2980b2d467be49a9ed942c9179b701063a7ca3d037de7ee9bd67f8d66"
+checksum = "53b4e5299ae8fd0d9e848f3efafd5b4feed729b8c731df9d62375cb1efdc3f4e"
 dependencies = [
  "find-msvc-tools",
  "shlex",
@@ -343,9 +343,9 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "find-msvc-tools"
-version = "0.1.16"
+version = "0.1.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3e44f110d1777dc6559a51e7d45083945ded4f1bf3305494350f693b6d20b9c8"
+checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
 
 [[package]]
 name = "flate2"
@@ -1486,9 +1486,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.47"
+version = "0.23.48"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4ac0e747c10d93d873fd4c50b26ef47ad92d1bfb48f6922003bb514070f6e88c"
+checksum = "86c8de8f13bac4bb046743409c751e2343621c0293a805c143ede57c5c95c3f8"
 dependencies = [
  "once_cell",
  "rustls-pki-types",
@@ -1809,15 +1809,15 @@ dependencies = [
 
 [[package]]
 name = "tairitsu-browser-worlds"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7f469327309b4315148ca1460aa6f9d3363e4fc8fc1d83aa9df15673ae96d64"
+checksum = "54dea4459678b9f0e658f25ac82777c2b1819b3d82f4e8802d01e4640e161c70"
 
 [[package]]
 name = "tairitsu-hooks"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9176060854c0ff45da61dca9cc6308d6d03b0e16cd5bd053549b6b0bfa876f9c"
+checksum = "300666dbe2ca4c8617e996b071d0a9189ac6ef78509fc023e0e287ed9f3691b1"
 dependencies = [
  "anyhow",
  "tairitsu-vdom",
@@ -1827,9 +1827,9 @@ dependencies = [
 
 [[package]]
 name = "tairitsu-macros"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "21ed4f9e45422c566191b261ceb791a8fa1f96d0260806508297419d9b748438"
+checksum = "6213c9df2bccf5246740ed3cbdd083ffc1b522ff9ee3e5d07680089b851a49f9"
 dependencies = [
  "grass",
  "hex",
@@ -1844,9 +1844,9 @@ dependencies = [
 
 [[package]]
 name = "tairitsu-style"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c9f857b2aefa4bc3fc04cf6f0f2c5bce5f53579a30c67e5f5733d7049d4f8b34"
+checksum = "7c78b248279a01f8065ec6b30daf8ea18f72c643005ae14a2d7f7348fe2754e0"
 dependencies = [
  "pest",
  "pest_derive",
@@ -1859,9 +1859,9 @@ dependencies = [
 
 [[package]]
 name = "tairitsu-vdom"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e5093c970e5d43f89e8d4990953ffd70bf714e2f5b35ae09950f5f05679934"
+checksum = "e9945cf732af82150a2140901c794d676c64aaacd8e9d7ababe6b124c00914ee"
 dependencies = [
  "tracing",
  "wit-bindgen",
@@ -1869,9 +1869,9 @@ dependencies = [
 
 [[package]]
 name = "tairitsu-web"
-version = "0.6.0"
+version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c556111db39530b39614302d325db9d362b47aa247fbf7d0ba2da6ff0ed2eb46"
+checksum = "5f560db4a8071d5231e4e585619d094e94d078131892098035b9f0c1ff17192c"
 dependencies = [
  "anyhow",
  "serde",
