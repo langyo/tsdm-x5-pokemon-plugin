@@ -187,11 +187,13 @@ pub fn PokemonCenter(state: Box<AppState>) -> VNode {
     // 旧版：loading 为真就整页显示加载态（每次进页面刷新列表都走一遍）。
     let list_loading = center.list_loading.get();
     let body = match &data {
-        _ if list_loading => rsx! { div { class: "center-loading", "正在加载宠物数据..." } },
-        None => rsx! { div { class: "center-loading", "正在加载宠物数据..." } },
+        _ if list_loading => {
+            rsx! { div { key: "loading", class: "center-loading", "正在加载宠物数据..." } }
+        }
+        None => rsx! { div { key: "loading", class: "center-loading", "正在加载宠物数据..." } },
         Some(Err(message)) => {
             let m = message.clone();
-            rsx! { div { class: "center-empty", "{m}" } }
+            rsx! { div { key: "error", class: "center-empty", "{m}" } }
         }
         Some(Ok(_)) if carried.is_empty() => {
             let src = format!("{IMG_PATH}/item/jlq.gif");

@@ -1022,12 +1022,12 @@ fn equipment_panel(st: &AppState, pokemon_id: u64) -> VNode {
     let selected = st.my_pm.equip_selected.get();
 
     match &equip_state {
-        None => rsx! { div { class: "loading", "正在加载装备..." } },
+        None => rsx! { div { key: "loading", class: "loading", "正在加载装备..." } },
         Some(Err(error)) => {
             let msg = format!("装备加载失败：{error}");
             let retry_state = st.clone();
             rsx! {
-                div { class: "equipment-tab",
+                div { key: "error", class: "equipment-tab",
                     div { role: "alert", class: "error-message", "{msg}" }
                     { crate::button::hooked(tairitsu_macros::rsx! { Button {
                         class: ("btn btn-primary").to_string(),
@@ -1926,12 +1926,12 @@ fn learn_modal_vnode(st: &AppState) -> VNode {
     let close_state = st.clone();
 
     let body = match st.my_pm.learnable.get() {
-        None => rsx! { div { class: "skill-learn-loading", "加载技能列表中..." } },
+        None => rsx! { div { key: "loading", class: "skill-learn-loading", "加载技能列表中..." } },
         Some(Err(error)) => {
             let msg = format!("技能加载失败：{error}");
             let reload_state = st.clone();
             rsx! {
-                div { role: "alert", class: "error-message", "{msg}" }
+                div { key: "error", role: "alert", class: "error-message", "{msg}" }
                 { crate::button::hooked(tairitsu_macros::rsx! { Button {
                     class: ("btn btn-primary").to_string(),
                     onclick: crate::button::click(move || retry_learnable_load(&reload_state)),
@@ -2253,11 +2253,11 @@ fn evo_path_modal(st: &AppState) -> VNode {
     };
 
     let body = match st.my_pm.evo_path.get() {
-        None => rsx! { div { class: "evo-path-loading", "正在查询进化数据..." } },
+        None => rsx! { div { key: "loading", class: "evo-path-loading", "正在查询进化数据..." } },
         Some(Err(error)) => {
             // 旧版这里前缀出现两次（resource 的 map_err 已经加过一回）。
             let msg = format!("查询失败: 查询失败: {error}");
-            rsx! { div { class: "evo-path-error", "{msg}" } }
+            rsx! { div { key: "error", class: "evo-path-error", "{msg}" } }
         }
         Some(Ok(data)) => {
             let current_sprite = format!("{IMG_PATH}/spm/{}.gif", data.pokemon_id);
@@ -2342,10 +2342,10 @@ fn evolution_modal(st: &AppState) -> VNode {
     let evo_close_state = st.clone();
 
     let body = match st.my_pm.evo_check.get() {
-        None => rsx! { div { class: "evo-path-loading", "正在查询进化条件..." } },
+        None => rsx! { div { key: "loading", class: "evo-path-loading", "正在查询进化条件..." } },
         Some(Err(error)) => {
             let msg = format!("查询失败: {error}");
-            rsx! { div { class: "evo-path-error", "{msg}" } }
+            rsx! { div { key: "error", class: "evo-path-error", "{msg}" } }
         }
         Some(Ok(list)) if list.is_empty() => {
             rsx! {

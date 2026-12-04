@@ -562,8 +562,8 @@ fn ItemsTab(state: Box<ShopState>, app: Box<AppState>) -> VNode {
     let keyword_empty = state.keyword.get().trim().is_empty();
 
     match data {
-        None => rsx! { div { class: "shop-loading", "正在加载商品..." } },
-        Some(Err(e)) => rsx! { div { class: "error-message", "{e}" } },
+        None => rsx! { div { key: "loading", class: "shop-loading", "正在加载商品..." } },
+        Some(Err(e)) => rsx! { div { key: "error", class: "error-message", "{e}" } },
         Some(Ok(items)) if items.is_empty() => {
             let msg = if keyword_empty {
                 "暂无商品"
@@ -598,8 +598,8 @@ fn PetsTab(state: Box<ShopState>, app: Box<AppState>) -> VNode {
     let keyword_empty = state.keyword.get().trim().is_empty();
 
     match data {
-        None => rsx! { div { class: "shop-loading", "正在加载宠物..." } },
-        Some(Err(e)) => rsx! { div { class: "error-message", "{e}" } },
+        None => rsx! { div { key: "loading", class: "shop-loading", "正在加载宠物..." } },
+        Some(Err(e)) => rsx! { div { key: "error", class: "error-message", "{e}" } },
         Some(Ok(pets)) if pets.is_empty() => {
             let msg = if keyword_empty {
                 "暂无可购买的宠物"

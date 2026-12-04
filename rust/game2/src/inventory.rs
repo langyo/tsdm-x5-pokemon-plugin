@@ -340,10 +340,10 @@ pub fn Inventory(state: Box<AppState>) -> VNode {
     let cats = categories();
 
     let body = match &data {
-        None => rsx! { div { class: "shop-loading", "正在加载背包..." } },
+        None => rsx! { div { key: "loading", class: "shop-loading", "正在加载背包..." } },
         Some(Err(message)) => {
             let m = message.clone();
-            rsx! { div { class: "shop-empty", role: "alert", "{m}" } }
+            rsx! { div { key: "error", class: "shop-empty", role: "alert", "{m}" } }
         }
         Some(Ok(items)) => {
             let total = inv.total.get();

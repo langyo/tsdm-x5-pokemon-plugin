@@ -1444,10 +1444,10 @@ fn adventure_map_view(
     };
 
     let view = if maps_loading {
-        rsx! { div { class: "loading", "加载地图数据..." } }
+        rsx! { div { key: "loading", class: "loading", "加载地图数据..." } }
     } else if let Some(err) = maps_err {
         let msg = format!("加载地图失败：{err}");
-        rsx! { div { class: "error-message", "{msg}" } }
+        rsx! { div { key: "error", class: "error-message", "{msg}" } }
     } else {
         match bt.selected_region.get() {
             Some(region_id) => {
@@ -1572,28 +1572,32 @@ fn adventure_map_view(
                             VNode::empty()
                         };
                         let back_state = st.clone();
+                        // 世界地图与地区视图是两个互不相干的组件，在同一槽位互换：
+                        // 各自带 key，diff 按 (tag, key) 判定身份，不同则整体替换
+                        // （上游 celestia-island/tairitsu#188）——旧节点的过渡与状态
+                        // 不会衔接到新视图上（实测的「飞入飞出」）。
                         rsx! {
-                            div { class: "hoenn-map-zoomed",
-                                Button {
-                                    class: ("back-to-world-btn").to_string(),
-                                    onclick: crate::button::click(move || select_region(&back_state, None)),
-                                    "← 返回世界地图"
-                                                                }
-                                div { class: "zoomed-region-title",
-                                    h2 { "{region_name}" }
-                                    p { "{count_text}" }
-                                }
-                                div { class: "zoomed-map-bg", style: bg_style }
-                                div { class: "zoomed-map-list",
-                                    for i in 0..cards.len() {
-                                        ..vec![cards[i].clone()]
+                            div { key: format!("region:{region_id}"), class: "hoenn-map-zoomed",
+                                    Button {
+                                        class: ("back-to-world-btn").to_string(),
+                                        onclick: crate::button::click(move || select_region(&back_state, None)),
+                                        "← 返回世界地图"
+                                                                    }
+                                    div { class: "zoomed-region-title",
+                                        h2 { "{region_name}" }
+                                        p { "{count_text}" }
                                     }
+                                    div { class: "zoomed-map-bg", style: bg_style }
+                                    div { class: "zoomed-map-list",
+                                        for i in 0..cards.len() {
+                                            ..vec![cards[i].clone()]
+                                        }
+                                    }
+                                    ..vec![zoomed_warning]
                                 }
-                                ..vec![zoomed_warning]
-                            }
                         }
                     }
-                    None => rsx! { div { "区域未找到" } },
+                    None => rsx! { div { key: "missing", "区域未找到" } },
                 }
             }
             None => {
@@ -1621,7 +1625,7 @@ fn adventure_map_view(
                     });
                 }
                 rsx! {
-                    div { class: "hoenn-map-world",
+                    div { key: "world", class: "hoenn-map-world",
                         div { class: "map-decoration",
                             div { class: "map-land-mass" }
                             div { class: "map-water-area" }

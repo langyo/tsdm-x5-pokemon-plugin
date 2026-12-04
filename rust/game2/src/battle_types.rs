@@ -441,7 +441,59 @@ pub fn regions_from_maps(maps: &[MapInfo]) -> Vec<MapRegion> {
     // 旧版按地区次序排（中央、北、东、南、西……，未知最后）；次序相同的保持
     // 首次出现的先后。
     regions.sort_by_key(|r| region_order(&r.id));
+    // 同一坐标的地区（种子里的地图大多没填 pos_x/pos_y，全是 50/50）在
+    // 地图上会叠成一堆：标签互相压住、排在下面的标记点不到。按出现次序
+    // 绕原坐标环形错位（半径 6%），让每个标记都可点、可读。
+    spread_colocated_regions(&mut regions);
     regions
+}
+
+/// 地图上两个标记的「安全距离」：标签框约 7% 宽、5% 高，取对角线的一半
+/// 再留一点空隙，作为判定重叠与寻找落点的尺度。
+const MARKER_GAP: f32 = 9.0;
+
+/// 让重叠的标记互相让开。种子里的地图大多没填 pos_x/pos_y（132 张里
+/// 112 张是默认的 50/50），同一坐标的几个地区会叠成一堆：标签互相压住、
+/// 排在下面的标记点不到（实测「中央地区」被「关都」盖住）。做法：按次序
+/// 逐个放，放不下的绕自己的原坐标螺旋外扩，直到与所有已放好的标记都
+/// 保持距离；坐标本来就分开的地区原样不动。
+fn spread_colocated_regions(regions: &mut [MapRegion]) {
+    let mut placed: Vec<(f32, f32)> = Vec::with_capacity(regions.len());
+    for r in regions.iter_mut() {
+        let (ox, oy) = (r.x, r.y);
+        let far_enough = |x: f32, y: f32| {
+            placed
+                .iter()
+                .all(|(px, py)| (x - px).hypot(y - py) >= MARKER_GAP)
+        };
+        if far_enough(ox, oy) {
+            placed.push((ox, oy));
+            continue;
+        }
+        // 螺旋：每 30° 转一步，半径随步数线性增长，最多 48 步。
+        let mut best = (ox, oy);
+        let mut best_clearance = f32::MIN;
+        for step in 1..=48u32 {
+            let radius = 4.0 + step as f32 * 0.9;
+            let angle = step as f32 * std::f32::consts::FRAC_PI_6;
+            let (x, y) = (ox + radius * angle.cos(), oy + radius * angle.sin());
+            let (x, y) = (x.clamp(4.0, 96.0), y.clamp(6.0, 94.0));
+            let clearance = placed
+                .iter()
+                .map(|(px, py)| (x - px).hypot(y - py))
+                .fold(f32::MAX, f32::min);
+            if clearance >= MARKER_GAP {
+                best = (x, y);
+                break;
+            }
+            if clearance > best_clearance {
+                best_clearance = clearance;
+                best = (x, y);
+            }
+        }
+        (r.x, r.y) = best;
+        placed.push(best);
+    }
 }
 
 /// 地图上显示的地区名（旧版 `get_region_names` 那张表）。表里没有的叫「未知地区」。
@@ -485,6 +537,14 @@ pub fn region_display_name(region_id: &str) -> &'static str {
         "野外" => "野外地区",
         "特殊" => "特殊地区",
         "未知" => "未知地区",
+        // 宝可梦世代地区名（种子里的地图直接用这些做 region）。不在表里时
+        // 它们会各自兜底成「未知地区」，地图上就出现两个同名标记（实测：
+        // 关都 10 张、初代 2 张）。显示名用本名，与 rust/utils 的表同步。
+        "关都" => "关都",
+        "初代" => "初代",
+        "城都" => "城都",
+        "丰缘" => "丰缘",
+        "神奥" => "神奥",
         _ => "未知地区",
     }
 }
@@ -506,6 +566,12 @@ fn region_order(region_id: &str) -> u8 {
         "volcano" | "火山" => 12,
         "wild" | "野外" => 13,
         "special" | "特殊" => 14,
+        // 世代地区名排在所有地区之后、兜底之前，彼此保持稳定次序。
+        "关都" => 15,
+        "初代" => 16,
+        "城都" => 17,
+        "丰缘" => 18,
+        "神奥" => 19,
         _ => 99,
     }
 }
