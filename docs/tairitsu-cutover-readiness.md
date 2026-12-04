@@ -8,6 +8,19 @@
 功能面已全量对等且逐链路实测；性能在全最坏场景下保持交互级（<1s）；
 切换开关已内建（`ui` 参数），回滚成本为零。遗留项均为已知且有明确处置方案。
 
+**2026-12-04 更新——对等改用 Dioxus 版自己的回归用例当验收尺。**
+`scripts/browser` 的五套 Playwright 用例（battle 13 / storage 3 / player 25 /
+admin 13 / effects 6）编码了 Dioxus 前端的 DOM 钩子与全部边界行为，此前只在
+Dioxus 包上跑；现在 `GAME_WASM_DIRECTORY` / `ADMIN_WASM_DIRECTORY` 指向
+`plugin/wasm2` 即可让**同一组断言**跑在 tairitsu 包上（`npm run test:tairitsu`）。
+首轮读数 battle 0/13、storage 0/3、player 11/25、admin 0/13、effects 1/6，
+补齐移植缺口后 **60/60 全绿**，且已接入 CI（`ci.yml` 的 `tairitsu` job：构建三组件
+→ rustfmt → chromium smoke → 对等用例）。三组件统一到 crates.io tairitsu 0.6.0 +
+hikari `25fd33c3`（0.6.4）；vendored glue 同步重 vendor，含两个上游修复
+（celestia-island/tairitsu#185 resize / geo 回调的 record 形状、#186 剪贴板回调的
+必填 value）；能力探针 43 pass / 0 fail / 6 skip、活栈 `verify_game2.mjs` 92 / 0 / 2。
+细节见研究文档 §11。下面各节保留 11 月的历史研判，作为对照。
+
 ## 一、功能对等（全量实测，非渲染级）
 
 ### 玩家端（`game2`，入口 `&ui=v2`）
@@ -124,7 +137,8 @@ Dioxus 旧版挂 `&ui=v1`；两版页顶的版本对照条同步反转。
 | 风险 | 等级 | 处置 |
 | --- | --- | --- |
 | ~~整树重挂在超大列表上的上限~~ | 已消除 | diff/patch 管线（§10.1.5）：1126 行弹窗 51/24ms |
-| 上游 tairitsu 锁定 git rev `6eee0482`（vendored） | 低 | 无运行时依赖上游发版；升级=显式重跑 vendor 流程并同步三份 `Cargo.toml` 的 rev |
+| ~~上游 tairitsu 锁定 git rev `6eee0482`（vendored）~~ **已改为 crates.io 0.6.0**（2026-12-04） | 低 | 三组件同一张 lockfile 图（tairitsu 0.6.0 + hikari git rev `25fd33c3`）；glue 来源记录在 `plugin/wasm2/glue/SOURCE.txt`，升级=显式重跑 vendor 流程并同步三份 `Cargo.toml` |
+| npm glue 与组件不同源时构建期查不出（对账只核函数名） | 中 | 回调参数形状只有浏览器首次回调才暴露（§11.2）；`glue/SOURCE.txt` 让漂移可见，capprobe 与对等用例在 CI 兜底 |
 | ~~diff 基线与活 DOM 无对账~~ | 已消除 | reconcile 守卫（#128）：子数漂移自动发现 + 原位修复，实测注入漂移可自愈 |
 | 效果编辑器 hooks/params 为 JSON 文本框 | 低 | 服务端严格校验兜底，错误原因透出到弹窗 |
 | Discuz 论坛主题对 `#app` 容器的样式干扰 | 低 | 现双前端已同壳运行多月，未见冲突 |
