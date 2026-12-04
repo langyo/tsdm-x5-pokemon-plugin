@@ -737,7 +737,10 @@ pub fn page(st: &AppState) -> VNode {
 
     rsx! {
         section { class: "admin-page admin-data-page", "data-testid": "effects-page",
-            div { class: "admin-page-header",
+            // Dioxus effect_data.rs:25 同款内联样式：layout/_page.scss 把
+            // .admin-page-header 设成 display:none（Dioxus 不画页头），这一页的
+            // 按钮挂在页头里，要显式显示出来。
+            div { class: "admin-page-header", style: "display:flex;",
                 h2 { "效果管理" }
                 div { class: "admin-actions", ..header_buttons }
             }

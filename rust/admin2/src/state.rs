@@ -253,6 +253,16 @@ pub struct ListState {
     pub f_name: ReactiveSignal<String>,
     pub f_a: ReactiveSignal<String>,
     pub f_b: ReactiveSignal<String>,
+    /// 折叠筛选面板是否展开（Dioxus 各数据页的局部信号 `show_filter_modal`）：
+    /// 由底部 dock 的「筛选」按钮切换，默认收起。每张表各一份，换页互不影响。
+    pub filter_open: ReactiveSignal<bool>,
+    /// 四个筛选字段是否启用（Dioxus `FilterFieldState.enabled`；下标顺序同
+    /// 四个输入：ID / 名称 / a / b）。未启用的字段不参与筛选、控件禁用；初始
+    /// 全关，「重置筛选」也全关——与 Dioxus 一致。
+    pub f_on: ReactiveSignal<[bool; 4]>,
+    /// 四个筛选字段当前的 operator 键（Dioxus `field.operator`，顺序同上）。
+    /// None = 沿用 `EntitySpec` 给的默认 operator；用户在下拉里改过才有值。
+    pub f_op: ReactiveSignal<[Option<String>; 4]>,
 }
 
 impl ListState {
@@ -270,6 +280,35 @@ impl ListState {
             f_name: use_signal(String::new),
             f_a: use_signal(String::new),
             f_b: use_signal(String::new),
+            filter_open: use_signal(|| false),
+            f_on: use_signal(|| [false; 4]),
+            f_op: use_signal(|| std::array::from_fn(|_| None::<String>)),
+        }
+    }
+
+    /// 第 `slot` 个筛选字段（0 ID / 1 名称 / 2 a / 3 b）是否启用。
+    pub fn filter_enabled(&self, slot: usize) -> bool {
+        self.f_on.get().get(slot).copied().unwrap_or(false)
+    }
+
+    pub fn set_filter_enabled(&self, slot: usize, enabled: bool) {
+        let mut flags = self.f_on.get();
+        if let Some(flag) = flags.get_mut(slot) {
+            *flag = enabled;
+            self.f_on.inner().set(flags);
+        }
+    }
+
+    /// 第 `slot` 个筛选字段当前选中的 operator；None = 用 `EntitySpec` 的默认。
+    pub fn filter_operator(&self, slot: usize) -> Option<String> {
+        self.f_op.get().get(slot).cloned().flatten()
+    }
+
+    pub fn set_filter_operator(&self, slot: usize, operator: Option<String>) {
+        let mut ops = self.f_op.get();
+        if let Some(op) = ops.get_mut(slot) {
+            *op = operator;
+            self.f_op.inner().set(ops);
         }
     }
 }
@@ -312,6 +351,20 @@ pub struct FilterSpec {
     pub tag: &'static str,
     pub operator: &'static str,
     pub placeholder: &'static str,
+    /// 字段类型（Dioxus `FilterConditionType`）：决定筛选面板里 operator
+    /// 下拉的选项与值输入框的类型。
+    pub kind: FilterKind,
+}
+
+/// 筛选字段的类型（Dioxus `FilterConditionType`，只保留数据页用到的三种）。
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum FilterKind {
+    /// 主键：operator 只有「=」。
+    Id,
+    /// 文本：operator「包含 / 不包含」，文本输入框。
+    Text,
+    /// 数字：operator =, ≠, >, ≥, <, ≤，数字输入框。
+    Number,
 }
 
 /// 宝可梦数据（切片 2 实例化）。
@@ -322,6 +375,7 @@ pub const POKEMON_SPEC: EntitySpec = EntitySpec {
         tag: "宠物类型",
         operator: "contains",
         placeholder: "属性（如火）",
+        kind: FilterKind::Text,
     }),
     b: None,
     id_tag: "ID",
@@ -330,19 +384,22 @@ pub const POKEMON_SPEC: EntitySpec = EntitySpec {
     name_placeholder: "名称（包含）",
 };
 
-/// 物品数据（切片 3 实例化）。类型筛选对数字列（1药品/2球/3素材/4强化/5装备）。
+/// 道具数据（切片 3 实例化）。类型筛选对数字列（1药品/2球/3素材/4强化/5装备）。
+/// 标题与 Dioxus 页头的 h2 一致（「道具数据」）。
 pub const ITEM_SPEC: EntitySpec = EntitySpec {
     entity: "item_type",
-    title: "物品数据",
+    title: "道具数据",
     a: Some(FilterSpec {
         tag: "类型",
         operator: "contains",
         placeholder: "类型（1药品/2球/3素材/4强化/5装备）",
+        kind: FilterKind::Text,
     }),
     b: Some(FilterSpec {
         tag: "价格",
         operator: "greater_or_equal",
         placeholder: "价格 ≥",
+        kind: FilterKind::Number,
     }),
     id_tag: "ID",
     name_tag: "名称",
@@ -350,20 +407,23 @@ pub const ITEM_SPEC: EntitySpec = EntitySpec {
     name_placeholder: "名称（包含）",
 };
 
-/// 地图数据（切片 4 实例化）。地形筛选传英文 snake_case 名
+/// 地图设定（切片 4 实例化）。地形筛选传英文 snake_case 名
 /// （服务端 translate_map_full_name_to_alpha 转单字符）；等级筛选走数字列。
+/// 标题与 Dioxus 页头的 h2 一致（「地图设定」）。
 pub const MAP_SPEC: EntitySpec = EntitySpec {
     entity: "map_info",
-    title: "地图数据",
+    title: "地图设定",
     a: Some(FilterSpec {
         tag: "地形类型",
         operator: "equal",
         placeholder: "地形（如 plain/grass/sea/cave）",
+        kind: FilterKind::Text,
     }),
     b: Some(FilterSpec {
         tag: "野怪最低等级",
         operator: "greater_or_equal",
         placeholder: "最低等级 ≥",
+        kind: FilterKind::Number,
     }),
     id_tag: "ID",
     name_tag: "名称",
@@ -380,11 +440,13 @@ pub const USER_SPEC: EntitySpec = EntitySpec {
         tag: "胜场",
         operator: "greater_or_equal",
         placeholder: "胜场 ≥",
+        kind: FilterKind::Number,
     }),
     b: Some(FilterSpec {
         tag: "金钱",
         operator: "greater_or_equal",
         placeholder: "金钱 ≥",
+        kind: FilterKind::Number,
     }),
     id_tag: "UID",
     name_tag: "昵称",
@@ -401,6 +463,7 @@ pub const EVOLUTION_SPEC: EntitySpec = EntitySpec {
         tag: "进化目标",
         operator: "contains",
         placeholder: "进化目标（宠物名）",
+        kind: FilterKind::Text,
     }),
     b: None,
     id_tag: "ID",
@@ -418,6 +481,7 @@ pub const SKILL_SPEC: EntitySpec = EntitySpec {
         tag: "可用此的种族",
         operator: "contains",
         placeholder: "种族 ID（如 25 皮卡丘）",
+        kind: FilterKind::Text,
     }),
     b: None,
     id_tag: "ID",
