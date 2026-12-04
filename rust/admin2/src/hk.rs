@@ -7,7 +7,7 @@
 //!
 //! - [`HkAction`]：一个动作（标签 + 外观 + 回调），按钮、菜单行、弹窗页脚共用；
 //! - [`button`]：hikari `Button`；
-//! - [`modal`]：hikari `Modal`（标题、宽度、页脚动作）；
+//! - [`modal`]：弹窗（Dioxus `ActionModal` 的外壳，见 `dx.rs`）；
 //! - [`anchored_menu`]：贴着锚点展开的动作菜单，行语法沿用 hikari `HkMenu`
 //!   （表格的「管理」列触发后弹的就是它）；
 //! - [`section_card`] / [`page_header`] / [`alert`] / [`spinner`]：版面与状态；
@@ -17,14 +17,14 @@
 use std::rc::Rc;
 
 use hikari_components::feedback::popover::{
-    PopoverAnchorRect, PopoverPlacement, popover_position_style,
+    popover_position_style, PopoverAnchorRect, PopoverPlacement,
 };
 use hikari_components::prelude::{Icon, IconProps, MdiIcon};
 use hikari_components::{
     Alert, AlertProps, AlertVariant, Button, ButtonProps, ButtonSize, ButtonVariant, FormField,
-    FormFieldProps, Input, InputProps, Modal, ModalAction, ModalActionVariant, ModalProps,
-    PageHeader, PageHeaderProps, SectionCard, SectionCardProps, Select, SelectOption, SelectProps,
-    Spinner, SpinnerProps, Switch, SwitchProps, Textarea, TextareaProps,
+    FormFieldProps, Input, InputProps, PageHeader, PageHeaderProps, SectionCard, SectionCardProps,
+    Select, SelectOption, SelectProps, Spinner, SpinnerProps, Switch, SwitchProps, Textarea,
+    TextareaProps,
 };
 use tairitsu_macros::rsx;
 use tairitsu_vdom::{EventHandler, VNode, VText};
@@ -98,8 +98,14 @@ pub fn action_button(action: &HkAction, size: ButtonSize) -> VNode {
     })
 }
 
-/// hikari `Modal`。调用方只在弹窗该开着的时候渲染它——这里固定 `open`，
-/// 关闭走 `on_close`（✕、点遮罩、Esc 都汇到那里）。
+/// 弹窗。调用方只在弹窗该开着的时候渲染它；关闭走 `on_close`（遮罩、✕
+/// 都汇到那里）。
+///
+/// 外壳是 Dioxus `ActionModal` 的 DOM（`.admin-action-modal`、`h3` 标题、
+/// 无障碍名「关闭」的 ✕）：浏览器回归按这些数弹窗、找标题、关弹窗，而
+/// hikari `Modal` 的 ✕ 文案钉死在 i18n 键 `hikari::modal.close` 上（查表用的
+/// 是点号分段，这个键永远查不到，落到英文 "Close"），没有参数可改。页脚
+/// 按钮是 Dioxus 的 `button.admin-btn`（`--primary` / `--danger` / `--ghost`）。
 pub fn modal(
     title: &str,
     width: &str,
@@ -107,39 +113,27 @@ pub fn modal(
     body: VNode,
     footer: Vec<HkAction>,
 ) -> VNode {
-    let on_close = Rc::new(on_close);
-    let close = on_close.clone();
-    Modal(ModalProps {
-        open: true,
-        title: Some(title.to_string()),
-        width: width.to_string(),
-        footer_actions: Some(
-            footer
-                .into_iter()
-                .map(|action| {
-                    let run = action.run.clone();
-                    ModalAction {
-                        label: action.label,
-                        variant: match action.variant {
-                            ButtonVariant::Primary => ModalActionVariant::Primary,
-                            ButtonVariant::Danger => ModalActionVariant::Danger,
-                            ButtonVariant::Ghost => ModalActionVariant::Ghost,
-                            ButtonVariant::Outline => ModalActionVariant::Outline,
-                            ButtonVariant::Secondary => ModalActionVariant::Secondary,
-                        },
-                        loading: false,
-                        disabled: action.disabled,
-                        on_click: Some(EventHandler::new(move |_event: ()| run())),
-                    }
-                })
-                .collect(),
-        ),
-        children: body,
-        on_close: Some(EventHandler::new(move |_event: tairitsu_vdom::MouseEvent| {
-            close()
-        })),
-        ..Default::default()
-    })
+    let wide = width == "lg" || width == "xl";
+    let footer_nodes: Vec<VNode> = footer
+        .into_iter()
+        .map(|action| {
+            let extra = match action.variant {
+                ButtonVariant::Primary => "admin-btn--primary",
+                ButtonVariant::Danger => "admin-btn--danger",
+                ButtonVariant::Ghost => "admin-btn--ghost",
+                ButtonVariant::Outline | ButtonVariant::Secondary => "",
+            };
+            let run = action.run;
+            crate::dx::btn(&action.label, extra, action.disabled, None, move || run())
+        })
+        .collect();
+    let frame = rsx! {
+        div { class: "adm-modal-body",
+            ..vec![body]
+            div { class: "admin-form-actions", ..footer_nodes }
+        }
+    };
+    crate::dx::action_modal(title, wide, Rc::new(on_close), frame)
 }
 
 /// 量一个元素的视口矩形：从 `#app` 起按选择器找第一个命中。
@@ -205,7 +199,13 @@ pub fn anchored_menu(anchor: MenuAnchor, actions: Vec<HkAction>, class: &str) ->
     let rows: Vec<VNode> = actions
         .into_iter()
         .map(|action| {
-            let HkAction { label, variant, disabled, icon, run } = action;
+            let HkAction {
+                label,
+                variant,
+                disabled,
+                icon,
+                run,
+            } = action;
             let danger = variant == ButtonVariant::Danger;
             let glyph = icon.map(|icon| {
                 rsx! {
@@ -369,6 +369,21 @@ pub fn text_field(
     value: String,
     input_type: &'static str,
 ) -> VNode {
+    text_field_ph(st, set, key, field, label, value, input_type, None)
+}
+
+/// 带占位文字的 `text_field`（对齐 Dioxus 编辑器的 placeholder，浏览器回归
+/// 按 `getByPlaceholder('道具名称')` 找输入框）。
+pub fn text_field_ph(
+    st: &AppState,
+    set: Setter,
+    key: &str,
+    field: &str,
+    label: &str,
+    value: String,
+    input_type: &'static str,
+    placeholder: Option<&str>,
+) -> VNode {
     let field_state = st.clone();
     let field_name = field.to_string();
     let selector = format!("#{INPUT_ID_PREFIX}{key}");
@@ -376,6 +391,7 @@ pub fn text_field(
         id: Some(format!("{INPUT_ID_PREFIX}{key}")),
         // 标签留空 = 不渲染标签行（搜索框这类自带占位文字的格子）。
         label: (!label.is_empty()).then(|| label.to_string()),
+        placeholder: placeholder.map(str::to_string),
         model_value: value,
         input_type: Some(input_type.to_string()),
         oninput: Some(EventHandler::new(move |_inserted: String| {

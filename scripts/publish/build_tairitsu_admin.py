@@ -151,6 +151,48 @@ def compile_admin_css() -> None:
         sys.exit(result.returncode)
 
 
+def compile_dx_css() -> None:
+    """编译 rust/admin2/styles/dx.scss → plugin/wasm2/admin-dx.css。
+
+    dx.scss 复用 Dioxus 后台的 SCSS partial（按钮 / 表格 / 吐司 / 表单字段 /
+    弹窗 / 发放向导……），这些 partial 把作用域硬编码为 `#main`，而后台的挂载点
+    是 `#app`：编译后把 `#main` 改写成 `#app` 再落盘。selector 里不会出现
+    别的 `#main` 用法（partial 只写 `#main .xxx`），整串替换即安全。
+
+    partial `@use` 的 styles-core/ 只在维护机上存在（见仓库根 .gitignore），
+    所以产物在维护机上编译并提交；目录缺失（CI）时沿用已提交的产物，不中断
+    构建——与 Dioxus 版的 admin.css 同一套约定。
+    """
+    source = ADMIN_DIR / "styles" / "dx.scss"
+    output = OUT / "admin-dx.css"
+    if not (ROOT / "styles-core").is_dir():
+        if not output.exists():
+            sys.exit(
+                "styles-core/ is absent and plugin/wasm2/admin-dx.css is missing: \
+build on a machine that has styles-core/ (see .gitignore)"
+            )
+        print("[admin] styles-core/ absent: keeping the committed admin-dx.css")
+        return
+    sass = shutil.which("sass")
+    if not sass:
+        sys.exit("sass not found on PATH (needed for rust/admin2/styles/dx.scss)")
+    with tempfile.TemporaryDirectory() as td:
+        compiled = Path(td) / "admin-dx.css"
+        result = subprocess.run(
+            [sass, "--style=compressed", "--no-source-map", "--quiet", str(source), str(compiled)],
+            check=False,
+            shell=False,
+        )
+        if result.returncode != 0:
+            sys.exit(result.returncode)
+        css = compiled.read_text(encoding="utf-8")
+    if "#main" not in css:
+        sys.exit("dx.scss compiled without a single '#main' scope: the partials changed")
+    css = css.replace("#main", "#app")
+    output.write_text(css, encoding="utf-8", newline="\n")
+    print(f"[admin] dx.css: Dioxus fragments rescoped to #app → {output.name} ({output.stat().st_size} bytes)")
+
+
 def hikari_packages_dir() -> Path:
     """hikari 检出的 packages/ 目录。
 
@@ -249,6 +291,7 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     compile_hikari_css()
     compile_admin_css()
+    compile_dx_css()
     # Rust 镜像自带、但 Vue 表没覆盖的组件样式（见 dump_hikari_mirror_css.py）。
     # 必须在 compile_hikari_css 之后：它拿编译产物里已有的 .hk-* 类名做底，
     # 只补缺的那几段。

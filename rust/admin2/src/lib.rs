@@ -21,6 +21,15 @@
 #[cfg(target_family = "wasm")]
 pub mod api;
 pub mod app_state;
+/// Dioxus 后台标记的复刻件（ActionModal / 表单字段 / 提示 / 两步向导）。
+#[cfg(target_family = "wasm")]
+pub mod dx;
+/// 效果管理页：模板列表 + 类型化参数编辑器。
+#[cfg(target_family = "wasm")]
+pub mod effect_data;
+/// hikari 标准件的宿主适配层（受控组件的样板收在这里）。
+#[cfg(target_family = "wasm")]
+pub mod hk;
 /// 七张数据列表页共用的页面壳。
 #[cfg(target_family = "wasm")]
 pub mod list_page;
@@ -29,10 +38,10 @@ pub mod pages;
 /// hikari 标准件搭的外壳（AdminShell / AdminHeader / NavSidebar / 状态栏 / Toast）。
 #[cfg(target_family = "wasm")]
 pub mod shell;
-/// hikari 标准件的宿主适配层（受控组件的样板收在这里）。
-#[cfg(target_family = "wasm")]
-pub mod hk;
 pub mod state;
+/// 用户数据页：用户表 + 下钻弹窗（宠物 / 物品实例、元数据、发放向导）。
+#[cfg(target_family = "wasm")]
+pub mod user_data;
 
 #[cfg(target_family = "wasm")]
 use anyhow::Result;
@@ -290,9 +299,8 @@ fn run_app() -> Result<()> {
 
     let component_id = tairitsu_vdom::use_component(|| tairitsu_vdom::VNode::empty());
     let boot = read_boot_info();
-    let state = tairitsu_vdom::runtime::with_component(component_id, || {
-        app_state::AppState::new(boot)
-    });
+    let state =
+        tairitsu_vdom::runtime::with_component(component_id, || app_state::AppState::new(boot));
     state.component_id.set(component_id as u32);
     state.config.component_id.set(component_id as u32);
     ROOT_COMPONENT.with(|id| id.set(component_id));
@@ -325,9 +333,13 @@ fn run_app() -> Result<()> {
         bump_dbg("data-dbg-sched");
         let id = tairitsu_web::wit_platform::wasm_impl::next_callback_id();
         tairitsu_web::wit_platform::wasm_impl::ANIMATION_CALLBACKS.with(|m| {
-            m.borrow_mut()
-                .insert(id, Some(Box::new(move |_ts| {
+            m.borrow_mut().insert(
+                id,
+                Some(Box::new(move |ts: f64| {
                     bump_dbg("data-dbg-frame");
+                    // 帧时间戳是后台里唯一的「环境噪声」来源：发放宠物的随机
+                    // 个体值用它做种子（见 user_data::note_frame_time）。
+                    crate::user_data::note_frame_time(ts);
                     callback();
                     // flush 返回后的运行时快照：scheduled|flushing|dirty|components|drains|deferred
                     let (sched, flushing, dirty, comps) = tairitsu_vdom::runtime::debug_state();
@@ -336,13 +348,13 @@ fn run_app() -> Result<()> {
                         "data-dbg-state-after",
                         &format!("{sched}|{flushing}|{dirty}|{comps}|{drains}|{deferred}"),
                     );
-                })));
+                })),
+            );
         });
         tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::platform_helpers::request_animation_frame(id);
     }));
     tairitsu_vdom::runtime::set_apply_patches_callback(
-        |component_id: tairitsu_vdom::ComponentId,
-         patches: Vec<tairitsu_vdom::Patch>| {
+        |component_id: tairitsu_vdom::ComponentId, patches: Vec<tairitsu_vdom::Patch>| {
             bump_dbg("data-dbg-patch");
             add_dbg("data-dbg-patch-n", patches.len() as u64);
             if let Some(first) = patches.first() {

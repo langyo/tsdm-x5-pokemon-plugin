@@ -27,18 +27,15 @@
 use hikari_components::feedback::popover::PopoverAnchorRect;
 use hikari_components::prelude::{Icon, IconProps, MdiIcon};
 use hikari_components::{
-    AdminHeader, AdminHeaderAvatarAction, AdminHeaderGroup, AdminHeaderProps,
-    admin_header_avatar_initial, AdminShell, AdminShellProps, Badge, BadgeProps, BadgeSize,
-    BadgeVariant, NavSidebar, NavSidebarItem, NavSidebarProps, StatusBar, StatusBarConnection,
-    StatusBarProps, Toast, ToastProps,
+    admin_header_avatar_initial, nav_sidebar_icon, AdminHeader, AdminHeaderAvatarAction,
+    AdminHeaderGroup, AdminHeaderProps, AdminShell, AdminShellProps, Badge, BadgeProps, BadgeSize,
+    BadgeVariant, NavItem, NavItemProps, StatusBar, StatusBarConnection, StatusBarProps,
 };
 use tairitsu_macros::rsx;
-use tairitsu_vdom::{Callback, EventHandler, VNode, VText};
+use tairitsu_vdom::{EventHandler, VNode, VText};
 
 use crate::state::{AdminRoute, AppState, MenuAnchor, ShellState};
-use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::{
-    location, platform_helpers,
-};
+use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::location;
 
 /// hikari 壳的桌面 / 移动分界（`FaceShell` 的 `mobile_breakpoint` 默认值）。
 const MOBILE_BREAKPOINT: f64 = 1024.0;
@@ -57,8 +54,8 @@ fn go(url: &str) {
 // ---------------------------------------------------------------------------
 
 /// 侧栏一行 = 一条路由。图标是 hikari `nav_sidebar_icon` 表里的名字键。
-fn nav_items() -> Vec<NavSidebarItem> {
-    const ROWS: [(AdminRoute, &str); 8] = [
+fn nav_rows() -> [(AdminRoute, &'static str); 8] {
+    [
         (AdminRoute::GlobalConfig, "settings"),
         (AdminRoute::PokemonData, "bot"),
         (AdminRoute::ItemData, "box"),
@@ -67,52 +64,72 @@ fn nav_items() -> Vec<NavSidebarItem> {
         (AdminRoute::EvolutionData, "link"),
         (AdminRoute::SkillType, "zap"),
         (AdminRoute::EffectData, "share"),
-    ];
-    ROWS.iter()
-        .map(|(route, icon)| NavSidebarItem {
-            key: route.key().to_string(),
-            icon: icon.to_string(),
-            label: route.title().to_string(),
-            route: route.key().to_string(),
-            ..Default::default()
-        })
-        .collect()
+    ]
 }
 
-fn route_of_key(key: &str) -> Option<AdminRoute> {
-    const ALL: [AdminRoute; 8] = [
-        AdminRoute::GlobalConfig,
-        AdminRoute::PokemonData,
-        AdminRoute::ItemData,
-        AdminRoute::MapData,
-        AdminRoute::UserData,
-        AdminRoute::EvolutionData,
-        AdminRoute::SkillType,
-        AdminRoute::EffectData,
-    ];
-    ALL.into_iter().find(|route| route.key() == key)
+/// 导航行的 testid（对齐 Dioxus `AdminLayout`：效果管理 `nav-effects`、
+/// 技能数据 `nav-skills`、其余 `nav-admin`——后者一页里有六个，验收脚本只
+/// 用前两个，这里也只给前两个挂，免得 `getByTestId` 撞上重复）。
+fn nav_testid(route: AdminRoute) -> Option<&'static str> {
+    match route {
+        AdminRoute::EffectData => Some("nav-effects"),
+        AdminRoute::SkillType => Some("nav-skills"),
+        _ => None,
+    }
 }
 
-/// 侧栏面板。`NavSidebar` 只渲染导航带（一行一条路由），不自带面板外壳
-/// （见其头注的 delta）；面板的宽度、底色、分隔线由 `FaceShell` 的 `<aside>`
-/// 给，这里补的是内边距与滚动。
+/// 侧栏面板：`nav > NavItem`（一行一条路由，与 hikari `NavSidebar` 同一
+/// DOM 契约——`NavSidebar` 自己只是对 `NavItem` 的一层循环，而 `NavItem`
+/// 不收 testid，带 testid 的两行外面多包一层 div）。
 fn sidebar(state: &AppState) -> VNode {
-    let nav_state = state.clone();
-    let sidebar = NavSidebar(NavSidebarProps {
-        items: nav_items(),
-        current_route: state.route.get().key().to_string(),
-        on_navigate: Some(EventHandler::new(move |key: String| {
-            if let Some(target) = route_of_key(&key) {
-                crate::pages::switch_route(&nav_state, target);
+    let current = state.route.get();
+    let busy = state.busy.get();
+    let rows: Vec<VNode> = nav_rows()
+        .into_iter()
+        .map(|(route, icon_key)| {
+            let nav_state = state.clone();
+            let label = route.title().to_string();
+            let row = NavItem(NavItemProps {
+                active: route == current,
+                disabled: busy,
+                icon_slot: Some(
+                    nav_sidebar_icon(icon_key)
+                        .map(|icon| {
+                            Icon(IconProps {
+                                icon,
+                                size: 16,
+                                ..Default::default()
+                            })
+                        })
+                        .unwrap_or_else(VNode::empty),
+                ),
+                children: rsx! {
+                    span { class: "s-nav-item-content",
+                        span { class: "s-nav-item-label", "{label}" }
+                    }
+                },
+                onclick: Some(EventHandler::new(
+                    move |_event: tairitsu_vdom::MouseEvent| {
+                        crate::pages::switch_route(&nav_state, route);
+                        // 移动端：选中一条即收起抽屉（桌面端这个标志无人读）。
+                        nav_state.shell.mobile_open.inner().set(false);
+                        crate::request_remount();
+                    },
+                )),
+                ..Default::default()
+            });
+            match nav_testid(route) {
+                Some(testid) => rsx! {
+                    div { class: "admin-nav-testid", "data-testid": testid, ..vec![row] }
+                },
+                None => row,
             }
-            // 移动端：选中一条即收起抽屉（桌面端这个标志无人读）。
-            nav_state.shell.mobile_open.inner().set(false);
-            crate::request_remount();
-        })),
-        ..Default::default()
-    });
+        })
+        .collect();
     rsx! {
-        div { class: "admin-nav-panel", ..vec![sidebar] }
+        div { class: "admin-nav-panel",
+            nav { class: "admin-nav", ..rows }
+        }
     }
 }
 
@@ -397,16 +414,6 @@ fn status_footer(state: &AppState) -> VNode {
 // 外壳
 // ---------------------------------------------------------------------------
 
-/// 提示宿主：hikari 的共享提示栈（`use_toast()` 推入）在这里统一渲染。
-fn toast_host() -> VNode {
-    Toast(ToastProps {
-        on_copy: Some(Callback::new(|text: String| {
-            platform_helpers::copy_to_clipboard(&text);
-        })),
-        ..Default::default()
-    })
-}
-
 /// 把当前页与浮层装进壳。`content` 是页面正文，`overlays` 是浮在壳之上的
 /// 弹窗（各页的编辑器、删除确认）。
 pub fn render(state: &AppState, content: VNode, mut overlays: Vec<VNode>) -> VNode {
@@ -429,7 +436,12 @@ pub fn render(state: &AppState, content: VNode, mut overlays: Vec<VNode>) -> VNo
             },
         );
     }
-    overlays.push(toast_host());
+    // 提示栈与全屏忙遮罩（Dioxus `AdminToastProvider` / `AdminLayout` 的 busy
+    // 分支）：压在其余浮层之上。
+    overlays.push(crate::dx::toast_host());
+    if state.busy.get() {
+        overlays.push(crate::dx::fullscreen_overlay());
+    }
 
     let mobile_state = sh.clone();
     AdminShell(AdminShellProps {

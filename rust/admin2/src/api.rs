@@ -209,7 +209,11 @@ pub fn filter_entity(
 }
 
 /// `set::<entity>`（data 为完整记录 JSON 字符串）→ 保存后的记录。
-pub fn set_entity(entity: &str, data_json: String, on_done: Box<dyn FnOnce(Result<Value, String>)>) {
+pub fn set_entity(
+    entity: &str,
+    data_json: String,
+    on_done: Box<dyn FnOnce(Result<Value, String>)>,
+) {
     let body = serde_json::json!({
         "action": format!("set::{entity}"),
         "data": data_json,
@@ -242,6 +246,46 @@ pub fn insert_entity(
     );
 }
 
+/// `get::<entity>`（id 为路径参数）→ 该条记录。
+pub fn get_entity(entity: &str, id: u64, on_done: Box<dyn FnOnce(Result<Value, String>)>) {
+    let body = serde_json::json!({
+        "action": format!("get::{entity}"),
+        "id": id,
+    })
+    .to_string();
+    request(
+        body,
+        Box::new(|result: Result<Value, String>| {
+            on_done(result.and_then(|data| extract_config(&data, "记录不存在")))
+        }),
+    );
+}
+
+/// `list::effect_data` 翻完全部页（Dioxus `list_all_effect_data`：每页 100，
+/// 不足一页即止）。
+pub fn list_all_effect_data(on_done: Box<dyn FnOnce(Result<Vec<Value>, String>)>) {
+    fn page(mut all: Vec<Value>, from: u64, on_done: Box<dyn FnOnce(Result<Vec<Value>, String>)>) {
+        list_entity(
+            "effect_data",
+            from,
+            100,
+            Box::new(move |result| match result {
+                Ok(rows) => {
+                    let complete = rows.len() < 100;
+                    all.extend(rows);
+                    if complete {
+                        on_done(Ok(all))
+                    } else {
+                        page(all, from + 100, on_done)
+                    }
+                }
+                Err(e) => on_done(Err(e)),
+            }),
+        );
+    }
+    page(Vec::new(), 0, on_done);
+}
+
 /// `list::pokemon_info` / `list::item_info`：按用户取实例列表。
 ///
 /// dispatch 对这两个实体走特殊分支——`list_<entity>(uid, from, count)`，
@@ -249,13 +293,14 @@ pub fn insert_entity(
 pub fn list_user_instances(
     entity: &str,
     uid: u64,
+    count: u64,
     on_done: Box<dyn FnOnce(Result<Vec<Value>, String>)>,
 ) {
     let body = serde_json::json!({
         "action": format!("list::{entity}"),
         "uid": uid.to_string(),
         "from": "0",
-        "count": "100",
+        "count": count.to_string(),
     })
     .to_string();
     request(
@@ -283,11 +328,7 @@ pub fn wild_list(map_id: u64, on_done: Box<dyn FnOnce(Result<Vec<Value>, String>
     );
 }
 
-pub fn wild_add(
-    map_id: u64,
-    pokemon_type_id: u64,
-    on_done: Box<dyn FnOnce(Result<(), String>)>,
-) {
+pub fn wild_add(map_id: u64, pokemon_type_id: u64, on_done: Box<dyn FnOnce(Result<(), String>)>) {
     let body = serde_json::json!({
         "action": "add_pokemon_to_map",
         "map_id": map_id,

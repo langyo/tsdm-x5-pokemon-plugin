@@ -207,7 +207,8 @@ function adminShell(bundle, options = {}) {
 })();
 </script>
 <link rel="stylesheet" href="${bundle.prefix}admin-hikari.css">
-<link rel="stylesheet" href="${bundle.prefix}admin.css">${extraHead}
+<link rel="stylesheet" href="${bundle.prefix}admin.css">
+<link rel="stylesheet" href="${bundle.prefix}admin-dx.css">${extraHead}
 </head>
 <body>
 <div id="app" data-booting${attrs}>
