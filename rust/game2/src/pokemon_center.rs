@@ -18,56 +18,71 @@ use crate::toast;
 
 const IMG_PATH: &str = "source/plugin/pokemon/images";
 
-/// 首次进入装载（对齐 Dioxus 版 use_resource 首次求值）。
+/// 首次进入装载（对齐 Dioxus 版 Layout 上的 use_pokemon_state）。仓库页与侧栏
+/// 共用这同一份整表列表。
 pub fn ensure_loaded(state: &AppState) {
     if state.center.pokemons.get().is_none() {
-        reload(state);
+        crate::refresh::pokemon_list(state);
     }
 }
 
-fn reload(state: &AppState) {
-    let center = state.center.clone();
-    crate::api::pokemon_list(Box::new(move |result| {
-        center.pokemons.inner().set(Some(result));
-        crate::request_remount();
-    }));
+/// 进入宠物中心（旧版 PokemonCenter 挂载时的 use_resource）：每次打开都刷新
+/// 宠物列表与账户资料，确保数据是最新的。
+pub fn on_enter(state: &AppState) {
+    crate::refresh::pokemon_list(state);
+    crate::refresh::profile(state);
 }
 
-/// 治疗一只（`flee=true` 时走脱战治疗）。
+/// 治疗一只（`flee=true` 时走脱战治疗）。成功后刷新列表与资料；脱战治疗
+/// 成功还要清掉战斗场景（旧版 clear_battle_scene）。
 pub fn heal_one(state: &AppState, pokemon_id: u64, flee: bool) {
     let center = state.center.clone();
+    let name = center
+        .pokemons
+        .get()
+        .and_then(|r| r.ok())
+        .and_then(|list| {
+            list.iter()
+                .find(|p| p.id == pokemon_id)
+                .map(|p| p.name.clone())
+        })
+        .unwrap_or_default();
     if center.healing.get() {
         return;
     }
     center.healing.inner().set(true);
     crate::request_remount();
+    let st = state.clone();
     crate::api::heal_pokemon(
         pokemon_id,
         flee,
         Box::new(move |result| {
             match result {
                 Ok(out) => {
-                    let msg = if out.cost > 0 {
-                        format!("{}（花费 {} 金币）", out.message, out.cost)
+                    if flee {
+                        crate::battle::clear_battle_scene(&st);
+                        toast::show(ToastKind::Success, format!("{name}已脱战并治疗"));
                     } else {
-                        out.message
-                    };
-                    toast::show(ToastKind::Success, msg);
+                        toast::show(
+                            ToastKind::Success,
+                            format!("{name}已治疗，花费 {} 金币", out.cost),
+                        );
+                    }
+                    // 治疗成功后 HP / PP / 状态与余额都会变。
+                    crate::refresh::pokemon_list(&st);
+                    crate::refresh::profile(&st);
                 }
                 Err(e) => {
-                    toast::show(ToastKind::Error, format!("治疗失败: {e}"));
+                    let prefix = if flee {
+                        "脱战治疗失败"
+                    } else {
+                        "治疗失败"
+                    };
+                    toast::show_error(format!("{prefix}: {e}"));
                 }
             }
             center.healing.inner().set(false);
             crate::request_remount();
-            // 治疗成功后刷新列表（HP/PP/状态都会变）。
-            let center2 = center;
-            crate::api::pokemon_list(Box::new(move |result| {
-                if let Ok(list) = result {
-                    center2.pokemons.inner().set(Some(Ok(list)));
-                    crate::request_remount();
-                }
-            }));
         }),
     );
 }
@@ -81,26 +96,33 @@ pub fn heal_all(state: &AppState) {
     let Some(Ok(list)) = center.pokemons.get() else {
         return;
     };
-    let in_battle = center.in_battle.get();
-    let targets: Vec<u64> = list
+    let in_battle = crate::battle::user_in_battle(state);
+    let targets: Vec<(u64, String)> = list
         .iter()
         .filter(|p| (p.site == 1 || p.site == 2) && p.needs_healing())
         .filter(|p| !(in_battle && p.site == 1))
-        .map(|p| p.id)
+        .map(|p| (p.id, p.name.clone()))
         .collect();
     if targets.is_empty() {
-        toast::show(ToastKind::Error, "没有需要治疗的宠物！");
+        toast::show(ToastKind::Warning, "没有需要治疗的宠物！");
         crate::request_remount();
         return;
     }
     center.healing.inner().set(true);
     crate::request_remount();
-    heal_sequence(state.clone(), targets, 0, 0, 0);
+    heal_sequence(state.clone(), targets, 0, 0, 0, None);
 }
 
-/// 递归串行治疗：每只完成后继续下一只（回调链，替代 async 循环）。
-/// `cost` 累计总花费，与 Dioxus 版「共花费 N 金币」的提示对齐。
-fn heal_sequence(state: AppState, ids: Vec<u64>, idx: usize, healed: u32, cost: i64) {
+/// 递归串行治疗：每只完成后继续下一只（回调链，替代 async 循环）。有治好的
+/// 就提示并刷新列表与资料；一只都没治好给出最后一条错误。
+fn heal_sequence(
+    state: AppState,
+    ids: Vec<(u64, String)>,
+    idx: usize,
+    healed: u32,
+    cost: i64,
+    last_error: Option<String>,
+) {
     if idx >= ids.len() {
         let center = state.center.clone();
         center.healing.inner().set(false);
@@ -109,32 +131,28 @@ fn heal_sequence(state: AppState, ids: Vec<u64>, idx: usize, healed: u32, cost: 
                 ToastKind::Success,
                 format!("已治疗 {healed} 只宠物，共花费 {cost} 金币"),
             );
+            crate::refresh::pokemon_list(&state);
+            crate::refresh::profile(&state);
+        } else if let Some(err) = last_error {
+            toast::show_error(format!("治疗失败: {err}"));
         }
         crate::request_remount();
-        let center2 = center;
-        crate::api::pokemon_list(Box::new(move |result| {
-            if let Ok(list) = result {
-                center2.pokemons.inner().set(Some(Ok(list)));
-                crate::request_remount();
-            }
-        }));
         return;
     }
-    let id = ids[idx];
+    let (id, name) = ids[idx].clone();
     let next_state = state.clone();
     crate::api::heal_pokemon(
         id,
         false,
         Box::new(move |result| {
-            let (healed_next, cost_next) = match result {
-                Ok(outcome) => (healed + 1, cost + outcome.cost),
-                Err(_) => (healed, cost),
+            let (healed_next, cost_next, error_next) = match result {
+                Ok(outcome) => (healed + 1, cost + outcome.cost, last_error),
+                Err(e) => (healed, cost, Some(format!("{name}: {e}"))),
             };
-            heal_sequence(next_state, ids, idx + 1, healed_next, cost_next);
+            heal_sequence(next_state, ids, idx + 1, healed_next, cost_next, error_next);
         }),
     );
 }
-
 // ---------------------------------------------------------------------------
 // 组件
 // ---------------------------------------------------------------------------
@@ -145,7 +163,9 @@ pub fn PokemonCenter(state: Box<AppState>) -> VNode {
     let center = st.center.clone();
     let data = center.pokemons.get();
     let healing = center.healing.get();
-    let in_battle = center.in_battle.get();
+    // 战斗中（旧版 USER_STATE.is_in_battle()，取资料的 npcid > 0）：首位宠物只能
+    // 「脱战并治疗」。这边从场景派生，见 battle::user_in_battle。
+    let in_battle = crate::battle::user_in_battle(&st);
 
     let carried: Vec<PokemonBasic> = match &data {
         Some(Ok(list)) => list
@@ -164,7 +184,10 @@ pub fn PokemonCenter(state: Box<AppState>) -> VNode {
         .iter()
         .any(|p| p.needs_healing() && !(in_battle && p.site == 1));
 
+    // 旧版：loading 为真就整页显示加载态（每次进页面刷新列表都走一遍）。
+    let list_loading = center.list_loading.get();
     let body = match &data {
+        _ if list_loading => rsx! { div { class: "center-loading", "正在加载宠物数据..." } },
         None => rsx! { div { class: "center-loading", "正在加载宠物数据..." } },
         Some(Err(message)) => {
             let m = message.clone();

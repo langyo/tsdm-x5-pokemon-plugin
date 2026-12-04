@@ -37,23 +37,15 @@ const POKEMON_TYPES: [&str; 18] = [
     "幽灵", "龙", "恶", "钢", "妖精",
 ];
 
-/// 首次进入装载：仓库与宠物中心共用整表列表。
+/// 首次进入装载：仓库与侧栏共用整表列表（旧版只在 Layout 上读一次）。
 pub fn ensure_loaded(state: &AppState) {
     if state.center.pokemons.get().is_none() {
-        let st = state.clone();
-        crate::api::pokemon_list(Box::new(move |result| {
-            st.center.pokemons.inner().set(Some(result));
-            crate::request_remount();
-        }));
+        crate::refresh::pokemon_list(state);
     }
 }
 
 fn reload_list(state: &AppState) {
-    let st = state.clone();
-    crate::api::pokemon_list(Box::new(move |result| {
-        st.center.pokemons.inner().set(Some(result));
-        crate::request_remount();
-    }));
+    crate::refresh::pokemon_list(state);
 }
 
 // ---------------------------------------------------------------------------
@@ -397,11 +389,11 @@ pub fn PokemonStorage(state: Box<AppState>) -> VNode {
             let more_state = st.clone();
             rsx! {
                 div { class: "storage-load-more",
-                    Button {
+                    { crate::button::hooked(tairitsu_macros::rsx! { Button {
                         class: ("select-action-btn").to_string(),
                         onclick: crate::button::click(move || load_more(&more_state)),
                         "{label}"
-                                        }
+                                        } }, [("id", ("storage-load-more").to_string())]) }
                 }
             }
         } else {
@@ -430,17 +422,17 @@ pub fn PokemonStorage(state: Box<AppState>) -> VNode {
         let release_state = st.clone();
         rsx! {
             div { class: "select-actions-bar",
-                Button {
+                { crate::button::hooked(tairitsu_macros::rsx! { Button {
                     class: ("select-action-btn").to_string(),
                     onclick: crate::button::click(move || select_all(&all_state)),
                     "{all_label}"
-                                }
-                Button {
+                                } }, [("id", ("storage-select-all").to_string())]) }
+                { crate::button::hooked(tairitsu_macros::rsx! { Button {
                     class: (release_cls).to_string(),
                     disabled: selected_count == 0,
                     onclick: crate::button::click(move || batch_release(&release_state)),
                     "{release_label}"
-                                }
+                                } }, [("id", ("storage-batch-release").to_string())]) }
             }
         }
     } else {
@@ -536,7 +528,7 @@ pub fn PokemonStorage(state: Box<AppState>) -> VNode {
                         div { class: "panel-header",
                             div { class: "panel-header-left",
                                 span { class: "panel-title", "仓库宠物" }
-                                span { class: "panel-count", "{count_text}" }
+                                span { class: "panel-count", id: "storage-result-count", "{count_text}" }
                             }
                             ..vec![select_btn]
                         }
@@ -549,7 +541,10 @@ pub fn PokemonStorage(state: Box<AppState>) -> VNode {
                                 input_type: Some("text".to_string()),
                                 placeholder: Some("搜索名字 / 昵称".to_string()),
                                 model_value: search_value,
-                                attrs: vec![("data-test-st-search".to_string(), "1".to_string())],
+                                attrs: vec![
+                                    ("id".to_string(), "storage-search".to_string()),
+                                    ("data-test-st-search".to_string(), "1".to_string()),
+                                ],
                                 // hikari `Input` 的 `oninput` 直接给整字段值。
                                 oninput: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
                                     set_filter(&search_state, "search", &value)
@@ -563,7 +558,10 @@ pub fn PokemonStorage(state: Box<AppState>) -> VNode {
                                         native: true,
                                         model_value: type_value,
                                         options: type_options,
-                                        attrs: vec![("data-test-st-type".to_string(), "1".to_string())],
+                                        attrs: vec![
+                                            ("id".to_string(), "storage-type-filter".to_string()),
+                                            ("data-test-st-type".to_string(), "1".to_string()),
+                                        ],
                                         on_value_change: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
                                             set_filter(&type_state, "type", &value)
                                         })),
@@ -578,6 +576,7 @@ pub fn PokemonStorage(state: Box<AppState>) -> VNode {
                                         placeholder: Some("不限".to_string()),
                                         model_value: min_value,
                                         attrs: vec![
+                                            ("id".to_string(), "storage-min-level".to_string()),
                                             ("min".to_string(), "1".to_string()),
                                             ("step".to_string(), "1".to_string()),
                                             ("data-test-st-min".to_string(), "1".to_string()),
@@ -597,6 +596,7 @@ pub fn PokemonStorage(state: Box<AppState>) -> VNode {
                                         placeholder: Some("不限".to_string()),
                                         model_value: max_value,
                                         attrs: vec![
+                                            ("id".to_string(), "storage-max-level".to_string()),
                                             ("min".to_string(), "1".to_string()),
                                             ("step".to_string(), "1".to_string()),
                                             ("data-test-st-max".to_string(), "1".to_string()),
@@ -614,6 +614,10 @@ pub fn PokemonStorage(state: Box<AppState>) -> VNode {
                                         native: true,
                                         model_value: shiny_value,
                                         options: shiny_options,
+                                        attrs: vec![
+                                            ("id".to_string(), "storage-shiny-filter".to_string()),
+                                            ("data-test-st-shiny".to_string(), "1".to_string()),
+                                        ],
                                         on_value_change: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
                                             set_filter(&shiny_state, "shiny", &value)
                                         })),
@@ -626,7 +630,10 @@ pub fn PokemonStorage(state: Box<AppState>) -> VNode {
                                         native: true,
                                         model_value: sort_value,
                                         options: sort_options,
-                                        attrs: vec![("data-test-st-sort".to_string(), "1".to_string())],
+                                        attrs: vec![
+                                            ("id".to_string(), "storage-sort".to_string()),
+                                            ("data-test-st-sort".to_string(), "1".to_string()),
+                                        ],
                                         on_value_change: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
                                             set_filter(&sort_state, "sort", &value)
                                         })),
@@ -637,7 +644,7 @@ pub fn PokemonStorage(state: Box<AppState>) -> VNode {
                                     class: ("select-action-btn").to_string(),
                                     onclick: crate::button::click(move || clear_filters(&clear_state)),
                                     "清除筛选"
-                                                                } }, [("data-test-st-clear", ("1").to_string())]) }
+                                                                } }, [("id", ("storage-clear-filters").to_string()), ("data-test-st-clear", ("1").to_string())]) }
                             }
                             ..vec![err_block]
                         }

@@ -58,6 +58,15 @@ pub struct SidebarState {
     pub badge_hidden: ReactiveSignal<Option<Result<bool, String>>>,
     /// 徽章请求进行中（按钮禁用，防重复提交）。
     pub badge_busy: ReactiveSignal<bool>,
+    /// 资料请求序号（旧版 `profile_request`）：只采纳最新一次请求的响应，
+    /// 晚到的旧响应不能盖掉较新的余额。
+    pub profile_request: std::rc::Rc<std::cell::Cell<u64>>,
+    /// 徽章状态的代数（旧版 `badge_revision`）：刷新 / 切换徽章时递增，
+    /// 挂载时发出的旧读取回来时代数对不上就不采纳。
+    pub badge_revision: std::rc::Rc<std::cell::Cell<u64>>,
+    /// 侧栏这次挂载已经读过徽章状态（旧版 use_resource 只在挂载时求值一次：
+    /// 读失败不自动重试，点「刷新徽章」再拿）。
+    pub badge_requested: std::rc::Rc<std::cell::Cell<bool>>,
 }
 
 impl SidebarState {
@@ -69,6 +78,9 @@ impl SidebarState {
             hover_slot: use_signal(|| None),
             badge_hidden: use_signal(|| None),
             badge_busy: use_signal(|| false),
+            profile_request: std::rc::Rc::new(std::cell::Cell::new(0)),
+            badge_revision: std::rc::Rc::new(std::cell::Cell::new(0)),
+            badge_requested: std::rc::Rc::new(std::cell::Cell::new(false)),
         }
     }
 }

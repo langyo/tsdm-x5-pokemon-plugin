@@ -268,11 +268,12 @@ fn buy_item(state: &ShopState, app: &AppState, item: &ShopItem) {
                 ),
                 Err(e) => toast::show(ToastKind::Error, format!("购买失败: {e}")),
             }
-            // 成败都刷新（旧版 do_refresh 在 match 之外）。
+            // 成败都刷新（旧版 do_refresh 在 match 之外）。货架列表不重拉：旧版的
+            // 列表资源只跟分类 / 页码 / 关键字走。
             crate::refresh::profile(&app);
             crate::refresh::bag_counts(&app);
             state.buying.inner().set(false);
-            reload(&state);
+            crate::request_remount();
         }),
     );
 }
@@ -307,7 +308,7 @@ fn buy_pet(state: &ShopState, app: &AppState, pet: &ShopPet) {
                 Err(e) => toast::show(ToastKind::Error, format!("购买失败: {e}")),
             }
             state.buying.inner().set(false);
-            reload(&state);
+            crate::request_remount();
         }),
     );
 }
@@ -438,6 +439,11 @@ fn CategoryBar(state: Box<ShopState>) -> VNode {
 #[component]
 fn FilterToggle(state: Box<ShopState>, filter_class: String) -> VNode {
     let has_value = !state.keyword.get().trim().is_empty();
+    let aria_expanded = if state.filter_open.get() {
+        "true"
+    } else {
+        "false"
+    };
     let toggle_state = state.clone();
     rsx! {
         div { class: "shop-filter",
@@ -474,7 +480,13 @@ fn FilterToggle(state: Box<ShopState>, filter_class: String) -> VNode {
                         }
                     }
                 }
-                        } }, [("title", ("按名称筛选商品").to_string())]) }
+                        } }, [
+                ("type", "button".to_string()),
+                ("title", "按名称筛选商品".to_string()),
+                ("aria-label", "按名称筛选商品".to_string()),
+                ("aria-haspopup", "dialog".to_string()),
+                ("aria-expanded", aria_expanded.to_string()),
+            ]) }
             if state.filter_open.get() {
                 FilterPopover { state: Some(state) }
             }
@@ -489,7 +501,7 @@ fn FilterPopover(state: Box<ShopState>) -> VNode {
     let keyword = state.keyword.get();
     let has_value = !keyword.trim().is_empty();
     // 处理器闭包要求 'static：四个处理器各持一份状态句柄。
-    let (close_state, input_state, change_state, clear_state) =
+    let (close_state, input_state, clear_state, escape_state) =
         (state.clone(), state.clone(), state.clone(), state);
     rsx! {
         div {
@@ -499,11 +511,11 @@ fn FilterPopover(state: Box<ShopState>) -> VNode {
                 refresh(&close_state);
             },
         }
-        div { class: "shop-filter-popover",
-            label { class: "shop-filter-label", "按名称筛选" }
+        div { class: "shop-filter-popover", "role": "dialog", "aria-label": "名称筛选",
+            label { class: "shop-filter-label", "for": "shop-filter-input", "按名称筛选" }
             div { class: "shop-filter-row",
-                // hikari `Input` 的裸形态：`oninput` 直接给整字段值（逐字即时匹配）；
-                // change（失焦/回车）同样按完整值重载。
+                // hikari `Input` 的裸形态：`oninput` 直接给整字段值（逐字即时匹配），
+                // Escape 收起面板（旧版 onkeydown）；打开即聚焦（旧版 autofocus）。
                 { Input(InputProps {
                     bare: true,
                     class: "shop-filter-input".to_string(),
@@ -511,11 +523,19 @@ fn FilterPopover(state: Box<ShopState>) -> VNode {
                     placeholder: Some("输入名称，动态匹配".to_string()),
                     model_value: keyword,
                     autocomplete: Some("off".to_string()),
+                    autofocus: true,
+                    attrs: vec![("id".to_string(), "shop-filter-input".to_string())],
                     oninput: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
                         reload_from_filter(&input_state, &value)
                     })),
-                    onchange: Some(tairitsu_vdom::EventHandler::new(move |e: tairitsu_vdom::ChangeEvent| {
-                        reload_from_filter(&change_state, &e.value)
+                    onkeydown: Some(tairitsu_vdom::EventHandler::new(move |e: tairitsu_vdom::KeyboardEvent| {
+                        if e.key == "Escape" {
+                            // 浏览器对 type=search 的 Escape 会清空输入并补发 input，
+                            // 那会把筛选词一起清掉；旧版收起面板时筛选词保留。
+                            e.prevent_default();
+                            escape_state.filter_open.set(false);
+                            refresh(&escape_state);
+                        }
                     })),
                     ..Default::default()
                 }) }
@@ -524,7 +544,11 @@ fn FilterPopover(state: Box<ShopState>) -> VNode {
                         class: ("shop-filter-clear").to_string(),
                         onclick: crate::button::click(move || reload_from_filter(&clear_state, "")),
                         Icon { name: Some(IconName::X), size: Some(12), class: Some("lucide-icon".to_string()) }
-                                        } }, [("title", ("清除筛选").to_string())]) }
+                                        } }, [
+                        ("id", "shop-filter-clear".to_string()),
+                        ("type", "button".to_string()),
+                        ("title", "清除筛选".to_string()),
+                    ]) }
                 }
             }
             p { class: "shop-filter-hint", "留空显示当前分类全部商品" }

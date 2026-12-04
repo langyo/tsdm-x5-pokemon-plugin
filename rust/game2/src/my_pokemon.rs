@@ -21,51 +21,77 @@ const IMG_PATH: &str = "source/plugin/pokemon/images";
 /// 昵称上限（对齐 Dioxus 版输入框）。
 const NICKNAME_MAX: usize = 14;
 
-/// 首次进入装载：拉宠物列表，并按当前标签页拉详情/装备。
+/// 首次进入装载（旧版 Layout 上的 use_pokemon_state）。宠物列表是全应用共享的
+/// 那一份（侧栏迷你格、宠物中心、仓库都用它），入口统一在 `refresh::pokemon_list`。
 pub fn ensure_loaded(state: &AppState) {
     if state.center.pokemons.get().is_none() {
-        load_list(state);
-    } else {
-        ensure_detail(state);
-    }
-    if state.my_pm.tab.get() == crate::state::MyPokemonTab::Equipment {
-        ensure_equipment(state);
+        crate::refresh::pokemon_list(state);
     }
 }
 
-fn load_list(state: &AppState) {
-    let st = state.clone();
-    crate::api::pokemon_list(Box::new(move |result| {
-        st.center.pokemons.inner().set(Some(result));
-        crate::request_remount();
-        ensure_detail(&st);
-    }));
+/// 进入个人中心（旧版 MyPokemon 挂载时的 use_resource）：每次打开都刷新宠物
+/// 列表。列表重载期间整页是加载态，标签页正文随之卸载，列表到了再挂载——
+/// 详情 / 装备因此各重新读一次（见 [`mount_content`]）。
+pub fn on_enter(state: &AppState) {
+    crate::refresh::pokemon_list(state);
 }
 
-/// 选中宠物变化或详情缺失时拉详情。
-fn ensure_detail(state: &AppState) {
-    let Some(list) = state.center.pokemons.get().and_then(|r| r.ok()) else {
-        return;
-    };
-    let Some(pm) = pick_target(&list, state.my_pm.selected_id.get()) else {
-        state.my_pm.detail.inner().set(Some(Ok(Default::default())));
-        crate::request_remount();
-        return;
-    };
-    let detail = state.my_pm.detail.get();
-    let already = detail
-        .as_ref()
-        .and_then(|r| r.as_ref().ok())
-        .map(|d| d.id == pm.id && !d.name.is_empty())
-        .unwrap_or(false);
-    if already {
-        return;
-    }
+/// 标签页正文挂载（旧版正文是按宠物 ID 取 key 的子组件，挂载时各自的
+/// use_resource 首次求值）：属性页拉详情，装备页拉装备，技能页不发请求
+/// （技能槽来自列表载荷）。选择随旧组件一起销毁。每次挂载递增对应资源的请求
+/// 序号，晚到的旧响应（上一只宠物 / 上一次挂载的）回调里丢弃。
+fn mount_content(state: &AppState, pokemon_id: u64, tab: crate::state::MyPokemonTab) {
+    use crate::state::MyPokemonTab;
     let my = state.my_pm.clone();
+    my.equip_selected.inner().set(None);
+    match tab {
+        MyPokemonTab::Stats => {
+            my.detail.inner().set(None);
+            request_detail(state, pokemon_id);
+        }
+        MyPokemonTab::Equipment => {
+            my.equipment.inner().set(None);
+            request_equipment(state, pokemon_id);
+        }
+        MyPokemonTab::Skills => {}
+    }
+}
+
+/// 渲染时对账：当前正文对应的键与上次挂载的不同，就按新挂载处理。
+fn sync_content_mount(state: &AppState, pokemon_id: u64, tab: crate::state::MyPokemonTab) {
+    let key = (state.center.list_request.get(), pokemon_id, tab);
+    if state.my_pm.content_mounted.replace(Some(key)) != Some(key) {
+        mount_content(state, pokemon_id, tab);
+    }
+}
+
+fn request_detail(state: &AppState, pokemon_id: u64) {
+    let my = state.my_pm.clone();
+    let request_id = my.detail_request.get() + 1;
+    my.detail_request.set(request_id);
     crate::api::pokemon_detail(
-        pm.id,
+        pokemon_id,
         Box::new(move |result| {
+            if my.detail_request.get() != request_id {
+                return;
+            }
             my.detail.inner().set(Some(result));
+            crate::request_remount();
+        }),
+    );
+}
+
+fn request_equipment(state: &AppState, pokemon_id: u64) {
+    let my = state.my_pm.clone();
+    let request_id = my.equip_request.get() + 1;
+    my.equip_request.set(request_id);
+    crate::api::equipment(
+        pokemon_id,
+        Box::new(move |result| {
+            if my.equip_request.get() != request_id {
+                return;
+            }
+            my.equipment.inner().set(Some(result));
             crate::request_remount();
         }),
     );
@@ -83,7 +109,8 @@ fn pick_target(
         .cloned()
 }
 
-/// 切换选中的宠物。
+/// 切换选中的宠物。旧版换宠物 = 正文按新的宠物 ID 重新挂载：详情 / 装备回到
+/// 加载态并重新请求，选择与编辑态随旧组件销毁；下一次渲染对账时发起请求。
 pub fn select_pokemon(state: &AppState, id: u64) {
     if state.my_pm.selected_id.get() == Some(id) {
         return;
@@ -98,8 +125,6 @@ pub fn select_pokemon(state: &AppState, id: u64) {
     my.save_error.inner().set(None);
     my.save_success.inner().set(false);
     crate::request_remount();
-    ensure_detail(state);
-    ensure_equipment(state);
 }
 
 /// 开始编辑昵称。
@@ -159,9 +184,6 @@ pub fn submit_rename(state: &AppState) {
                 Ok(()) => {
                     my.save_success.inner().set(true);
                     my.editing.inner().set(false);
-                    // 详情与列表都要刷（页面显示与选择器都用昵称）。
-                    my.detail.inner().set(None);
-                    st.center.pokemons.inner().set(None);
                 }
                 Err(e) => {
                     my.save_error.inner().set(Some(format!("保存失败：{e}")));
@@ -170,14 +192,9 @@ pub fn submit_rename(state: &AppState) {
             my.saving.inner().set(false);
             crate::request_remount();
             if my.save_error.get().is_none() {
-                crate::api::pokemon_list({
-                    let st = st.clone();
-                    Box::new(move |result| {
-                        st.center.pokemons.inner().set(Some(result));
-                        crate::request_remount();
-                        ensure_detail(&st);
-                    })
-                });
+                // 旧版 refresh_trigger：刷新宠物列表；列表重载时正文重新挂载，
+                // 详情（昵称）随之重读。
+                crate::refresh::pokemon_list(&st);
             }
         }),
     );
@@ -186,8 +203,8 @@ pub fn submit_rename(state: &AppState) {
 // ---------------------------------------------------------------------------
 // 装备标签页：动作入口（本页元素的 onclick 调用）
 // ---------------------------------------------------------------------------
-
-/// 切换标签页（进入装备页时装载装备数据）。
+/// 切换标签页（旧版 `*MY_POKEMON_TAB.write() = tab`）：正文按新标签页重新挂载，
+/// 选择随旧组件销毁。装备页的请求由下一次渲染对账时发起（见 [`mount_content`]）。
 pub fn switch_tab(state: &AppState, tab: crate::state::MyPokemonTab) {
     let my = state.my_pm.clone();
     if my.tab.get() == tab {
@@ -200,74 +217,22 @@ pub fn switch_tab(state: &AppState, tab: crate::state::MyPokemonTab) {
     // 一起销毁，这边的提示状态是持久的）。
     crate::hover_tip::hide(state);
     crate::request_remount();
-    if tab == crate::state::MyPokemonTab::Equipment {
-        ensure_equipment(state);
-    }
-}
-
-/// 装备数据缺失时拉取（当前选中宠物）。
-pub fn ensure_equipment(state: &AppState) {
-    let already = state
-        .my_pm
-        .equipment
-        .get()
-        .map(|r| r.is_ok())
-        .unwrap_or(false);
-    if already {
-        return;
-    }
-    let Some(list) = state.center.pokemons.get().and_then(|r| r.ok()) else {
-        return;
-    };
-    let Some(pm) = pick_target(&list, state.my_pm.selected_id.get()) else {
-        return;
-    };
-    let my = state.my_pm.clone();
-    crate::api::equipment(
-        pm.id,
-        Box::new(move |result| {
-            my.equipment.inner().set(Some(result));
-            crate::request_remount();
-        }),
-    );
 }
 
 /// 「重新加载装备」：清掉失败态后重拉（对齐 Dioxus 版
 /// `equipment_resource.restart()`）。
 fn retry_equipment_load(state: &AppState) {
+    let Some(pid) = current_pokemon_id(state) else {
+        return;
+    };
     state.my_pm.equipment.inner().set(None);
     crate::request_remount();
-    ensure_equipment(state);
+    request_equipment(state, pid);
 }
 
-fn reload_equipment(state: &AppState) {
-    let Some(list) = state.center.pokemons.get().and_then(|r| r.ok()) else {
-        return;
-    };
-    let Some(pm) = pick_target(&list, state.my_pm.selected_id.get()) else {
-        return;
-    };
-    let st = state.clone();
-    crate::api::equipment(
-        pm.id,
-        Box::new(move |result| {
-            st.my_pm.equipment.inner().set(Some(result));
-            crate::request_remount();
-        }),
-    );
-    // 装备会改 HP 上限，宠物列表（与属性页详情）一并失效重拉。
-    state.my_pm.detail.inner().set(None);
-    crate::api::pokemon_list({
-        let st2 = state.clone();
-        Box::new(move |result| {
-            st2.center.pokemons.inner().set(Some(result));
-            crate::request_remount();
-        })
-    });
-}
-
-/// 动作收尾：清 loading、清选择、刷数据（失败也刷——服务端可能完成了
-/// 部分步骤，对齐 Dioxus 版 finish_equipment_action）。
+/// 动作收尾（旧版 `finish_equipment_action`）：清 loading、刷列表——成败都刷，
+/// 服务端可能已完成部分步骤。装备页正文随列表重载重新挂载，装备数据（槽位
+/// 图标、加成标签）因此一并重读。
 fn finish_equip_action(state: &AppState, message: Option<(crate::state::ToastKind, String)>) {
     let my = state.my_pm.clone();
     if let Some((kind, msg)) = message {
@@ -276,10 +241,8 @@ fn finish_equip_action(state: &AppState, message: Option<(crate::state::ToastKin
     my.equip_loading.inner().set(false);
     my.equip_selected.inner().set(None);
     crate::request_remount();
-    reload_equipment(state);
+    crate::refresh::pokemon_list(state);
 }
-
-/// 点背包装备卡：未装备的记录选中/再点取消；已占用的不可选。
 pub fn select_inventory_item(state: &AppState, myitem_id: u64) {
     let my = state.my_pm.clone();
     if my.equip_loading.get() {
@@ -532,21 +495,26 @@ fn load_learnable(state: &AppState) {
         return;
     };
     let my = state.my_pm.clone();
+    let request_id = my.learn_request.get() + 1;
+    my.learn_request.set(request_id);
     crate::api::learnable_skills(
         pid,
         Box::new(move |result| {
+            if my.learn_request.get() != request_id {
+                return;
+            }
             my.learnable.inner().set(Some(result));
             crate::request_remount();
         }),
     );
 }
 
-/// 「重新加载技能」：清掉失败态后重开学习弹窗（对齐 Dioxus 版
+/// 「重新加载技能」：清掉失败态后重拉，弹窗保持打开（对齐 Dioxus 版
 /// `resource.restart()`）。
 fn retry_learnable_load(state: &AppState) {
     state.my_pm.learnable.inner().set(None);
     crate::request_remount();
-    open_learn_modal(state);
+    load_learnable(state);
 }
 
 /// 技能动作收尾：清守卫、刷列表（技能槽来自 list 载荷）。
@@ -565,11 +533,7 @@ fn finish_skill_action(
     }
     crate::request_remount();
     // 技能槽在 list 载荷里：重拉列表即可（详情不含技能，无需失效）。
-    let st = state.clone();
-    crate::api::pokemon_list(Box::new(move |result| {
-        st.center.pokemons.inner().set(Some(result));
-        crate::request_remount();
-    }));
+    crate::refresh::pokemon_list(state);
 }
 
 /// 学习技能（弹窗内）。
@@ -784,13 +748,8 @@ pub fn evolve_to(state: &AppState, to_id: u64, to_name: &str) {
                         format!("🎉 进化成功！进化为了 {shown}"),
                     );
                     my.show_evolution_modal.inner().set(false);
-                    // 形态/名字/属性全变：列表与详情都失效重拉。
-                    my.detail.inner().set(None);
-                    let st2 = st.clone();
-                    crate::api::pokemon_list(Box::new(move |result| {
-                        st2.center.pokemons.inner().set(Some(result));
-                        crate::request_remount();
-                    }));
+                    // 形态/名字/属性全变：刷新列表，正文随重载重新挂载后再读详情。
+                    crate::refresh::pokemon_list(&st);
                 }
                 Err(e) => {
                     my.evo_error.inner().set(Some(format!("进化失败：{e}")));
@@ -810,7 +769,6 @@ pub fn evolve_to(state: &AppState, to_id: u64, to_name: &str) {
 pub fn MyPokemon(state: Box<AppState>) -> VNode {
     let st = state;
     let list_state = st.center.pokemons.get();
-    let detail_state = st.my_pm.detail.get();
     let editing = st.my_pm.editing.get();
     let edit_value = st.my_pm.edit_value.get();
     let saving = st.my_pm.saving.get();
@@ -818,7 +776,8 @@ pub fn MyPokemon(state: Box<AppState>) -> VNode {
     let save_success = st.my_pm.save_success.get();
     let tab = st.my_pm.tab.get();
 
-    let loading = list_state.is_none();
+    // 旧版 loading：列表请求进行中整页是加载态（每次进页面刷新列表都走一遍）。
+    let loading = list_state.is_none() || st.center.list_loading.get();
     let list = list_state
         .as_ref()
         .and_then(|r| r.as_ref().ok())
@@ -828,6 +787,13 @@ pub fn MyPokemon(state: Box<AppState>) -> VNode {
 
     let selected = st.my_pm.selected_id.get();
     let current = pick_target(&list, selected);
+    // 正文挂载对账（旧版按宠物 ID 取 key 的子组件）：列表重载完成、换宠物、
+    // 换标签页都是重新挂载，详情 / 装备回到加载态并重新请求。对账要在读
+    // 详情 / 装备快照之前做——挂载会把它们清空。
+    if let Some(pm) = current.as_ref().filter(|_| !loading) {
+        sync_content_mount(&st, pm.id, tab);
+    }
+    let detail_state = st.my_pm.detail.get();
     let detail = detail_state.as_ref().and_then(|r| r.as_ref().ok()).cloned();
     let detail_err = detail_state
         .as_ref()

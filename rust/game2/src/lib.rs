@@ -60,6 +60,9 @@ pub mod shop_logic;
 #[cfg(target_family = "wasm")]
 pub mod sidebar;
 pub mod state;
+/// Web Storage / 带状态码 fetch 的宿主桥（wasm 专属）。
+#[cfg(target_family = "wasm")]
+pub mod storage;
 pub mod storage_logic;
 #[cfg(target_family = "wasm")]
 pub mod toast;
@@ -172,7 +175,9 @@ fn render_route(state: &app_state::AppState) -> tairitsu_vdom::VNode {
             ..Default::default()
         }),
     };
-    // 侧栏数据（携带宠物 / 背包分类件数 / 徽章状态）与页面无关，进主界面时装一次。
+    // 携带宠物列表与背包分类件数（旧版 Layout 上的 use_pokemon_state /
+    // use_inventory_state）与页面无关，进主界面时装一次；徽章状态是旧版
+    // Sidebar 组件里的 use_resource，首页没有侧栏不读，别的页面不卸载不重读。
     sidebar::ensure_loaded(state);
 
     // 顶部导航与 Dioxus 版 Header 完全一致：个人中心 / 商店 / 宠物中心 / 野外冒险。
@@ -196,6 +201,9 @@ fn render_route(state: &app_state::AppState) -> tairitsu_vdom::VNode {
         "page-container page-container--default"
     };
     let show_sidebar = state.route.get() != Route::Home;
+    if show_sidebar {
+        sidebar::ensure_badge_loaded(state);
+    }
     let img_logo = "source/plugin/pokemon/images/item/jlq.gif";
     let (logo_state, mypm_state, shop_state, center_state, adventure_state) = (
         state.clone(),
@@ -204,7 +212,8 @@ fn render_route(state: &app_state::AppState) -> tairitsu_vdom::VNode {
         state.clone(),
         state.clone(),
     );
-    // 顶部提示容器常驻根部（对齐 Dioxus 版 AppProviders → ToastProvider）。
+    // 顶部提示容器 + 占位常驻根部（对齐 Dioxus 版 AppProviders → ToastProvider：
+    // .toast-container 之后是 .toast-spacer）。
     let toast_container = toast::container();
     // 根的末尾：页脚常驻；“关于本项目”弹窗按状态挂载（结构与类名对齐 Dioxus 版）；
     // 弹出菜单（PopupProvider）与悬浮提示开着才出节点。没开着的槽不出节点——
@@ -230,7 +239,6 @@ fn render_route(state: &app_state::AppState) -> tairitsu_vdom::VNode {
         div { class: "app-layout",
             onclick: move |_| popup::dismiss(&root_state),
             ..vec![toast_container]
-            div { class: "toast-spacer" }
             header { class: "app-header",
                 div { class: "header-inner",
                     div { class: "header-logo",
@@ -315,24 +323,45 @@ fn loading_container(state: &app_state::AppState, error: Option<&str>) -> tairit
     }
 }
 
-/// 拉取用户资料并据此选起始页（对齐 Dioxus 版 Layout 的 needs_welcome）：
-/// is_new_player 或 total_pokemons==0 → Welcome，否则 Home。
+/// 拉取用户资料并据此选起始页（对齐 Dioxus 版 Layout 的 needs_welcome 与
+/// `state/user.rs` 的 `request_user_profile`）：
+/// - is_new_player 或 total_pokemons==0 → Welcome；
+/// - 有待确认的战斗动作（sessionStorage，键按已加载的 uid）→ Adventure，
+///   先进冒险页确认原请求（最后一击可能已结束战斗但客户端没收到结果）；
+/// - npcid > 0 → 自动恢复进行中的战斗，恢复成功 → Adventure；
+/// - 其余 → Home。
 #[cfg(target_family = "wasm")]
 fn load_profile(state: &app_state::AppState) {
     use app_state::Route;
 
     let state = state.clone();
+    // 与 refresh::profile 同一个请求序号：启动这次读取回来时若已有更新的资料
+    // 请求（如买入后的刷新）在途，以更新的为准。
+    let request_id = state.sidebar.profile_request.get() + 1;
+    state.sidebar.profile_request.set(request_id);
     api::profile(Box::new(move |result| {
+        if state.sidebar.profile_request.get() != request_id {
+            return;
+        }
         match result {
             Ok(summary) => {
-                let route = if summary.needs_welcome {
-                    Route::Welcome
-                } else {
-                    Route::Home
-                };
+                let npcid = summary.npcid;
                 state.needs_welcome.inner().set(summary.needs_welcome);
                 state.sidebar.profile.inner().set(Some(Ok(summary)));
-                state.route.inner().set(route);
+                if state.needs_welcome.get() {
+                    state.route.inner().set(Route::Welcome);
+                } else if battle::load_pending_battle(&state).is_some() {
+                    state.route.inner().set(Route::Adventure);
+                } else if npcid > 0 {
+                    // 旧版 recover_battle 成功才切到冒险页，页面挂载时再恢复一次
+                    // 并拉道具；这里一次恢复把场景落进状态，省掉第二次请求。
+                    state.route.inner().set(Route::Home);
+                    request_remount();
+                    battle::recover_for_launch(&state);
+                    return;
+                } else {
+                    state.route.inner().set(Route::Home);
+                }
             }
             Err(e) => state.sidebar.profile.inner().set(Some(Err(e))),
         }
@@ -346,12 +375,30 @@ fn load_profile(state: &app_state::AppState) {
 /// 持久的，所以换页时由各页自己的 `on_enter` 把它重置成旧版挂载时的样子。
 #[cfg(target_family = "wasm")]
 pub fn navigate(state: &app_state::AppState, route: app_state::Route) {
-    let changed = state.route.get() != route;
+    let previous = state.route.get();
+    let changed = previous != route;
+    // 首页没有侧栏：从首页切到别的页面 = 旧版 Sidebar 重新挂载（重读徽章状态）。
+    if changed && previous == app_state::Route::Home && route != app_state::Route::Home {
+        sidebar::on_mount(state);
+    }
     state.route.inner().set(route);
     // 悬浮提示挂在应用根部、不随页面销毁：换页时收起（同 `switch_tab`）。
     hover_tip::hide(state);
     if changed && route == app_state::Route::Inventory {
         inventory::on_enter(state);
+    }
+    // 旧版个人中心 / 宠物中心挂载时的 use_resource：每次打开都刷新宠物列表
+    // （宠物中心另刷新账户资料）。
+    if changed && route == app_state::Route::MyPokemon {
+        my_pokemon::on_enter(state);
+    }
+    if changed && route == app_state::Route::PokemonCenter {
+        pokemon_center::on_enter(state);
+    }
+    // 旧版 Adventure 离开即卸载、回来重新挂载（再恢复一次战斗、按 pending 推导
+    // 连接错误初值）；这边状态持久，换页时记一笔，下次进入重新走挂载逻辑。
+    if changed && previous == app_state::Route::Adventure && route != app_state::Route::Adventure {
+        battle::on_leave(state);
     }
     request_remount();
 }

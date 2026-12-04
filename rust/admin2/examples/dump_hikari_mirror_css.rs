@@ -69,7 +69,11 @@ fn extract_blocks(bundle: &str, needle: &str) -> Option<String> {
             _ => {}
         }
     }
-    if out.is_empty() { None } else { Some(out) }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
 }
 
 /// 去掉 `/* … */` 注释；未闭合的注释按「吃到结尾」处理。
