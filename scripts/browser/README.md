@@ -59,8 +59,34 @@ No suite expects unexpected API requests or uncaught browser errors. Screenshots
 and Playwright traces are written to the ignored `artifacts/` directory. Set
 `PLAYWRIGHT_BROWSERS_PATH` if Chromium is installed in a custom location,
 `GAME_WASM_DIRECTORY` to test a different game bundle, or
-`ADMIN_WASM_DIRECTORY` to test a different admin bundle. The fixtures contain
-test data only; they never connect to a live forum.
+`ADMIN_WASM_DIRECTORY` to test a different admin bundle. Relative paths in those
+variables resolve against the working directory, which is `scripts/browser` for
+the npm scripts. The fixtures contain test data only; they never connect to a
+live forum.
+
+## tairitsu bundles (wasm2)
+
+The suites are bundle-agnostic. `bundle.cjs` serves static files from
+`plugin/wasm` and `plugin/wasm2` under `/source/plugin/pokemon/` and renders
+the page the real plugin serves for the selected bundle: the Dioxus shell above,
+or the `plugin/game_v2.inc.php` / `plugin/admin_v2.inc.php` layout (formhash
+fetch wrapper, then `boot.js` / `admin-boot.js`, then the module that calls
+`window.__tairitsuBoot()` into `<div id="app" data-booting>`) when the directory
+holds the boot script and its manifest. Point the variables at the tairitsu
+output to run the very same assertions against it:
+
+```sh
+cd scripts/browser
+npm run test:tairitsu                                       # all five suites
+GAME_WASM_DIRECTORY=../../plugin/wasm2 node battle-actions.cjs
+ADMIN_WASM_DIRECTORY=../../plugin/wasm2 node admin-actions.cjs
+```
+
+Each suite waits up to 90 seconds for `#app` to lose `data-booting` after its
+first navigation and after every reload; a failed boot is reported with the
+error rendered into `#app`. Differences between the bundles show up as ordinary
+assertion failures. `node tairitsu-smoke.cjs` is a boot-only check of the same
+bundle on chromium, firefox and webkit.
 
 ## Live PHP and MariaDB integration
 

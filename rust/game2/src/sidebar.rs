@@ -21,17 +21,41 @@ fn avatar_url(uid: u64) -> String {
     format!("plugin.php?id=pokemon:pokemon&endpoint=avatar&uid={uid}&size=middle")
 }
 
-/// 首次进入主界面时装载侧栏数据（缺什么补什么）。
+/// 背包分类件数与宠物列表与页面无关（旧版挂在 Layout 上：`use_inventory_state`
+/// / `use_pokemon_state`），进主界面时装一次。
 pub fn ensure_loaded(state: &AppState) {
     if state.center.pokemons.get().is_none() {
-        crate::pokemon_center::ensure_loaded(state);
+        crate::refresh::pokemon_list(state);
     }
     if state.sidebar.bag_counts.get().is_none() {
         load_bag_counts(state);
     }
-    if state.sidebar.badge_hidden.get().is_none() {
-        load_badge(state);
+}
+
+/// 侧栏挂着时才读徽章状态（旧版 `use_resource` 在 Sidebar 组件里：首页没有
+/// 侧栏，不读；换到别的页面侧栏不卸载，也不重读）。读失败只提示，按钮保持
+/// 「加载徽章状态...」，点「刷新徽章」可以重新拿到状态。
+pub fn ensure_badge_loaded(state: &AppState) {
+    if state.sidebar.badge_requested.get() {
+        return;
     }
+    state.sidebar.badge_requested.set(true);
+    let st = state.clone();
+    let revision = st.sidebar.badge_revision.get();
+    crate::api::badge_status(Box::new(move |result| {
+        // 期间刷新 / 切换过徽章：这次读取已经过时，不采纳。
+        if st.sidebar.badge_revision.get() != revision {
+            return;
+        }
+        match &result {
+            Ok(status) => st.sidebar.badge_hidden.inner().set(Some(Ok(status.hidden))),
+            Err(e) => toast::show(
+                ToastKind::Error,
+                format!("徽章状态加载失败，请点击刷新徽章重试: {e}"),
+            ),
+        }
+        crate::request_remount();
+    }));
 }
 
 fn load_bag_counts(state: &AppState) {
@@ -48,27 +72,58 @@ pub fn refresh_bag_counts(state: &AppState) {
     load_bag_counts(state);
 }
 
-fn load_badge(state: &AppState) {
-    let st = state.clone();
-    crate::api::badge_status(Box::new(move |result| {
-        st.sidebar
-            .badge_hidden
-            .inner()
-            .set(Some(result.map(|s| s.hidden)));
-        crate::request_remount();
-    }));
+/// 侧栏挂载（旧版 Sidebar 组件挂载：首页没有侧栏，从首页切到别的页面时
+/// 重新挂载）：徽章状态回到「未知」并重读一次。
+pub fn on_mount(state: &AppState) {
+    state.sidebar.badge_hidden.inner().set(None);
+    state.sidebar.badge_requested.set(false);
 }
 
-/// 刷新 / 隐藏帖子徽章。`hide = Some(true)` 隐藏，`None` 或 `Some(false)` 刷新显示。
-fn apply_badge(state: &AppState, hide: Option<bool>) {
-    if state.sidebar.badge_busy.get() {
+/// 刷新帖子徽章（旧版 `refresh_badge`：hide=false 重新同步并显示）。进行中
+/// 的请求挡住重复点击；每次发起都递增代数，挂载时那次读取回来就不采纳。
+pub fn refresh_badge(state: &AppState) {
+    let bar = &state.sidebar;
+    if bar.badge_busy.get() {
         return;
     }
-    state.sidebar.badge_busy.inner().set(true);
+    bar.badge_busy.inner().set(true);
+    bar.badge_revision.set(bar.badge_revision.get() + 1);
     let st = state.clone();
-    let target = hide.unwrap_or(false);
+    crate::request_remount();
     crate::api::refresh_forum_badge(
-        target,
+        false,
+        Box::new(move |result| {
+            match result {
+                Ok(status) => {
+                    st.sidebar.badge_hidden.inner().set(Some(Ok(status.hidden)));
+                    toast::show(ToastKind::Success, "帖子徽章已刷新");
+                }
+                Err(e) => toast::show_error(format!("刷新失败: {e}")),
+            }
+            st.sidebar.badge_busy.inner().set(false);
+            crate::request_remount();
+        }),
+    );
+}
+
+/// 切换帖子旁是否显示携带的宠物（旧版 `toggle_badge_visibility`）：隐藏 =
+/// 清空徽章数据，显示 = 重新同步。状态还不知道（挂载时的读取没回来）时不动；
+/// 保存失败把状态拨回目标的反面，提示错误。
+pub fn toggle_badge(state: &AppState) {
+    let bar = &state.sidebar;
+    let Some(Ok(hidden)) = bar.badge_hidden.get() else {
+        return;
+    };
+    if bar.badge_busy.get() {
+        return;
+    }
+    bar.badge_busy.inner().set(true);
+    bar.badge_revision.set(bar.badge_revision.get() + 1);
+    let target_hidden = !hidden;
+    let st = state.clone();
+    crate::request_remount();
+    crate::api::refresh_forum_badge(
+        target_hidden,
         Box::new(move |result| {
             match result {
                 Ok(status) => {
@@ -83,7 +138,10 @@ fn apply_badge(state: &AppState, hide: Option<bool>) {
                     );
                 }
                 Err(e) => {
-                    st.sidebar.badge_hidden.inner().set(Some(Err(e.clone())));
+                    st.sidebar
+                        .badge_hidden
+                        .inner()
+                        .set(Some(Ok(!target_hidden)));
                     toast::show_error(format!("操作失败: {e}"));
                 }
             }
@@ -92,7 +150,6 @@ fn apply_badge(state: &AppState, hide: Option<bool>) {
         }),
     );
 }
-
 /// 携带中的宠物（site 1/2），最多 6 只进迷你格。
 fn team(state: &AppState) -> Vec<PokemonBasic> {
     state
@@ -152,11 +209,7 @@ fn select_slot(state: &AppState, team: &[PokemonBasic], index: usize) {
 }
 
 fn reload_team(state: &AppState) {
-    let st = state.clone();
-    crate::api::pokemon_list(Box::new(move |result| {
-        st.center.pokemons.inner().set(Some(result));
-        crate::request_remount();
-    }));
+    crate::refresh::pokemon_list(state);
 }
 
 /// 背包分类迷你块的数据（type_id / 标签 / 图标 / tooltip）。图标是内联的 lucide
@@ -223,13 +276,13 @@ fn trainer_card(state: &AppState, profile: &UserProfile) -> VNode {
 
     let busy = state.sidebar.badge_busy.get();
     let known = state.sidebar.badge_hidden.get();
-    let (toggle_label, toggle_hide) = match &known {
-        None => ("加载徽章状态...".to_string(), true),
-        Some(Err(_)) => ("加载徽章状态...".to_string(), true),
-        Some(Ok(true)) => ("显示宠物".to_string(), false),
-        Some(Ok(false)) => ("隐藏宠物".to_string(), true),
+    // 旧版：状态未知（挂载时的读取还没回来）时按钮禁用并显示「加载徽章状态...」。
+    let toggle_label = match &known {
+        Some(Ok(true)) => "显示宠物".to_string(),
+        Some(Ok(false)) => "隐藏宠物".to_string(),
+        _ => "加载徽章状态...".to_string(),
     };
-    let toggle_disabled = busy || known.is_none() || matches!(known, Some(Err(_)));
+    let toggle_disabled = busy || !matches!(known, Some(Ok(_)));
 
     let refresh_state = state.clone();
     let toggle_state = state.clone();
@@ -274,13 +327,13 @@ fn trainer_card(state: &AppState, profile: &UserProfile) -> VNode {
                             Button {
                                 class: ("admin-btn badge-refresh-btn").to_string(),
                                 disabled: busy,
-                                onclick: crate::button::click(move || apply_badge(&refresh_state, None)),
+                                onclick: crate::button::click(move || refresh_badge(&refresh_state)),
                                 "{refresh_label}"
                                                         }
                             { crate::button::hooked(tairitsu_macros::rsx! { Button {
                                 class: ("admin-btn badge-toggle-btn").to_string(),
                                 disabled: toggle_disabled,
-                                onclick: crate::button::click(move || apply_badge(&toggle_state, Some(toggle_hide))),
+                                onclick: crate::button::click(move || toggle_badge(&toggle_state)),
                                 "{toggle_label}"
                                                         } }, [("title", ("控制帖子旁是否显示携带的宠物").to_string())]) }
                             if is_admin {

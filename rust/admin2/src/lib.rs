@@ -21,6 +21,15 @@
 #[cfg(target_family = "wasm")]
 pub mod api;
 pub mod app_state;
+/// Dioxus 后台标记的复刻件（ActionModal / 表单字段 / 提示 / 两步向导）。
+#[cfg(target_family = "wasm")]
+pub mod dx;
+/// 效果管理页：模板列表 + 类型化参数编辑器。
+#[cfg(target_family = "wasm")]
+pub mod effect_data;
+/// hikari 标准件的宿主适配层（受控组件的样板收在这里）。
+#[cfg(target_family = "wasm")]
+pub mod hk;
 /// 七张数据列表页共用的页面壳。
 #[cfg(target_family = "wasm")]
 pub mod list_page;
@@ -29,10 +38,10 @@ pub mod pages;
 /// hikari 标准件搭的外壳（AdminShell / AdminHeader / NavSidebar / 状态栏 / Toast）。
 #[cfg(target_family = "wasm")]
 pub mod shell;
-/// hikari 标准件的宿主适配层（受控组件的样板收在这里）。
-#[cfg(target_family = "wasm")]
-pub mod hk;
 pub mod state;
+/// 用户数据页：用户表 + 下钻弹窗（宠物 / 物品实例、元数据、发放向导）。
+#[cfg(target_family = "wasm")]
+pub mod user_data;
 
 #[cfg(target_family = "wasm")]
 use anyhow::Result;
@@ -83,7 +92,7 @@ pub fn request_remount() {
 pub fn dbg_attr(name: &str, value: &str) {
     use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::element::set_attribute;
     if let Some(app) = get_element_by_id(0, "app") {
-        let _ = set_attribute(app, name, value);
+        set_attribute(app, name, value);
     }
 }
 
@@ -282,17 +291,16 @@ fn run_app() -> Result<()> {
         {
             use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::element::set_attribute;
             if let Some(app) = get_element_by_id(0, "app") {
-                let _ = set_attribute(app, "data-panic", &msg);
+                set_attribute(app, "data-panic", &msg);
             }
         }
         eprintln!("{msg}");
     }));
 
-    let component_id = tairitsu_vdom::use_component(|| tairitsu_vdom::VNode::empty());
+    let component_id = tairitsu_vdom::use_component(tairitsu_vdom::VNode::empty);
     let boot = read_boot_info();
-    let state = tairitsu_vdom::runtime::with_component(component_id, || {
-        app_state::AppState::new(boot)
-    });
+    let state =
+        tairitsu_vdom::runtime::with_component(component_id, || app_state::AppState::new(boot));
     state.component_id.set(component_id as u32);
     state.config.component_id.set(component_id as u32);
     ROOT_COMPONENT.with(|id| id.set(component_id));
@@ -318,16 +326,20 @@ fn run_app() -> Result<()> {
     }
     // init_runtime 注册调度（rAF）与补丁落地（相对 root）回调；随后的两个
     // set_*_callback 用同语义版本覆盖，仅叠加管线仪表。
-    tairitsu_web::init_runtime(root_element.clone());
+    tairitsu_web::init_runtime(root_element);
     PATCH_ROOT.with(|r| *r.borrow_mut() = Some(root_element));
 
     tairitsu_vdom::runtime::set_schedule_callback(Box::new(|callback: Box<dyn FnOnce()>| {
         bump_dbg("data-dbg-sched");
         let id = tairitsu_web::wit_platform::wasm_impl::next_callback_id();
         tairitsu_web::wit_platform::wasm_impl::ANIMATION_CALLBACKS.with(|m| {
-            m.borrow_mut()
-                .insert(id, Some(Box::new(move |_ts| {
+            m.borrow_mut().insert(
+                id,
+                Some(Box::new(move |ts: f64| {
                     bump_dbg("data-dbg-frame");
+                    // 帧时间戳是后台里唯一的「环境噪声」来源：发放宠物的随机
+                    // 个体值用它做种子（见 user_data::note_frame_time）。
+                    crate::user_data::note_frame_time(ts);
                     callback();
                     // flush 返回后的运行时快照：scheduled|flushing|dirty|components|drains|deferred
                     let (sched, flushing, dirty, comps) = tairitsu_vdom::runtime::debug_state();
@@ -336,13 +348,13 @@ fn run_app() -> Result<()> {
                         "data-dbg-state-after",
                         &format!("{sched}|{flushing}|{dirty}|{comps}|{drains}|{deferred}"),
                     );
-                })));
+                })),
+            );
         });
         tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::platform_helpers::request_animation_frame(id);
     }));
     tairitsu_vdom::runtime::set_apply_patches_callback(
-        |component_id: tairitsu_vdom::ComponentId,
-         patches: Vec<tairitsu_vdom::Patch>| {
+        |component_id: tairitsu_vdom::ComponentId, patches: Vec<tairitsu_vdom::Patch>| {
             bump_dbg("data-dbg-patch");
             add_dbg("data-dbg-patch-n", patches.len() as u64);
             if let Some(first) = patches.first() {
@@ -363,7 +375,7 @@ fn run_app() -> Result<()> {
             let mut signature = std::collections::BTreeMap::new();
             patch_signature(&patches, &mut signature);
             dbg_attr("data-dbg-sig", &format!("{signature:?}"));
-            let root = PATCH_ROOT.with(|r| r.borrow().clone());
+            let root = PATCH_ROOT.with(|r| *r.borrow());
             if let Some(root) = root {
                 if let Ok(platform) = WitPlatform::new() {
                     tairitsu_web::wit_platform::wasm_impl::with_render_component(

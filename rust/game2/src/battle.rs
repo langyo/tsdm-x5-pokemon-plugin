@@ -7,10 +7,12 @@
 //!   BattlePage，这里同样按「有场景则渲染战斗、否则渲染地图」分支。
 //! - 弹窗态从 scene 派生（整树重挂不做边沿检测）：
 //!   needs_replacement → 换宠弹窗；effective_battle_over → 结算弹窗。
-//! - pending 动作只存内存（跨页刷新不保留；Dioxus 存 localStorage，
-//!   随 wasi 存储接入再补）。
-//! - 幂等 request_id 用时间戳+计数器（见 api::battle_request_id）。
-//! - 战报只展示文本行（分享/复制依赖剪贴板桥，后续补）。
+//! - 待确认动作（pending）与 Dioxus 版同形：`{action, request:{request_id,
+//!   engine_battle_id, expected_revision, ...字段}}`，跨刷新存进 sessionStorage
+//!   （宿主桥见 `storage.rs`）；重试原样重发，服务端按 request_id 回放回执。
+//! - 动作失败按 HTTP 状态码分 `uncertain`（网络 / 超时 / 401 / 403 / 5xx /
+//!   响应不成形：保留 request_id 供重试）与确定失败（4xx：清掉待确认动作）。
+//! - 幂等 request_id 用时间戳+计数器（见 `state::new_request_id`）。
 //! - 品质门槛不做客户端预判（list 载荷无个体值；服务端仍会拦截），
 //!   地图卡仍显示门槛要求文案。
 
@@ -20,9 +22,10 @@ use hikari_components::{Button, ButtonProps, Textarea, TextareaProps};
 use tairitsu_macros::{component, rsx};
 use tairitsu_vdom::VNode;
 
+use crate::api::BattleMutation;
 use crate::app_state::AppState;
 use crate::battle_types::{
-    difficulty_class, quality_gate_notice, recommendation, BattleStatus, MapInfo,
+    difficulty_class, quality_gate_notice, recommendation, BattleScene, BattleStatus, MapInfo,
 };
 use crate::icon::{Icon, IconName, IconProps};
 use crate::state::{HoverTip, ItemCardKey, PendingBattleAction, PokemonBasic, ToastKind};
@@ -35,45 +38,189 @@ const IMG_PATH_REMOTE: &str = "https://img.tsdm39.com/Pokemon";
 // 装载与动作（页面各元素的原生 onclick 调用）
 // ---------------------------------------------------------------------------
 
-/// 首次进入：恢复战斗 + 拉地图（战斗中不拉也行，但拉了切换更快）。
-pub fn ensure_loaded(state: &AppState) {
-    if state.battle.scene.get().is_none() && !state.battle.loading.get() {
-        recover(state);
+// ---------------------------------------------------------------------------
+// 待确认动作的持久化与场景落盘（旧版 state/battle.rs）
+// ---------------------------------------------------------------------------
+
+/// 待确认动作的 sessionStorage 键：按已加载的 uid（旧版 `pending_storage_key`）；
+/// 资料未回来（uid 为 0）时为 None。
+fn pending_storage_key(state: &AppState) -> Option<String> {
+    let uid = state
+        .sidebar
+        .profile
+        .get()
+        .and_then(|r| r.ok())
+        .map(|p| p.uid)
+        .unwrap_or(0);
+    (uid > 0).then(|| format!("pokemon_pending_battle_{uid}"))
+}
+
+/// 写 / 清待确认动作（旧版 `save_pending_battle`）。桥不可用（没有存储）时静默跳过。
+pub fn save_pending_battle(state: &AppState, action: Option<&PendingBattleAction>) {
+    let Some(key) = pending_storage_key(state) else {
+        return;
+    };
+    match action {
+        Some(action) => {
+            if let Ok(value) = serde_json::to_string(action) {
+                crate::storage::session_set(&key, &value);
+            }
+        }
+        None => crate::storage::session_remove(&key),
     }
-    if state.battle.maps.get().is_none() {
+}
+
+/// 读回待确认动作（旧版 `load_pending_battle`）。
+pub fn load_pending_battle(state: &AppState) -> Option<PendingBattleAction> {
+    let key = pending_storage_key(state)?;
+    serde_json::from_str(&crate::storage::session_get(&key)?).ok()
+}
+
+/// 最近一次开战的地图 ID（旧版 `STORAGE_KEY_LAST_MAP`）：战斗结束响应里
+/// 服务端不返回 map_id，「继续战斗」靠它。
+const STORAGE_KEY_LAST_MAP: &str = "pokemon_last_map_id";
+/// 替换宠物待办（旧版 `STORAGE_KEY_REPLACE`）。
+const STORAGE_KEY_REPLACE: &str = "pokemon_replace_pending";
+
+fn remember_map_id(map_id: u64) {
+    if map_id != 0 {
+        crate::storage::local_set(STORAGE_KEY_LAST_MAP, &map_id.to_string());
+    }
+}
+
+/// 最近开战的地图：localStorage 优先，没有存储时退回内存里的那份。
+fn last_map_id(state: &AppState) -> u64 {
+    let stored = crate::storage::local_get(STORAGE_KEY_LAST_MAP)
+        .and_then(|value| value.parse::<u64>().ok())
+        .unwrap_or(0);
+    if stored != 0 {
+        stored
+    } else {
+        state.battle.last_map_id.get()
+    }
+}
+
+fn save_replace_state(value: bool) {
+    crate::storage::local_set(STORAGE_KEY_REPLACE, &value.to_string());
+}
+
+/// 落场景（旧版 `set_battle_scene`）：写状态；开战响应带 map_id，Active 时
+/// 记下来供「继续战斗」；按 needs_replacement 持久化换宠标记。
+fn set_battle_scene(state: &AppState, scene: Option<BattleScene>) {
+    let bt = state.battle.clone();
+    match &scene {
+        Some(scene) => {
+            if scene.status == BattleStatus::Active {
+                remember_map_id(scene.map_id);
+                if scene.map_id != 0 {
+                    bt.last_map_id.inner().set(scene.map_id);
+                }
+            }
+            save_replace_state(scene.needs_replacement());
+        }
+        None => save_replace_state(false),
+    }
+    bt.scene.inner().set(Some(scene));
+}
+
+/// 清掉战斗场景（脱战治疗成功后调，旧版 `clear_battle_scene`）。
+pub fn clear_battle_scene(state: &AppState) {
+    set_battle_scene(state, None);
+}
+
+// ---------------------------------------------------------------------------
+// 装载与动作（页面各元素的原生 onclick 调用）
+// ---------------------------------------------------------------------------
+
+/// 挂载时有待确认的动作：连接错误弹窗先给这句（旧版 `connection_error` 初值）。
+const PENDING_HINT: &str = "上次操作的结果尚未确认，请重试确认结果。";
+
+/// 进入冒险页（对齐 Dioxus 版 Adventure 挂载）：待确认动作从 sessionStorage 读回、
+/// 连接错误按它推导初值、恢复一次当前战斗（loading 初值 true，恢复与道具刷新
+/// 完才复位），再拉地图。render_route 每帧都会调，挂载逻辑只在首次进入时跑。
+pub fn ensure_loaded(state: &AppState) {
+    let bt = state.battle.clone();
+    if !bt.entered.get() {
+        bt.entered.inner().set(true);
+        if let Some(pending) = load_pending_battle(state) {
+            bt.pending.inner().set(Some(pending));
+        }
+        if bt.pending.get().is_some() && bt.conn_error.get().is_none() {
+            bt.conn_error.inner().set(Some(PENDING_HINT.to_string()));
+        }
+        if !bt.loading.get() {
+            recover_on_mount(state);
+        }
+    }
+    if bt.maps.get().is_none() {
         load_maps(state);
     }
 }
 
-fn recover(state: &AppState) {
+/// 离开冒险页（旧版组件卸载）：下次进入重新挂载。
+pub fn on_leave(state: &AppState) {
+    state.battle.entered.inner().set(false);
+}
+
+/// 启动时资料说 npcid > 0（旧版 `recover_battle`）：恢复成功才进冒险页。
+pub fn recover_for_launch(state: &AppState) {
     let bt = state.battle.clone();
-    // loading 立即置位：render_route 每次重挂都会调 ensure_loaded，
-    // 场景信号要等 fetch 回调才写——没有守卫会无限重复发起。
+    let st = state.clone();
+    // loading 立即置位：场景信号要等 fetch 回调才写，没有守卫会无限重复发起。
     bt.loading.inner().set(true);
-    crate::api::recover_battle(Box::new(move |result| {
-        match result {
-            Ok(scene) => {
-                let has_scene = scene.is_some();
-                bt.scene.inner().set(Some(scene));
-                bt.conn_error.inner().set(None);
-                if has_scene {
-                    refresh_battle_inventory(&bt);
-                }
+    crate::api::recover_current_battle(Box::new(move |result| {
+        if let Ok(scene) = result {
+            let has_scene = scene.is_some();
+            set_battle_scene(&st, scene);
+            st.route.inner().set(crate::app_state::Route::Adventure);
+            if has_scene {
+                let st2 = st.clone();
+                refresh_battle_inventory(
+                    &bt,
+                    Box::new(move || {
+                        st2.battle.loading.inner().set(false);
+                        crate::request_remount();
+                    }),
+                );
+                crate::request_remount();
+                return;
             }
-            Err(e) => {
-                bt.scene.inner().set(Some(None));
+        }
+        bt.loading.inner().set(false);
+        crate::request_remount();
+    }));
+}
+
+/// 挂载时的恢复（旧版 Adventure 的 use_resource）：成功落场景并刷新道具，404
+/// 清场景，失败写连接错误；道具刷完才复位 loading。
+fn recover_on_mount(state: &AppState) {
+    let bt = state.battle.clone();
+    let st = state.clone();
+    bt.loading.inner().set(true);
+    crate::api::recover_current_battle(Box::new(move |result| {
+        match result {
+            Ok(Some(scene)) => {
+                set_battle_scene(&st, Some(scene));
+                let st2 = st.clone();
+                refresh_battle_inventory(
+                    &bt,
+                    Box::new(move || {
+                        st2.battle.loading.inner().set(false);
+                        crate::request_remount();
+                    }),
+                );
+                crate::request_remount();
+                return;
+            }
+            Ok(None) => clear_battle_scene(&st),
+            Err(error) => {
                 bt.conn_error
                     .inner()
-                    .set(Some(format!("战斗同步失败：{e}")));
+                    .set(Some(format!("战斗同步失败：{error}")));
             }
         }
         // 恢复结束必须复位守卫——否则 loading 永真，一切动作被互斥挡住。
         bt.loading.inner().set(false);
-        crate::request_remount();
-    }));
-    let st = state.clone();
-    crate::api::pokemon_list(Box::new(move |result| {
-        st.center.pokemons.inner().set(Some(result));
         crate::request_remount();
     }));
 }
@@ -90,24 +237,36 @@ fn load_maps(state: &AppState) {
     }));
 }
 
-fn refresh_battle_inventory(bt: &crate::state::BattleState) {
+fn refresh_battle_inventory(bt: &crate::state::BattleState, on_done: Box<dyn FnOnce()>) {
+    // 回调要 'static：拿一份自己的状态克隆。
+    let bt = bt.clone();
+    // 旧版 refresh_inventory：先道具后精灵球，顺序执行；各自带 15 秒期限，
+    // 失败只提示（「请重新点击…页签重试」），都结束才回调（调用方据此复位 loading）。
     let bt2 = bt.clone();
     crate::api::get_battle_items(Box::new(move |result| {
-        if let Ok(items) = result {
-            bt2.battle_items.inner().set(items);
-            crate::request_remount();
+        match result {
+            Ok(items) => bt2.battle_items.inner().set(items),
+            Err(error) => {
+                toast::show_error(format!("道具载入失败：{error}。请重新点击道具页签重试。"))
+            }
         }
-    }));
-    let bt3 = bt.clone();
-    crate::api::get_battle_balls(Box::new(move |result| {
-        if let Ok(balls) = result {
-            bt3.battle_balls.inner().set(balls);
+        crate::request_remount();
+        let bt3 = bt.clone();
+        crate::api::get_battle_balls(Box::new(move |result| {
+            match result {
+                Ok(balls) => bt3.battle_balls.inner().set(balls),
+                Err(error) => {
+                    toast::show_error(format!("精灵球载入失败：{error}。请重新点击捕捉页签重试。"))
+                }
+            }
             crate::request_remount();
-        }
+            on_done();
+        }));
     }));
 }
 
 /// 动作入口：互斥守卫 + 乐观锁快照 + pending 记录（失败可重试）。
+/// 开战（start）没有场景，锁字段都是 0。
 pub fn begin(state: &AppState, action: &str, fields: serde_json::Value) {
     let bt = state.battle.clone();
     if bt.loading.get() || bt.pending.get().is_some() || bt.conn_error.get().is_some() {
@@ -117,20 +276,19 @@ pub fn begin(state: &AppState, action: &str, fields: serde_json::Value) {
     if action != "start" && scene.is_none() {
         return;
     }
-    let (engine_id, revision) = scene
-        .as_ref()
-        .map(|s| (s.engine_battle_id, s.revision))
-        .unwrap_or((0, 0));
-    let pending = PendingBattleAction {
-        action: action.to_string(),
-        engine_battle_id: engine_id,
-        expected_revision: revision,
+    let pending = PendingBattleAction::new(
+        action,
+        if action == "start" {
+            None
+        } else {
+            scene.as_ref()
+        },
         fields,
-    };
+    );
     submit(state, pending, false);
 }
 
-/// 重试上次未确认的动作。
+/// 重试上次未确认的动作：原样重发（同一 request_id，服务端按它回放回执）。
 pub fn retry(state: &AppState) {
     let bt = state.battle.clone();
     if let Some(pending) = bt.pending.get() {
@@ -138,84 +296,207 @@ pub fn retry(state: &AppState) {
     }
 }
 
-/// 重新同步战斗（清除连接错误）。
+/// 「重新同步战斗」（旧版 `recover`）：有未确认动作时不受理；恢复成功落场景、
+/// 清技能选择与连接错误并刷新三份列表与道具，失败只写连接错误。
 pub fn reconnect(state: &AppState) {
     let bt = state.battle.clone();
-    bt.conn_error.inner().set(None);
-    bt.scene.inner().set(None);
+    if bt.loading.get() || bt.pending.get().is_some() {
+        return;
+    }
+    let st = state.clone();
+    bt.loading.inner().set(true);
     crate::request_remount();
-    recover(state);
+    crate::api::recover_current_battle(Box::new(move |result| {
+        match result {
+            Ok(scene) => {
+                set_battle_scene(&st, scene);
+                bt.selection.inner().set(None);
+                bt.conn_error.inner().set(None);
+                crate::refresh::pokemon_list(&st);
+                crate::refresh::profile(&st);
+                let st2 = st.clone();
+                refresh_battle_inventory(
+                    &bt,
+                    Box::new(move || {
+                        st2.battle.loading.inner().set(false);
+                        crate::request_remount();
+                    }),
+                );
+                crate::request_remount();
+                return;
+            }
+            Err(error) => {
+                bt.conn_error
+                    .inner()
+                    .set(Some(format!("战斗同步失败：{error}")));
+            }
+        }
+        bt.loading.inner().set(false);
+        crate::request_remount();
+    }));
 }
 
-fn submit(state: &AppState, pending: PendingBattleAction, is_retry: bool) {
+/// 提交一个动作（旧版 `submit`）：先记 pending（含 sessionStorage），成功后清；
+/// 重试成功先再恢复一次核对当前状态（回执确认的是原操作，别的标签页可能已经
+/// 推进或结束了这场战斗）；失败按 uncertain 决定是否保留 pending。
+fn submit(state: &AppState, action: PendingBattleAction, is_retry: bool) {
     let bt = state.battle.clone();
+    if bt.loading.get() {
+        return;
+    }
     bt.loading.inner().set(true);
-    bt.pending.inner().set(Some(pending.clone()));
+    bt.pending.inner().set(Some(action.clone()));
+    save_pending_battle(state, Some(&action));
     crate::request_remount();
-    let body = crate::api::battle_action_body(
-        pending.engine_battle_id,
-        pending.expected_revision,
-        pending.fields.clone(),
-    );
     let st = state.clone();
+    let action_cb = action.clone();
     crate::api::perform_battle_action(
-        &pending.action,
-        body,
+        &action,
         Box::new(move |result| {
-            let bt = st.battle.clone();
             match result {
-                Ok(crate::api::BattleMutation::Scene(scene)) => {
+                Ok(response) => {
                     bt.pending.inner().set(None);
+                    save_pending_battle(&st, None);
                     bt.conn_error.inner().set(None);
-                    bt.selection.inner().set(None);
-                    bt.last_map_id.inner().set(scene.map_id);
-                    bt.scene.inner().set(Some(Some(scene)));
-                    // 战斗会改宠物 HP/PP 与道具数量；侧栏的金币、背包数量也跟着
-                    // 刷新（旧版每个动作结果之后的三连刷新）。
-                    refresh_battle_inventory(&bt);
-                    crate::refresh::profile(&st);
-                    crate::refresh::bag_counts(&st);
-                    let st2 = st.clone();
-                    crate::api::pokemon_list(Box::new(move |r| {
-                        st2.center.pokemons.inner().set(Some(r));
-                        crate::request_remount();
-                    }));
-                }
-                Ok(crate::api::BattleMutation::Selection(selection)) => {
-                    bt.pending.inner().set(None);
-                    bt.conn_error.inner().set(None);
-                    bt.selection.inner().set(Some(selection));
-                }
-                Err(e) => {
-                    // 网络类失败保留 pending 供重试；确定失败直接清。
-                    if !e.contains("网络") {
-                        bt.pending.inner().set(None);
+                    crate::request_remount();
+                    // 回执确认了原操作，但战斗可能已被别的标签页推进 / 结束：
+                    // 非终局的场景与技能选择都要再恢复一次，以恢复结果为准。
+                    let verify_current_state = is_retry
+                        && match &response {
+                            BattleMutation::Scene(scene) => !scene.effective_battle_over(),
+                            BattleMutation::Selection(_) => true,
+                        };
+                    if verify_current_state {
+                        let st2 = st.clone();
+                        let action2 = action_cb.clone();
+                        let response2 = response.clone();
+                        crate::api::recover_current_battle(Box::new(
+                            move |current| match current {
+                                Ok(Some(current)) => {
+                                    set_battle_scene(&st2, Some(current));
+                                    after_submit(&st2, action2, response2, true);
+                                }
+                                Ok(None) => {
+                                    clear_battle_scene(&st2);
+                                    bt.selection.inner().set(None);
+                                    crate::refresh::pokemon_list(&st2);
+                                    crate::refresh::profile(&st2);
+                                    crate::refresh::bag_counts(&st2);
+                                    bt.loading.inner().set(false);
+                                    toast::show(
+                                        ToastKind::Warning,
+                                        "刚才的操作已确认，该场战斗已结束。",
+                                    );
+                                    crate::request_remount();
+                                }
+                                Err(error) => {
+                                    bt.selection.inner().set(None);
+                                    bt.conn_error.inner().set(Some(format!(
+                                        "刚才的操作已确认，战斗同步失败：{error}"
+                                    )));
+                                    bt.loading.inner().set(false);
+                                    crate::request_remount();
+                                }
+                            },
+                        ));
+                        return;
                     }
-                    bt.conn_error.inner().set(Some(e));
+                    after_submit(&st, action_cb, response, false);
+                }
+                Err(error) => {
+                    // 网络类失败（uncertain）保留 pending 供重试；确定失败直接清。
+                    if !error.uncertain {
+                        bt.pending.inner().set(None);
+                        save_pending_battle(&st, None);
+                    }
+                    bt.conn_error.inner().set(Some(error.message));
+                    bt.loading.inner().set(false);
+                    crate::request_remount();
                 }
             }
-            let _ = is_retry;
-            bt.loading.inner().set(false);
-            crate::request_remount();
         }),
     );
+}
+
+/// 提交成功后的落盘（旧版 submit 的 Ok 分支）。`verified`：重试后已按恢复
+/// 结果落过场景，响应里的旧场景不再覆盖（除非它更新）。
+fn after_submit(
+    state: &AppState,
+    action: PendingBattleAction,
+    response: BattleMutation,
+    verified: bool,
+) {
+    let bt = state.battle.clone();
+    match response {
+        BattleMutation::Scene(scene) => {
+            bt.selection.inner().set(None);
+            // 回执是旧的：当前场景的战斗 ID 更大、同一场的修订更高，或已是
+            // 另一场未结束的战斗（开战响应除外）——都要重新同步。
+            let stale = bt.scene.get().flatten().is_some_and(|current| {
+                current.engine_battle_id > 0
+                    && scene.engine_battle_id > 0
+                    && (current.engine_battle_id > scene.engine_battle_id
+                        || (current.engine_battle_id == scene.engine_battle_id
+                            && current.revision > scene.revision)
+                        || (current.engine_battle_id != scene.engine_battle_id
+                            && !current.effective_battle_over()
+                            && action.action != "start"))
+            });
+            if stale {
+                bt.conn_error.inner().set(Some(
+                    "刚才的操作已确认，但战斗已有更新，请重新同步。".to_string(),
+                ));
+            } else if !verified {
+                set_battle_scene(state, Some(scene));
+            }
+            // 战斗会改宠物 HP/PP 与道具数量；侧栏的金币、背包数量也跟着
+            // 刷新（旧版每个动作结果之后的三连刷新），再刷新战斗道具。
+            crate::refresh::pokemon_list(state);
+            crate::refresh::profile(state);
+            crate::refresh::bag_counts(state);
+            let st = state.clone();
+            refresh_battle_inventory(
+                &bt,
+                Box::new(move || {
+                    st.battle.loading.inner().set(false);
+                    crate::request_remount();
+                }),
+            );
+            crate::request_remount();
+        }
+        BattleMutation::Selection(selection) => {
+            // 技能选择对着旧的战斗 / 修订：作废，要求重新同步。
+            let stale = selection.engine_battle_id > 0
+                && bt.scene.get().flatten().is_some_and(|current| {
+                    current.engine_battle_id > 0
+                        && (current.engine_battle_id != selection.engine_battle_id
+                            || current.revision != selection.revision)
+                });
+            if stale {
+                bt.selection.inner().set(None);
+                bt.conn_error
+                    .inner()
+                    .set(Some("战斗已更新，请重新同步后选择道具。".to_string()));
+            } else {
+                bt.selection.inner().set(Some(selection));
+            }
+            bt.loading.inner().set(false);
+            crate::request_remount();
+        }
+    }
 }
 
 /// 结束战斗返回地图：清场景并全量刷新（列表/资料/背包）。
 pub fn end_battle(state: &AppState) {
     let bt = state.battle.clone();
-    bt.scene.inner().set(Some(None));
+    clear_battle_scene(state);
     bt.selection.inner().set(None);
     bt.show_switch_modal.inner().set(false);
     crate::request_remount();
     // 旧版 end_battle_with_refresh：宠物列表 + 用户资料 + 背包数量。
     crate::refresh::profile(state);
     crate::refresh::bag_counts(state);
-    let st = state.clone();
-    crate::api::pokemon_list(Box::new(move |r| {
-        st.center.pokemons.inner().set(Some(r));
-        crate::request_remount();
-    }));
+    crate::refresh::pokemon_list(state);
     crate::api::inventory(None, 1, "", {
         let st = state.clone();
         Box::new(move |r| {
@@ -230,8 +511,14 @@ pub fn end_battle(state: &AppState) {
 /// 结算「继续战斗」：先治疗全部受伤宠物再开同图。
 pub fn continue_battle(state: &AppState) {
     let bt = state.battle.clone();
-    let map_id = bt.last_map_id.get();
-    if map_id == 0 || bt.loading.get() {
+    // 旧版：地图 ID 来自 localStorage 记下的那一场；动作进行中 / 有未确认动作 /
+    // 连接异常时都不受理。
+    let map_id = last_map_id(state);
+    if map_id == 0
+        || bt.loading.get()
+        || bt.pending.get().is_some()
+        || bt.conn_error.get().is_some()
+    {
         return;
     }
     let injured: Vec<u64> = state
@@ -275,11 +562,7 @@ fn heal_then_start(state: &AppState, ids: Vec<u64>, idx: usize, map_id: u64) {
                 crate::request_remount();
                 return;
             }
-            let st2 = st.clone();
-            crate::api::pokemon_list(Box::new(move |r| {
-                st2.center.pokemons.inner().set(Some(r));
-                crate::request_remount();
-            }));
+            crate::refresh::pokemon_list(&st);
             heal_then_start(&st, ids, idx + 1, map_id);
         }),
     );
@@ -336,6 +619,9 @@ pub fn start_adventure(state: &AppState, map_id: u64) {
     begin(state, "start", serde_json::json!({ "map_id": map_id }));
 }
 
+/// 按地图配置索引挑战 Boss（旧版 `start_boss_adventure`）：`boss_index` 是
+/// 服务端给的原始配置位置（显示列表按等级排序，不能用显示顺序代替），索引 0
+/// 照样要发；旧载荷没有索引时不发这个键（服务端退回按物种选择）。
 pub fn start_boss(state: &AppState, map_id: u64, boss_type_id: u64, boss_index: Option<u64>) {
     state.battle.selected_map.inner().set(None);
     state.battle.last_map_id.inner().set(map_id);
@@ -379,7 +665,7 @@ pub fn switch_tab(state: &AppState, tab: u8) {
     bt.item_details.inner().set(None);
     crate::request_remount();
     if reload {
-        refresh_battle_inventory(&bt);
+        refresh_battle_inventory(&bt, Box::new(|| {}));
     }
 }
 
@@ -532,8 +818,11 @@ fn hide_player_tooltip(state: &AppState) {
     crate::request_remount();
 }
 
-/// 复制战报 BBCode 到剪贴板（对齐 Dioxus 版 log.rs 的「复制战报」）。
+/// 复制战报 BBCode 到剪贴板（对齐 Dioxus 版 log.rs 的「复制战报」）：写入
+/// 完成后才出结果提示——成功「已复制」，失败提示手动选取。
 pub fn copy_log(state: &AppState) {
+    use tairitsu_vdom::platform::ClipboardOps;
+
     let bbcode = state
         .battle
         .log_data
@@ -544,17 +833,24 @@ pub fn copy_log(state: &AppState) {
     if bbcode.is_empty() {
         return;
     }
-    // tairitsu 的 platform-helpers 提供同步剪贴板写入；失败时提示手动选取。
-    let ok = tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::platform_helpers::copy_to_clipboard(&bbcode);
-    state.battle.log_copy_status.inner().set(
-        if ok {
-            "已复制战报，可贴到论坛。"
-        } else {
-            "无法自动复制，请选取上方文字后复制。"
-        }
-        .to_string(),
+    let Ok(platform) = tairitsu_web::WitPlatform::new() else {
+        return;
+    };
+    let st = state.clone();
+    platform.clipboard_write_text_async(
+        &bbcode,
+        Box::new(move |result| {
+            st.battle.log_copy_status.inner().set(
+                if result.is_ok() {
+                    "已复制战报，可贴到论坛。"
+                } else {
+                    "无法自动复制，请选取上方文字后复制。"
+                }
+                .to_string(),
+            );
+            crate::request_remount();
+        }),
     );
-    crate::request_remount();
 }
 
 // ---------------------------------------------------------------------------
@@ -709,6 +1005,8 @@ fn battle_item_card(st: &AppState, card: &ItemCard) -> VNode {
     let card_attrs: Vec<(String, String)> = vec![
         ("aria-label".to_string(), aria_label),
         ("aria-disabled".to_string(), aria_disabled.to_string()),
+        // 旧版按钮上的回归钩子 data-testid（battle-item-{id} / battle-ball-{type_id}）。
+        ("data-testid".to_string(), format!("battle-{hook}")),
         ("data-test-bt-item-card".to_string(), hook),
     ];
     let qty = card.qty.to_string();
@@ -788,6 +1086,7 @@ fn battle_item_details_modal(st: &AppState, card: &ItemCard) -> VNode {
     let is_ball = card.key.0;
     let body: Vec<VNode> = vec![rsx! {
         div { class: "battle-item-details",
+            "data-testid": "battle-item-details",
             p { "{effect}" }
             p { "{owned}" }
             p { "{condition}" }
@@ -798,11 +1097,15 @@ fn battle_item_details_modal(st: &AppState, card: &ItemCard) -> VNode {
                     use_item_card(&use_state, is_ball, use_id, use_disabled)
                 }),
                 "{use_label}"
-                                            } }, [("data-test-bt-item-use", ("1").to_string())]) }
+                                            } }, [("data-testid", ("battle-item-use").to_string()), ("data-test-bt-item-use", ("1").to_string())]) }
         }
     }];
+    // 旧版外壳：面框 modal-container、关闭键是「×」字形（回归脚本按可访问名找）。
     crate::modal::modal_with(
-        crate::modal::ModalSpec::new(&card.name, false),
+        crate::modal::ModalSpec {
+            legacy: true,
+            ..crate::modal::ModalSpec::new(&card.name, false)
+        },
         move || close_item_details(&close_state),
         body,
     )
@@ -832,6 +1135,7 @@ pub fn Adventure(state: Box<AppState>) -> VNode {
     let scene = bt.scene.get().flatten();
     let loading = bt.loading.get();
     let conn_error = bt.conn_error.get();
+    let conn_error_present = conn_error.is_some();
 
     let list = st
         .center
@@ -842,46 +1146,44 @@ pub fn Adventure(state: Box<AppState>) -> VNode {
     let first_pm = list.first();
     let pokemon_empty = list.is_empty();
 
-    // 连接错误弹窗（上次动作结果未确认）。
+    // 连接错误弹窗（旧版 Adventure 末尾的确认框）：有未确认的动作给「重试并确认
+    // 结果」（battle-action-retry），否则给「重新同步战斗」（battle-reconnect）。
     let conn_modal = match conn_error {
         Some(err) => {
             let has_pending = bt.pending.get().is_some();
-            let hint = if has_pending {
-                "将确认刚才那次操作，已执行的操作不会重复扣除道具或推进回合。"
-            } else {
-                ""
-            };
-            let btn_label = if has_pending {
-                "重试并确认结果"
-            } else {
-                "重新同步战斗"
-            };
             let conn_state = st.clone();
             // 外壳是共用的 hikari Modal（见 crate::modal）。旧版这一框照样带关闭键，
             // 只是遮罩不接点击、关闭回调是空的（只能由正文里的按钮离开）。旧正文
             // 的类 `battle-connection` 落在 body_class 上，子节点与旧版相同。
-            let body: Vec<VNode> = vec![
-                rsx! { p { role: "alert", "{err}" } },
-                rsx! { p { "{hint}" } },
+            let action: VNode = if has_pending {
+                VNode::Fragment(vec![
+                    rsx! { p { "将确认刚才那次操作，已执行的操作不会重复扣除道具或推进回合。" } },
+                    rsx! {
+                        Button {
+                            class: ("btn btn-primary").to_string(),
+                            disabled: loading,
+                            attrs: vec![("data-testid".to_string(), "battle-action-retry".to_string())],
+                            onclick: crate::button::click(move || retry(&conn_state)),
+                            "重试并确认结果"
+                                                }
+                    },
+                ])
+            } else {
                 rsx! {
                     Button {
                         class: ("btn btn-primary").to_string(),
                         disabled: loading,
-                        onclick: crate::button::click(move || {
-                            // 有无未确认的动作在点击时判断（与原委托分支一致）。
-                            if conn_state.battle.pending.get().is_some() {
-                                retry(&conn_state);
-                            } else {
-                                reconnect(&conn_state);
-                            }
-                        }),
-                        "{btn_label}"
-                                        }
-                },
-            ];
+                        attrs: vec![("data-testid".to_string(), "battle-reconnect".to_string())],
+                        onclick: crate::button::click(move || reconnect(&conn_state)),
+                        "重新同步战斗"
+                                            }
+                }
+            };
+            let body: Vec<VNode> = vec![rsx! { p { role: "alert", "{err}" } }, action];
             crate::modal::modal_with(
                 crate::modal::ModalSpec {
                     body_class: "battle-connection",
+                    body_testid: "battle-connection",
                     ..crate::modal::ModalSpec::new("确认战斗状态", false)
                 },
                 || {},
@@ -891,9 +1193,12 @@ pub fn Adventure(state: Box<AppState>) -> VNode {
         None => VNode::empty(),
     };
 
+    // 旧版 BattlePage 的 loading 是 actions_blocked：动作进行中 / 有未确认动作 /
+    // 连接异常都禁用战斗页的入口。
+    let actions_blocked = loading || bt.pending.get().is_some() || conn_error_present;
     let body = match &scene {
         Some(scene) if !scene.event_scene_hidden() => {
-            battle_scene(&st, scene, loading, pokemon_empty)
+            battle_scene(&st, scene, actions_blocked, pokemon_empty)
         }
         _ => adventure_map_view(&st, &maps_state, first_pm, pokemon_empty, loading),
     };
@@ -1006,14 +1311,15 @@ fn adventure_map_view(
                 let detail = format!("Lv.{} · 倍率 x{}", boss.level, boss.boss_multiplier);
                 let boss_map_id = map.id;
                 let boss_type_id = boss.pokemon_type_id;
-                let boss_index = boss.boss_index.unwrap_or(0);
+                // 配置索引原样透传：索引 0 照样要发，旧载荷没有索引就不发（None）。
+                let boss_index = boss.boss_index;
                 let boss_state = st.clone();
                 boss_rows.push(rsx! {
                     Button {
                         class: ("boss-row-btn").to_string(),
                         disabled: actions_blocked || pokemon_empty || quality_blocked,
                         onclick: crate::button::click(move || {
-                            start_boss(&boss_state, boss_map_id, boss_type_id, Some(boss_index))
+                            start_boss(&boss_state, boss_map_id, boss_type_id, boss_index)
                         }),
                         div { class: "boss-row-content",
                             img { class: "boss-row-avatar", src: sprite, alt: alt_name }
@@ -1080,11 +1386,16 @@ fn adventure_map_view(
                         span { class: color_cls, "{area_name}" }
                     }
                 },
-                rsx! {
-                    div { class: "map-detail-section",
-                        h4 { "挑战建议" }
-                        p { class: "recommendation-text", "{rec}" }
+                // 挑战建议只对有野生宠物的地图出（旧版 if map.mode.has_wild_pokemon()）。
+                if has_wild {
+                    rsx! {
+                        div { class: "map-detail-section",
+                            h4 { "挑战建议" }
+                            p { class: "recommendation-text", "{rec}" }
+                        }
                     }
+                } else {
+                    VNode::empty()
                 },
                 quality_row,
                 rsx! {
@@ -1184,7 +1495,7 @@ fn adventure_map_view(
                                     let level = format!("Lv.{}", boss.level);
                                     let chip_map_id = map.id;
                                     let chip_type_id = boss.pokemon_type_id;
-                                    let chip_index = boss.boss_index.unwrap_or(0);
+                                    let chip_index = boss.boss_index;
                                     let chip_state = st.clone();
                                     rsx! {
                                         div { class: "card-boss-item",
@@ -1192,7 +1503,7 @@ fn adventure_map_view(
                                             // 免得再触发地图卡自身的「打开详情」。
                                             onclick: move |e: tairitsu_vdom::MouseEvent| {
                                                 e.stop_propagation();
-                                                start_boss(&chip_state, chip_map_id, chip_type_id, Some(chip_index));
+                                                start_boss(&chip_state, chip_map_id, chip_type_id, chip_index);
                                             },
                                             img { class: "card-boss-avatar", src: sprite, alt: alt_name }
                                             span { class: "card-boss-name", "{name}" }
@@ -1677,13 +1988,16 @@ fn battle_scene(
             onclick: crate::button::click(move || reload_log(&reload_state)),
             "重新载入"
                         } },
-            [("data-test-bt-log-refresh", ("1").to_string())],
+            [
+                ("data-testid", ("battle-log-refresh").to_string()),
+                ("data-test-bt-log-refresh", ("1").to_string()),
+            ],
         );
         let report = match log {
             None => rsx! { p { role: "status", "正在载入战报..." } },
             Some(Err(e)) => {
                 let msg = format!("战报载入失败：{e}。请重新载入。");
-                rsx! { p { role: "alert", "data-test-bt-log-error": "1", "{msg}" } }
+                rsx! { p { role: "alert", "data-testid": "battle-log-error", "data-test-bt-log-error": "1", "{msg}" } }
             }
             Some(Ok(data)) => {
                 let bbcode = data.bbcode.clone();
@@ -1721,7 +2035,7 @@ fn battle_scene(
                 let empty_notice = rsx! { p { "尚无战斗事件。" } };
                 let copy_state = st.clone();
                 rsx! {
-                    div { class: "battle-log-events",
+                    div { class: "battle-log-events", "data-testid": "battle-log-events",
                         if data.turns.is_empty() {
                             if data.lines.is_empty() {
                                 ..vec![empty_notice]
@@ -1754,10 +2068,10 @@ fn battle_scene(
                         class: ("btn btn-primary").to_string(),
                         onclick: crate::button::click(move || copy_log(&copy_state)),
                         "复制战报"
-                                                    } }, [("data-test-bt-log-copy", ("1").to_string())]) }
+                                                    } }, [("data-testid", ("battle-log-copy").to_string()), ("data-test-bt-log-copy", ("1").to_string())]) }
                     // 旧版这一行没有类（game.css 里那条 `.battle-copy-status` 是孤儿规则）：
                     // 带上会变成 12px 灰字并多出 4px 上边距。
-                    p { role: "status", "data-test-bt-log-copy-status": "1", "{copy_status}" }
+                    p { role: "status", "data-testid": "battle-copy-status", "data-test-bt-log-copy-status": "1", "{copy_status}" }
                 }
             }
         };
@@ -1806,7 +2120,7 @@ fn battle_scene(
                     disabled: scene.engine_battle_id == 0,
                     onclick: crate::button::click(move || open_log(&log_open_state)),
                     "查看战报 / 分享"
-                                } }, [("data-test-bt-log-open", ("1").to_string())]) }
+                                } }, [("data-testid", ("battle-log-open").to_string()), ("data-test-bt-log-open", ("1").to_string())]) }
             }
             div { class: "battle-card",
                 div { class: "battle-card-body",
@@ -2060,7 +2374,7 @@ fn result_modal(st: &AppState, scene: &crate::battle_types::BattleScene, loading
                     class: ("battle-end-btn").to_string(),
                     onclick: crate::button::click(move || open_log(&result_log_state)),
                     "查看 / 分享战报"
-                                } }, [("data-test-bt-end-log", ("1").to_string())]) }
+                                } }, [("data-testid", ("battle-end-log").to_string()), ("data-test-bt-end-log", ("1").to_string())]) }
                 { crate::button::hooked(tairitsu_macros::rsx! { Button {
                     class: ("battle-end-btn").to_string(),
                     disabled: loading,
@@ -2079,7 +2393,7 @@ fn result_modal(st: &AppState, scene: &crate::battle_types::BattleScene, loading
     crate::modal::modal_with(
         crate::modal::ModalSpec {
             body_class: "battle-result-section",
-            ..crate::modal::ModalSpec::new(&title, false)
+            ..crate::modal::ModalSpec::new(title, false)
         },
         move || {
             if loading || needs_replacement {
@@ -2155,7 +2469,7 @@ fn replace_modal(st: &AppState, scene: &crate::battle_types::BattleScene, loadin
                 div { class: "replacement-pokemon-hp",
                     span { class: hp_cls, "{hp_text}" }
                 }
-                        } }, [("data-test-bt-replace", (attr).to_string())]) }
+                        } }, [("data-testid", (format!("replacement-pokemon-{attr}")).to_string()), ("data-test-bt-replace", (attr).to_string())]) }
         });
     }
 

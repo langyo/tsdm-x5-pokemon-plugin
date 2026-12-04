@@ -169,177 +169,6 @@ Hikari 结构：Vue 3 包（`packages/vue`）是**规范源**；Rust 端每个�
 1. **SySL 披露义务**：接受并落实（关于页 + zip NOTICE）——是否 OK？
 1. **依赖锁定**：tairitsu/hikari 以 git rev 锁定，升级走独立 PR —— 是否 OK？
 
-# Dioxus → Tairitsu + Hikari 前端重构：系统研究报告
-
-> 研究日期：2026-11-04。tairitsu @ master `4a93466e`（0.5.26，2026-11-03），hikari @ origin/master `9d571fb4`（npm 0.55.276，crates 0.5.1）。
-> 研究对象：`celestia/tairitsu`、`celestia/hikari`、本仓库 `rust/game`（46 个 rs 源文件 / 11,115 行 + 15 个 SCSS / 9,841 行）。
-
----
-
-## 1. 结论摘要（TL;DR）
-
-1. **可行，且契合度远超预期**。hikari 的 Rust 端 prelude 自述为 "Compatibility layer for migrating from Dioxus to Tairitsu"（`packages/components/src/prelude.rs`），tairitsu 官方甚至带有 Dioxus 迁移指南（`docs/en/guides/migration/dioxus-to-tairitsu.md`）。rsx! 语法形状、`use_signal` + `.read()/.write()`、`MouseData` 类型别名、`dangerous_inner_html` 全部与 Dioxus 兼容或同名。
-1. **组件覆盖矩阵几乎全覆盖**（见 §6）：商店宫格/分页/Tooltip/Toast/Modal/Drawer/Tabs/徽标/表单/侧栏/列表/树/右键菜单/战斗日志/地图 scene 家族，hikari 全部有现成或薄封装可用的组件；中文（zh-Hans）内置于 hikari-i18n。
-1. **最大技术风险：无 async spawn**。tairitsu 没有 `spawn`/`spawn_local`/wasm-bindgen-futures；`use_resource` 的文档注释自认 "async execution not supported on WASM targets"（`hooks/src/suspense.rs:494`）。而现有 game 前端的所有 API 调用（购买/战斗/刷新）都跑在 `spawn(async move { … })` 上。**这是 POC 第一优先验证项**，候选方案见 §5.2。
-1. **构建链完全换血**：wasm32-unknown-unknown + wasm-bindgen → **wasm32-wasip2 组件 + jco 转译**，产物是纯静态文件（JS 模块 + wasm + glue + wasi-shim），可由任意静态服务器（含 PHP 目录）伺服。`examples/website/README.md` 明确演示 `python3 -m http.server` 即可伺服。
-1. **嵌入 Discuz 页面的可行路径已找到**，但生成的 index.html 用根绝对路径且硬编码 `#app`——需要手写 boot 脚本（参照 `scripts/build_cdn_demo.py` 的 importmap + 手动装配模式），Rust 侧手动 `get_element_by_id(0, "main") → init_runtime → store_initial_vnode`。
-1. **许可证义务（SySL 1.0）**：分发即须携带「含 AI 生成代码」声明 + 模型披露（对象代码分发时须对最终用户可见，如关于页/文档）。这是不可豁免的条款（§2），需要在发布流程里落实。
-1. **两库 API 高频漂移**（周级重写、双版本族 0.3→0.5 跳变），**必须以 git rev 精确锁定依赖**。
-
----
-
-## 2. 框架定位与版本
-
-| | Tairitsu | Hikari |
-| --- | --- | --- |
-| 定位 | WASM 组件模型全栈框架（VDOM + hooks + rsx! + 编译期 scss!/svg! + SSR + dev/build 工具链） | 同一设计系统双端 UI 库：Rust/WASM（跑在 tairitsu 上）+ Vue3 端 |
-| 版本 | 0.5.26（crates 锁步版本；注意 0.5.23 从未发布，消费须 `^0.5.24+`） | crates 0.5.1（2026-10-31）；npm `@celestia-island/hikari` 0.55.276 |
-| 活跃度 | 每日提交；13 个 CI 工作流（含视觉回归/浏览器 e2e） | npm 近日更；PR 编号 > #1064；CI 含 wasm32-wasip2 check + vue-mirror 漂移检查 |
-| 许可证 | SySL 1.0（Apache-2.0 等效授予 + AI 披露义务；仓库 Cargo.toml 却写 MIT，元数据不一致） | 同 SySL 1.0 |
-
-Hikari 结构：Vue 3 包（`packages/vue`）是**规范源**；Rust 端每个组件文件自称 "mirror of the canonical Vue `Hk*`"，直接 `scss! { file: "src/styles/vue-mirror/...", no_hash }` 编译同一张 SCSS 表进二进制，文件头逐条记录与 Vue 端的"适配差异"（无 Teleport/无焦点陷阱/无自动翻转等）。**读组件头注释就是读文档**（docs/ 目录滞后于代码）。
-
----
-
-## 3. 现有前端盘点（迁移工作量基线）
-
-- `rust/game`：46 个 rs 文件 / 11,115 行。页面：shop / battle(+battle/) / adventure / `my_pokemon`（最大，约 2,500 行）/ inventory / `pokemon_storage` / `pokemon_center` / home / welcome；组件：layout（sidebar/header）、common（popup/modal/toast/type_badge/icon/pet_marks/loading_overlay/providers）、pokemon（mini_grid/tooltip）；状态：`state/ui.rs`（popup/modal/toast 全局态）+ 各 hooks。
-- `rust/admin`：16,845 行 —— **本阶段不动**（管理端保持 Dioxus，待 game 端验证后再议）。
-- 样式：15 个 SCSS 组件文件 + variables/mixins/fonts ≈ 9,841 行，含 `$color-*` 主题变量体系 —— 可整体迁移到 tairitsu 的 packager SCSS 管线（grass 编译、`load_paths` 支持），再逐步被 hikari 组件替换。
-- 构建：`scripts/publish/build.py --build-wasm`（cargo + wasm-bindgen/dioxus-web）→ 需要新写 tairitsu 构建段（cargo wasm32-wasip2 + jco transpile + glue 装配）。
-
----
-
-## 4. API 迁移映射（Dioxus 0.7 → Tairitsu）
-
-| Dioxus 0.7 | Tairitsu 0.5.26 | 备注 |
-| --- | --- | --- |
-| `rsx!` 语法 | 同形：`tag { attr: v, "text", children }`、`if/match/for`、Fragment、字符串插值 `{expr}` | 官方迁移指南 |
-| `#[component]` + `#[props(default)]` | `#[component]` + `#[default]` / `#[children]` | props 为 builder 结构体 |
-| `use_signal` + `.read()/.write()/.set()` | `use_signal` → `ReactiveSignal`，`.read()`/`.write()`/`.set()` 全兼容 | 无 `.peek()`（get 即克隆） |
-| `use_effect/use_memo/use_context` | 同名 | |
-| `MouseData` | `pub type MouseData = MouseEvent`，含 `client_x/y` | `onmouseover/oncontextmenu` 不在已知名单——可编译但收到 `Box<dyn EventData>` 需手动 downcast |
-| `key:` 属性 | **未接通**：rsx 的 `key:` 只是普通属性；keyed LIS diff 引擎存在但要走 `VElement::new(..).key(..)` 手工构造 | 长列表性能场景需注意 |
-| `dangerous_inner_html` | 同名 | 内联 lucide SVG 路线可直接保留；注意 boot 后动态创建的 `<svg>` 需要命名空间修复（glue 有 post-boot fixup，动态节点需自行处理/验证） |
-| `onmounted` | 无此事件；`use_dom_ref()`/`use_element_ref`（挂载时回填句柄）+ 平台 `get_bounding_client_rect` 等 | |
-| web-sys 直连 | **全部经由 WIT 绑定**（`tairitsu_browser:full` 30+ 域）；窗口尺寸 `inner_width/height`、resize observer、matchMedia 都有 Platform trait | 应用代码也能 `use bindings::tairitsu_browser::full::*` 直达 |
-| `spawn(async …)` | **无等价物**（见 §5.2） | 最大缺口 |
-| CSS：独立 SCSS 文件 + dioxus 注入 | packager SCSS 管线（`[package.metadata.tairitsu.scss]` entry + load_paths，grass+autoprefixer+minify）或 `scss!`/`include_scss!` 宏（哈希类名/`no_hash`） | 15 个 SCSS 可整体走 packager 管线 |
-| `svg!` / SafeSvg | `svg!` 编译期内联 + XSS 消毒 → `VElement::safe_svg()` | |
-| dioxus-web 挂载 div | `mount_vnode_to_app` 硬编码 `#app`；或手动 `get_element_by_id(0,"main") → WitElement::from_raw → init_runtime → use_component + store_initial_vnode` | 嵌入场景走手动路线 |
-
----
-
-## 5. 关键风险与缓解
-
-### 5.1 无 web-sys/wasm-bindgen —— 已定论，按 WIT 世界观写代码
-
-浏览器能力 = `tairitsu_browser:full` 的 30+ WIT 域（`tairitsu-browser-worlds` crate 内嵌，构建无需联网/注册表）。超出域的能力做不了。现有代码里直接 web-sys 的点：`web_sys::window().inner_width/inner_height`（shop tooltip 定位、popup 定位）、`js_sys::eval`（admin 的 lucide——game 端已内联化，无碍）。均有 WIT 等价。
-
-### 5.2 无 async spawn —— **POC 第 0 优先级**
-
-现状：game 前端每个写操作都是 `spawn(async move { api.buy_item(..).await })`。
-候选方案（POC 中逐个验证，按优先序）：
-
-1. **JS 回调桥**：自定义一个极小的 host→guest 通道（glue 层做 `fetch` + 回调 set 信号）。研究确认 glue 的 `fetch_text` 是"同步 WIT 调用"——同步 HTTP 会卡 UI 线程，不可取；需要验证 glue 是否有异步完成回调形态，或我们自己在 boot 脚本层加一个 `__PM_FETCH__` JS 桥（fetch → Promise → 回调进组件表 → set signal）。
-1. **WIT setTimeout 轮询/poll**：把"future"改成状态机 + 定时器驱动的重试轮询（丑，兜底）。
-1. **服务端代理成两段式**：提交即返回 + 轮询结果接口（改 PHP API 面不可取，除非万不得已）。
-
-> 若 (1) 走通，API 层从"async fn"改为"发起 + 回调 set 信号"形态，`spawn(async move {…})` 处全部机械改写。
-
-### 5.3 静态嵌入 Discuz 页面 —— 路径已明确，需手写 boot
-
-- 产物：`<pkg>.wasm` + `component-wrapper/`（jco 产物）+ `component-wrapper-loader.js` + `browser-glue/__tairitsu_glue__.js` + `wasi-shim/*`（本地 bundle，避免 esm.sh 依赖）+ `styles.css`。
-- 生成 index.html 的根绝对路径（`/component-wrapper-loader.js` 等）不适配 `/source/plugin/pokemon/wasm/` 子路径 → 参照 `scripts/build_cdn_demo.py` 手写 importmap + boot module；Rust 侧手动挂到 `#main`。
-- 构建期 glue 漂移：fresh clone 缺 `packages/browser-glue/dist`（未跟踪的生成物）→ `TAIRITSU_RUNTIME_BUNDLE` 或 npm 安装 `@celestia-island/tairitsu-web-glue`。
-- 需要 node + `@bytecodealliance/jco`（`npx --yes` 可用）；`rustup target add wasm32-wasip2`。
-- 嵌入后与 Discuz 页面 CSS 共存：hikari 组件自带 vue-mirror SCSS（`no_hash` 全局类 `hk-*`），`ThemeProvider` 输出 CSS 变量；与 Discuz 样式冲突面小但需实测。
-
-### 5.4 Hikari 已知缺口（影响游戏 UI 的）
-
-- Tooltip 无翻转/夹紧（视口边缘会溢出）——商店 tooltip 我们已有自研定位算法，可保留自研版本；
-- 无 Teleport/焦点陷阱/z 层带管理 —— **所有 fixed 定位元素的祖先不得有 transform/contain**；
-- 无进出场过渡驱动（Modal/Drawer/Toast 静态出现）——需要动效就自己用 `hikari-animation` 驱动；
-- 图标仅 MDI（`hikari-icons`）——lucide 风格内联 SVG 继续自绘（本次 PR #102 刚做的 Icon 组件体系可平移）；
-- 虚拟滚动仅树形——背包长列表若卡再说；
-- 右键菜单 `ContextMenuProvider` 是全受控（open/x/y 信号自己管，行内容自己给）——现有 popup 状态机可平移。
-
-### 5.5 版本漂移
-
-两库周级重构。策略：**git rev 精确锁定**（`{ git = "…", rev = "…" }`），升级作为显式小 PR 走 CI。
-
-### 5.6 许可证（SySL 1.0）
-
-分发（zip = 对象代码分发）须：① 携带"包含 AI 生成代码"声明且对最终用户可见（关于页/随附文档）；② 保留作者模型披露原文或链接；③ 自身改动做 AI/人工披露。建议在游戏"关于"页与发布 zip 的 NOTICE 落实。**需要你确认接受该义务。**
-
----
-
-## 6. 组件覆盖矩阵（游戏 UI → Hikari）
-
-| 游戏 UI | Hikari 组件 | 判定 |
-| --- | --- | --- |
-| 主题（蓝主/橙次） | `ThemeProvider`（palette 覆盖 / 自定义 `register_theme`） | 直接用 |
-| 侧栏训练师面板 | `Sidebar`/`NavItem`/`NavSidebar` | 直接用 |
-| 快捷背包 | `CardList`+`ListRow` | 直接用 |
-| 商店宫格 | `SelectionGrid` / `Grid`+`Card` | 直接用 |
-| 商店 tooltip | `Tooltip`（无翻转） | 保留自研定位版 |
-| 右键菜单 | `ContextMenuProvider`（受控）+ `Menu` 行 | 薄封装 |
-| 商店分页 | `Pagination` | 直接用 |
-| 背包列表 | `CardList`/`Table` | 直接用 |
-| 仓库宫格 | `SelectionGrid`+`DraggableGrid` | 直接用 |
-| HP 条 | `ProgressBar` 重肤 + `hikari-animation` | 薄封装 |
-| 技能按钮（冷却） | `Button`(shortcut/loading)+`ProgressRing` | 薄封装 |
-| 战斗日志 | `LogWindow`（本体）+ 自加窗口 chrome | 薄封装 |
-| 冒险地图 | `Board`/`NodeCanvas`/`Minimap`/`ZoomToolbar` | 薄封装（玩法自研） |
-| Modal/抽屉/Toast/Tabs/徽标/表单/空态 | 全覆盖 | 直接用 |
-| 中文 UI | `hikari-i18n` `Language::ChineseSimplified` + 组件串 | 直接用 |
-| 自绘游戏图标 | 无（MDI only） | 自研内联 SVG（已有体系平移） |
-| 进出场动效 | 镜像未驱动 | 薄封装/接受静态 |
-
----
-
-## 7. 分阶段迁移计划
-
-### Phase 1 —— POC（硬风险清零）
-
-新建 `rust/game2`（与现有 game 并行共存，互不干扰）：
-
-- Cargo：tairitsu-vdom/hooks/macros/web(wit-bindings, default-features=false) + hikari-components/icons/palette/i18n，**git rev 锁定**；
-- 构建段：build.py 新增 `--build-tairitsu`（cargo wasm32-wasip2 → jco → glue/wasi-shim 装配到 `plugin/wasm2/`）；
-- 页面嵌入：game.inc.php 加并行入口（如 `&ui=v2`）挂 `#main`；
-- 验证清单（每项都要绿灯）：
-
-  1. 挂载 + hikari `ThemeProvider` + Button/Toast 渲染；
-  1. **async 桥**：一次真实 API 往返（登录态下拉 `get::user_info` 类只读接口）；
-  1. 信号驱动列表渲染 + rsx `if/for`；
-  1. scss 管线出 `styles.css` 且与 Discuz 共存不互污；
-  1. 内联 SVG 图标渲染正常（命名空间 fixup 验证）。
-
-- **验收门**：POC 全绿才进入 Phase 2；async 若无解，回全体检讨（带 §5.2 的方案 2/3 或暂缓重构）。
-
-### Phase 2 —— 基础设施层
-
-全局状态（UI store / toast / popup）、API client（回调形态重写）、Icon 组件平移、路由（dioxus Routable → tairitsu router 或自管 signal）、主题变量桥接（`$color-*` → CSS 变量）。
-
-### Phase 3 —— 页面逐个迁移（每页一个 PR）
-
-顺序：**shop（本次痛点、最小闭环）→ welcome/home → inventory → `pokemon_center` → `pokemon_storage` → adventure → `my_pokemon`（最大）→ battle（最复杂，含子组件目录）**。
-每页验收：功能等价（对照现有 e2e/浏览器回归）、视觉走查、与旧版并行开关可回退（`&ui=v2` 参数或灰度开关）。
-
-### Phase 4 —— 收尾
-
-删 dioxus/game 旧栈、build.py 移除旧构建段、样式去重、（可选）admin 端同路线评估。
-每阶段遵循仓库 AGENTS.md：feat/<name> 分支、gitmoji、3 轮验证、本地门禁、squash PR。
-
----
-
-## 8. 待确认决策点
-
-1. **POC 先行，OK？**（Phase 1 全绿后再大规模动页面）
-1. **范围**：先 game；admin 留 Dioxus，后续再议 —— 是否同意？
-1. **SySL 披露义务**：接受并落实（关于页 + zip NOTICE）——是否 OK？
-1. **依赖锁定**：tairitsu/hikari 以 git rev 锁定，升级走独立 PR —— 是否 OK？
-
 ---
 
 ## 9. Phase 1 POC 实施记录（2026-11-04，分支 feat/tairitsu-poc）
@@ -779,3 +608,173 @@ stderr 的 `OutputStream` 资源句柄无效——渲染/补丁路径上任何
   `[patch]` 指向 `../../celestia` 下的工作副本。
 - `docker/entrypoint.sh` 每次启动都把 `/plugin` 同步进容器（`cp -R`，不用
   `cp -a`——后者保留源时间戳会跳过目标里更新的文件，构建产物改了不生效）。
+
+## 11. 对等收口：三组件对齐 0.6 线、glue 缺陷与 Dioxus 用例尺（2026-12-04）
+
+目标从「功能面全量对等、逐链路实测」（§10）升级为「**用 Dioxus 版自己的回归用例当验收尺**」：
+`scripts/browser` 的五套 Playwright 用例（battle 13 / storage 3 / player 25 /
+admin 13 / effects 6）编码了 Dioxus 前端的 DOM 钩子与全部边界行为（丢失响应
+的同 request id 重试、revision 冲突、另开页签结束战斗、库存超时释放忙态……），
+此前只在 Dioxus 包上跑。
+
+### 11.1 环境与版本对齐
+
+- 本地 `.cargo/config.toml` 的 [patch] 指向已不存在的 `../../../../celestia`
+  检出（仓库被挪进了子目录），cargo 直接拒绝加载 manifest。三份配置停用
+  （`config.toml.off`，均 gitignored），按已提交 manifest 构建；上游检出在
+  `D:\源代码\工程项目\celestia\{tairitsu,hikari}`，需要时再改 patch 路径。
+- admin2 / capprobe 还锁在 0.6.0 之前的 git rev `e070a409`（#173），game2 已在
+  crates.io 0.6.0——共用一份 glue 的三个组件骑在两条 tairitsu 线上。三组件统一
+  为 `^`0.6`（lockfile 钉 0.6.0），admin2 的 hikari 跟到 game2 的 `25fd33c3`
+  （0.6.4）。三份 lockfile 重新生成。
+- dev stack：podman machine（WSL）下 `podman restart tsdm-app` 两次把 FrankenPHP
+  卡在 TLS 握手（容器内 80 应答、443 不应答），`down` + `up` 重建可靠；登录
+  验证码由 X5 的 `secqaa.statuses` 控制（`seccodestatus=0` 不够），去掉
+  `login` 项并 `updatecache('setting')` 后 `verify_game2.mjs` 才能登录。
+  admin 密码被改成 `admin`，按 README 恢复为 `admin123`。
+
+### 11.2 npm glue 的回调形状缺陷（上游 PR celestia-island/tairitsu#185）
+
+capprobe 在 0.6.0 三组件上重跑：41 pass / 0 fail / 8 skip，但页面有两条未捕获
+异常：`onResize → toUint64(undefined)`、`onPositionError → requireString(undefined)`。
+根因在 tairitsu **npm 分发的 glue**（`packages/npm/celestia-tairitsu-web-glue`
+，源码 `src/glue-platform.ts`）：它没有跟上 runtime glue（#127）的形状修正，
+resize 回调仍传 `u64` 条目句柄数组（WIT 要 `list<resize-entry>` record），
+地理定位回调仍传散落的 `latitude, longitude` / `code, message`（WIT 要
+`geo-position` / `geo-position-error` record）。jco wrapper 逐字段转换 record，
+于是首次回调就在 wasm 边界抛 TypeError——组件永远收不到回调，页面吃到未捕获
+错误；`ResizeObserver` 与地理定位两项探针因此一直停在 Skip。
+
+构建期的对账（`verify_imports` / `verify_glue_exports`）只核对**函数名**，
+核对不出参数形状，所以 vendored glue 与组件不同源时静默漏过。处置：
+
+- 上游修复（#185）：`createResizeObserver` 按 WIT 组 record（`target` 走
+  `__storeElement`，与 `get-target` 同一张表）并像 runtime glue 一样 try/catch
+  包住 guest 调用；`getCurrentPosition` 传完整 record。附 5 个测试（对旧源码
+  0 pass / 5 fail，变异检查成立），包内 36/36。
+- 本仓库：从修复分支重建 dist 重新 vendor；`vendor_copy()` 新增
+  `glue/SOURCE.txt` 记录 glue 来源 rev / 包版本（漂移一眼可见）。
+- 结果：capprobe **43 pass / 0 fail / 6 skip**，`ResizeObserver` 与地理定位两项由
+  Skip 转 Pass，页面零未捕获异常。
+
+### 11.3 构建脚本：共享资产加锁
+
+三份构建脚本各自只转译自己的组件，但都会重写 `plugin/wasm2` 的共享资产
+（shims/、glue-core.js、boot.js、manifest.json，vendor 模式下还有 glue/ 与
+wasi/）。两条 lane 并行构建时，正在读 wasm2 的浏览器会话可能拿到半写的 shim。
+`shared_assets_lock()` 用 OS 文件锁（Windows `msvcrt.locking` / POSIX
+`fcntl.flock`，锁文件在 `target/`）串行化这一段——进程被杀时锁由内核释放，
+不会留下僵尸锁。cargo 与 jco 阶段各写各的，不入锁。
+
+### 11.4 用例换包：`scripts/browser/bundle.cjs`
+
+`GAME_WASM_DIRECTORY` / `ADMIN_WASM_DIRECTORY` 指向含 `boot.js` /
+`admin-boot.js` 的目录即切到 tairitsu 包：页面壳复刻 `game_v2.inc.php` /
+`admin_v2.inc.php`（样式表顺序、`#main > #app[data-booting]`、formhash
+fetch 包装、`__tairitsuBoot()`），静态服务同时挂 `wasm/`（共享的 game.css）与
+`wasm2/` 两个根，`waitForApp` 等 `#app:not([data-booting])` 并把 boot 失败
+（`data-boot-failed` / `data-panic`）抛成可读错误。`npm run test:tairitsu`
+五套连跑。Dioxus 侧输出与改造前字节一致，`npm test` 改造前后均 60 PASS。
+
+首轮读数（2026-12-04，两遍枚举一致，无时序抖动）：battle 0/13、storage 0/3、
+player 11/25、admin 0/13、effects 1/6。全部用例两套包都能 boot，缺口分两类：
+(1) 移植遗漏的 DOM 钩子（`data-testid`、`#inventory-search`、`.modal-header`
+、导航文案）；(2) 真实行为差异——game2 不按 profile 的 `npcid>0` 自动恢复进行中
+的战斗（Dioxus 的 `state/user.rs` 会），recover 的 404 按错误文案而非 HTTP 状态
+判定，改名对 `success:true,data:null` 过严，admin2 配置首读失败自动重试且渲染
+默认值（Dioxus 阻止编辑、显式重试）。逐 lane 收口的结果见 §11.5。
+
+### 11.5 三条 lane 收口：五套用例 60/60（2026-12-04）
+
+按 crate 分三条 lane 并行收口（game2 的战斗 / 玩家+仓库串行，admin2 独立），
+每条 lane 的规则：Dioxus 源码是规格、`scripts/browser` 用例是验收，不改用例、
+不改 Dioxus；harness 用 `GAME_WASM_DIRECTORY` / `ADMIN_WASM_DIRECTORY` 换包。
+
+| 套件 | 首轮 | 收口后 |
+| --- | --- | --- |
+| battle-actions | 0/13 | **13/13** |
+| storage-inventory | 0/3 | **3/3** |
+| player-actions | 11/25 | **25/25** |
+| admin-actions | 0/13 | **13/13** |
+| admin-effects | 1/6 | **6/6** |
+
+补的都是移植缺口，没有一处需要改框架：game2 按 profile 的 `npcid>0` 自动恢复
+进行中的战斗、recover 的 404 按 HTTP 状态判定、战报复制 / 替换弹窗 / PP 选择 /
+request id 重试 / revision 冲突等战斗子流逐项对齐 Dioxus；存储页与商店的元素 id、
+Dioxus 形状的吐司（`.toast-container > .toast-item.success`）、道具选择弹窗的旧版
+外壳、15 s 超时文案、`success:true,data:null` 的成功语义、带 request id 的迟到响应
+守卫；admin2 新增 `dx.rs`（按 Dioxus markup 逐字复刻按钮 / 弹窗 / 吐司 / 向导 /
+搜索框等验收脚本会摸到的片段）与 `user_data.rs`（用户下钻页 + 发放向导的完整
+移植），配置页改为首读失败不自动重试、显式「重新读取配置」、未读成功前禁用表单。
+Dioxus 后台这些片段的样式由 `rust/admin2/styles/dx.scss` 复用 Dioxus 的 SCSS
+partial、构建脚本把 `#main` 改写成 `#app` 输出 `admin-dx.css`（37.7 KB；
+`styles-core/` 只在维护机存在，缺失时沿用已提交产物，与 Dioxus 版 admin.css 同约
+定）；harness 的 `adminShell` 同步挂上它。
+
+#### 对等用例揪出的上游缺陷（续 §11.2）
+
+- **npm glue 的剪贴板回调少传必填参数**（PR celestia-island/tairitsu#186）：
+  `clipboardWriteTextPromise` 调 `onPromiseResolved(id)` 漏了 WIT 必填的
+  `value: string`，jco wrapper 在 `.then` 里抛 `expected a string`，`.catch`
+  把它当 rejection 上报——**写成功了组件却收到失败**。runtime glue 早就传空串，
+  npm 镜像漏了；顺带修了三个 promise 产生器共用 `__nextHandle ?? 1` 却从不定义它
+  的 id 碰撞。诊断方法：vendored glue 临时加 `console.error` + `--require` 一个
+  Playwright console tap 跑真实用例，拿到 `clipboard resolved 461` 紧跟
+  `clipboard rejected TypeError` 的序列。
+
+#### 同 tick 内「输入后立即点击」会丢点击（2026-12-04，本仓库实测）
+
+现象：`admin-actions.cjs` 的 `config-pending-save-blocks-edits-and-repeat-submission`
+偶发失败（本机 1/5，CI 两次连挂）。用例在 `fill()` 之后**同一个事件循环
+tick** 里连点三次 `button.click()`，期望只发出一个 `set::global_config`；
+失败时一个都没发出，且 `save_config` 完全没被调用。
+
+定位过程（全部为实测，非推断）：
+
+1. 给 `save_config` 加 `data-diag-save` 属性仪表后确认：失败轮次里该属性
+   **始终为 null** —— 处理函数根本没进，排除 `is_dirty()` / `busy` 守卫。
+1. 同样三次点击，中间插入一次任意 `page.evaluate(() => {})`（即让出一帧），
+   **6/6 成功**；不插入则 4-5/6 失败。`fill` 换成 JS 派发 `input` 事件
+   也一样——变量是「是否跨帧」，不是输入方式。
+1. `page.click()`（Playwright 真实点击，自带等待与命中测试）**4/4 成功**；
+   `b.click()`（同 tick 合成点击）失败。Dioxus 版在同一用例上从无此问题。
+
+结论：`input` 事件把组件标脏后，补丁要等本 tick 结束才应用；在这个窗口里
+对**即将被补丁更新的事件目标**做同步点击，点击不触发已注册的处理函数。
+Dioxus 的虚拟 DOM 在同一 tick 内完成 diff，不存在这个窗口。
+
+尝试过但**不采用**的缓解：`save_config` 开头调 `flush_render()`。它把失败率
+从 4-5/6 降到 1/6，但同时把补丁应用提前到事件派发中途，反而放大了另一类
+丢点击——属治标且引入新风险，已回退。
+
+现状：代码保持原样（与 Dioxus 同一守卫），套件在本机 6/6 稳定通过；CI 上
+仍是低频抖动（约 1/5）。这是 **tairitsu 事件派发与补丁应用的时序缺口**，
+需要上游在 `apply_patches` 替换/更新事件目标时迁移监听（或在事件派发期间
+推迟补丁应用）才能根治。对本仓库的影响面：只有「输入后同 tick 连点」这一
+形态，真实用户操作（人类点击间隔远大于一帧）不会触发。
+
+#### 框架级发现（可行性证据，均为「可用但需知道」）
+
+1. **渲染期写信号会让页面静默死循环**：`Signal::set` → `notify_signal` →
+   `mark_dirty` 所有在渲染里读过它的组件，`flush_render` 排空队列前一直循环，
+   每一轮都写的渲染就永远停不下来——没有 panic、没有 pageerror，只有
+   `evaluate` / `screenshot` 超时。Dioxus 同样会死循环，但 tairitsu 没有任何
+   开发期告警。把写操作挂到挂载状态迁移上（只在首帧之后写）是唯一解法。
+1. **`AppState` 里的 `Cell` 字段按克隆独立**：组件拿到的是 `Box<AppState>` 的
+   克隆，裸 `Cell` 计数器让迟到响应守卫静默失效；要用 `Rc<Cell<_>>`。信号没有
+   这个问题（`ReactiveSignal` 内部是共享的）。
+1. **rsx! 文本子节点不插值**：元素内只有恰好是 `"{expr}"` 的字面量才是动态的
+   （`expr` 须实现 `IntoVNodeChild`：String / &str / u32 / i32 / usize / f64 /
+   VNode——**不含 u64 / i64**），`"失败：{e}"` 是字面文本；而 `if` / 片段子节点里
+   的同一写法却会格式化。admin2 多处错误文案曾因此渲染成字面 `{e}`。
+1. **Chrome 在 Escape 时清空 `<input type=search>` 并派发 `input`**，tairitsu 把
+   重渲染推到下一帧、默认动作先跑，关键字就丢了（Dioxus 不丢）；`onkeydown` 里
+   `prevent_default()` 即可。
+1. hikari `Input` / `Select` 的 `attrs`、`onkeydown`（`KeyboardEvent.key` 为
+   String）、`TimerOps::set_timeout`、`rsx!` 的 `"role"` / `"aria-*"` /
+   `"for"` 属性名与多根片段都按文档工作；hikari 没有 `MdiIcon::RotateCcw`。
+1. **无随机数来源**：glue 不提供 `crypto` / `wasi:random/random` 导入，admin2 又不
+   能加依赖，发放宠物的个体值用 rAF 时间戳播种的 xorshift64（Dioxus 用 getrandom）。
+   这是 wasm component 世界的一个真实缺口，值得上游补 `crypto-get-random-values`。
+1. hikari 的 Modal 遮罩是面板的**兄弟**节点而非父节点，`.modal-overlay` 不能直接
+   套（game.css 的 `z-index:1000` 会盖住面板）；用例只断言其数量为 0。

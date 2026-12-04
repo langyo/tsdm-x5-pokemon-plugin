@@ -2,21 +2,21 @@
 
 use hikari_components::prelude::MdiIcon;
 use hikari_components::{
-    AlertVariant, ButtonSize, ButtonVariant, ConfirmDialog, ConfirmDialogProps, ConfirmVariant,
-    Input, InputAlign, InputProps, InputSize, Textarea, TextareaProps,
+    ButtonSize, ButtonVariant, ConfirmDialog, ConfirmDialogProps, ConfirmVariant,
 };
 use tairitsu_macros::{component, rsx};
 use tairitsu_vdom::{EventHandler, VNode};
 
 use crate::app_state::AppState;
-use crate::hk;
 use crate::state::{AdminRoute, ToastKind};
 
 /// 首次进入装载当前页数据。
 pub fn ensure_loaded(state: &AppState) {
     match state.route.get() {
         AdminRoute::GlobalConfig => {
-            if state.config.loaded.get().is_none() {
+            // 读过、正在读、或上次读失败（等用户点「重新读取配置」）都不再发。
+            let cfg = state.config.clone();
+            if !cfg.initialized.get() && !cfg.loading.get() && cfg.load_error.get().is_none() {
                 reload_config(state);
             }
         }
@@ -24,37 +24,37 @@ pub fn ensure_loaded(state: &AppState) {
             // busy 守卫与 maps 哨兵同因：loaded 要等 list 回调才落位，
             // 重挂期间反复进来会无限重复发起（活锁）。
             if state.pokemon.loaded.get().is_none() && !state.pokemon.busy.get() {
-                reload_list(crate::state::POKEMON_SPEC, &state.pokemon);
+                reload_list(state, crate::state::POKEMON_SPEC, &state.pokemon);
             }
         }
         AdminRoute::ItemData => {
             if state.item.loaded.get().is_none() && !state.item.busy.get() {
-                reload_list(crate::state::ITEM_SPEC, &state.item);
+                reload_list(state, crate::state::ITEM_SPEC, &state.item);
             }
         }
         AdminRoute::MapData => {
             if state.map.loaded.get().is_none() && !state.map.busy.get() {
-                reload_list(crate::state::MAP_SPEC, &state.map);
+                reload_list(state, crate::state::MAP_SPEC, &state.map);
             }
         }
         AdminRoute::UserData => {
             if state.user.loaded.get().is_none() && !state.user.busy.get() {
-                reload_list(crate::state::USER_SPEC, &state.user);
+                reload_list(state, crate::state::USER_SPEC, &state.user);
             }
         }
         AdminRoute::EvolutionData => {
             if state.evolution.loaded.get().is_none() && !state.evolution.busy.get() {
-                reload_list(crate::state::EVOLUTION_SPEC, &state.evolution);
+                reload_list(state, crate::state::EVOLUTION_SPEC, &state.evolution);
             }
         }
         AdminRoute::SkillType => {
             if state.skill.loaded.get().is_none() && !state.skill.busy.get() {
-                reload_list(crate::state::SKILL_SPEC, &state.skill);
+                reload_list(state, crate::state::SKILL_SPEC, &state.skill);
             }
         }
         AdminRoute::EffectData => {
             if state.effect.loaded.get().is_none() && !state.effect.busy.get() {
-                reload_list(crate::state::EFFECT_SPEC, &state.effect);
+                crate::effect_data::reload_effects(state);
             }
         }
     }
@@ -99,27 +99,49 @@ pub fn apply_list_filters_pub(
     apply_list_filters(spec, state, ls);
 }
 
-pub fn reset_list_filters_pub(spec: crate::state::EntitySpec, ls: &crate::state::ListState) {
-    reset_list_filters(spec, ls);
+pub fn reset_list_filters_pub(
+    spec: crate::state::EntitySpec,
+    state: &AppState,
+    ls: &crate::state::ListState,
+) {
+    reset_list_filters(spec, state, ls);
 }
 
-pub fn load_more_list_pub(spec: crate::state::EntitySpec, ls: &crate::state::ListState) {
-    load_more_list(spec, ls);
+pub fn load_more_list_pub(
+    state: &AppState,
+    spec: crate::state::EntitySpec,
+    ls: &crate::state::ListState,
+) {
+    load_more_list(state, spec, ls);
 }
 
-/// 全量重载：count + 首页（对齐 Dioxus 版 reload_*；切片 3 起泛型化）。
-fn reload_list(spec: crate::state::EntitySpec, ls: &crate::state::ListState) {
+/// 列表页壳（`list_page.rs`）的「刷新」入口。
+pub fn reload_list_pub(
+    state: &AppState,
+    spec: crate::state::EntitySpec,
+    ls: &crate::state::ListState,
+) {
+    reload_list(state, spec, ls);
+}
+
+/// 全量重载：count + 首页（对齐 Dioxus 版 `reload_*`；切片 3 起泛型化）。
+///
+/// 请求期间置全局忙（Dioxus `set_busy(true/false)`）：壳铺全屏遮罩、导航禁用。
+fn reload_list(state: &AppState, spec: crate::state::EntitySpec, ls: &crate::state::ListState) {
     let ls = ls.clone();
     ls.busy.inner().set(true);
     ls.filtered.inner().set(false);
     ls.err.inner().set(None);
     let entity = spec.entity;
+    state.set_busy(true);
+    let st = state.clone();
     crate::api::count_entity(
         entity,
         Box::new(move |total| match total {
             Ok(total) => {
                 ls.total.inner().set(total);
                 let ls2 = ls.clone();
+                let st2 = st.clone();
                 crate::api::list_entity(
                     entity,
                     0,
@@ -137,6 +159,7 @@ fn reload_list(spec: crate::state::EntitySpec, ls: &crate::state::ListState) {
                             }
                         }
                         ls2.busy.inner().set(false);
+                        st2.set_busy(false);
                         crate::request_remount();
                     }),
                 );
@@ -144,6 +167,7 @@ fn reload_list(spec: crate::state::EntitySpec, ls: &crate::state::ListState) {
             Err(e) => {
                 ls.loaded.inner().set(Some(Err(e)));
                 ls.busy.inner().set(false);
+                st.set_busy(false);
                 crate::request_remount();
             }
         }),
@@ -151,7 +175,7 @@ fn reload_list(spec: crate::state::EntitySpec, ls: &crate::state::ListState) {
 }
 
 /// 加载更多：filter 态不分页（对齐 Dioxus 版）。
-fn load_more_list(spec: crate::state::EntitySpec, ls: &crate::state::ListState) {
+fn load_more_list(state: &AppState, spec: crate::state::EntitySpec, ls: &crate::state::ListState) {
     if ls.busy.get() || ls.filtered.get() {
         return;
     }
@@ -161,7 +185,9 @@ fn load_more_list(spec: crate::state::EntitySpec, ls: &crate::state::ListState) 
     }
     let ls2 = ls.clone();
     ls2.busy.inner().set(true);
+    state.set_busy(true);
     crate::request_remount();
+    let st = state.clone();
     crate::api::list_entity(
         spec.entity,
         from,
@@ -175,6 +201,7 @@ fn load_more_list(spec: crate::state::EntitySpec, ls: &crate::state::ListState) 
                 ls2.loaded_count.inner().set(from + n);
             }
             ls2.busy.inner().set(false);
+            st.set_busy(false);
             crate::request_remount();
         }),
     );
@@ -183,7 +210,7 @@ fn load_more_list(spec: crate::state::EntitySpec, ls: &crate::state::ListState) 
 /// 应用筛选：任一输入非空即发 filter；全空回到全量列表。
 fn apply_list_filters(
     spec: crate::state::EntitySpec,
-    _state: &AppState,
+    state: &AppState,
     ls: &crate::state::ListState,
 ) {
     if ls.busy.get() {
@@ -196,7 +223,7 @@ fn apply_list_filters(
     if id.is_empty() && name.is_empty() && a.is_empty() && b.is_empty() {
         ls.loaded.inner().set(None);
         crate::request_remount();
-        reload_list(spec, ls);
+        reload_list(state, spec, ls);
         return;
     }
     let mut packages: Vec<serde_json::Value> = Vec::new();
@@ -224,7 +251,9 @@ fn apply_list_filters(
     ls2.busy.inner().set(true);
     ls2.err.inner().set(None);
     let entity = spec.entity;
+    state.set_busy(true);
     crate::request_remount();
+    let st = state.clone();
     crate::api::filter_entity(
         entity,
         serde_json::to_string(&packages).unwrap_or_default(),
@@ -243,92 +272,126 @@ fn apply_list_filters(
                 }
             }
             ls2.busy.inner().set(false);
+            st.set_busy(false);
             crate::request_remount();
         }),
     );
 }
 
 /// 重置筛选：清输入并回全量列表。
-fn reset_list_filters(spec: crate::state::EntitySpec, ls: &crate::state::ListState) {
+fn reset_list_filters(
+    spec: crate::state::EntitySpec,
+    state: &AppState,
+    ls: &crate::state::ListState,
+) {
     ls.f_id.inner().set(String::new());
     ls.f_name.inner().set(String::new());
     ls.f_a.inner().set(String::new());
     ls.f_b.inner().set(String::new());
     ls.loaded.inner().set(None);
     crate::request_remount();
-    reload_list(spec, ls);
+    reload_list(state, spec, ls);
 }
 
+/// 重新读取全局配置（Dioxus `reload_global_config`）：失败只记下原因并提示，
+/// 不自动重试——用户点「重新读取配置」才会再发。
 fn reload_config(state: &AppState) {
     let cfg = state.config.clone();
+    if state.busy.get() || cfg.loading.get() {
+        return;
+    }
+    cfg.loading.inner().set(true);
+    cfg.load_error.inner().set(None);
+    state.set_busy(true);
+    let st = state.clone();
     crate::api::get_global_config(Box::new(move |result| {
         // 回调跑在 promise 线程：信号只写内部值，重挂必须在这里请求——
         // 发请求后同步请求重挂是没有意义的（数据还没回来）。
         match result {
             Ok(config) => {
-                let pretty = serde_json::to_string_pretty(&config).unwrap_or_default();
-                cfg.saved_json.inner().set(pretty.clone());
-                cfg.draft.inner().set(pretty);
-                cfg.loaded.inner().set(Some(Ok(())));
+                finish_config_load(&cfg, &config);
+                crate::state::show_toast_silent(
+                    &cfg,
+                    ToastKind::Info,
+                    "全局配置已重新加载".to_string(),
+                );
             }
             Err(e) => {
-                cfg.loaded.inner().set(Some(Err(e)));
+                cfg.loading.inner().set(false);
+                cfg.load_error.inner().set(Some(e.clone()));
+                crate::state::show_toast_silent(
+                    &cfg,
+                    ToastKind::Error,
+                    format!("读取全局配置失败: {e}"),
+                );
             }
         }
+        st.set_busy(false);
         crate::request_remount();
     }));
 }
 
-/// 保存：本地先校验 JSON 合法性。
+/// 用服务端给的配置同时刷新「已保存」与草稿（Dioxus `finish_global_config_load`）。
+fn finish_config_load(cfg: &crate::state::GlobalConfigState, config: &serde_json::Value) {
+    let pretty = serde_json::to_string_pretty(config).unwrap_or_default();
+    cfg.saved_json.inner().set(pretty.clone());
+    cfg.draft.inner().set(pretty);
+    cfg.initialized.inner().set(true);
+    cfg.loading.inner().set(false);
+    cfg.load_error.inner().set(None);
+}
+
+/// 保存全局配置（Dioxus `save_global_config`）：忙或有未保存修改之外不
+/// 发；被拒绝时草稿原样留着等重试；成功后以返回值为准（服务端会规范化）。
 pub fn save_config(state: &AppState) {
     let cfg = state.config.clone();
-    if cfg.saving.get() {
+    if state.busy.get() || !cfg.is_dirty() {
         return;
     }
     let draft = cfg.draft.get();
-    let parsed: Result<serde_json::Value, _> = serde_json::from_str(&draft);
-    let Ok(value) = parsed else {
-        let err = parsed.err().map(|e| e.to_string()).unwrap_or_default();
-        crate::state::show_toast_silent(&cfg, ToastKind::Error, format!("JSON 无效：{err}"));
+    let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&draft) else {
+        let err = "配置内容不是合法 JSON".to_string();
+        crate::state::show_toast_silent(&cfg, ToastKind::Error, err);
         crate::request_remount();
         return;
     };
-    let serialized = value.to_string();
-    cfg.saving.inner().set(true);
-    crate::request_remount();
+    let serialized = parsed.to_string();
+    cfg.loading.inner().set(true);
+    state.set_busy(true);
     let st = state.clone();
     crate::api::set_global_config(
         serialized,
         Box::new(move |result| {
             match result {
                 Ok(saved) => {
-                    let pretty = serde_json::to_string_pretty(&saved).unwrap_or_default();
-                    let cfg = st.config.clone();
-                    cfg.saved_json.inner().set(pretty.clone());
-                    cfg.draft.inner().set(pretty);
+                    finish_config_load(&cfg, &saved);
                     crate::state::show_toast_silent(
                         &cfg,
                         ToastKind::Success,
-                        "配置已保存".to_string(),
+                        "全局配置已保存".to_string(),
                     );
                 }
                 Err(e) => {
+                    cfg.loading.inner().set(false);
                     crate::state::show_toast_silent(
-                        &st.config,
+                        &cfg,
                         ToastKind::Error,
-                        format!("保存失败：{e}"),
+                        format!("保存全局配置失败: {e}"),
                     );
                 }
             }
-            // promise 线程收尾：复位守卫并请求重挂（成功/失败都到这里）。
-            st.config.saving.inner().set(false);
+            st.set_busy(false);
             crate::request_remount();
         }),
     );
 }
 
+/// 恢复已保存版本（Dioxus `reset_global_config_to_saved`）。
 pub fn reset_config(state: &AppState) {
     let cfg = state.config.clone();
+    if !cfg.initialized.get() || cfg.loading.get() {
+        return;
+    }
     let saved = cfg.saved_json.get();
     cfg.draft.inner().set(saved);
     crate::request_remount();
@@ -353,7 +416,6 @@ pub fn render_route(state: &AppState) -> VNode {
     ensure_loaded(state);
     Admin(AdminProps {
         state: Some(Box::new(state.clone())),
-        ..Default::default()
     })
 }
 
@@ -413,101 +475,133 @@ fn relogin_modal() -> VNode {
 
 fn global_config_page(st: &AppState) -> VNode {
     let cfg = st.config.clone();
-    let cf = st.config_form.clone();
-    let load_state = cfg.loaded.get();
-    let draft = cfg.draft.get();
+    let boot = st.shell.boot.clone();
+    let busy = st.busy.get();
+    let initialized = cfg.initialized.get();
+    let loading = cfg.loading.get();
     let dirty = cfg.is_dirty();
-    let saving = cfg.saving.get();
-    let raw_mode = cf.raw_mode.get();
+    let load_error = cfg.load_error.get();
 
-    let body = match &load_state {
-        None => hk::spinner(),
-        Some(Err(e)) => {
-            let msg = format!("加载失败：{e}");
-            let reload_state = st.clone();
-            rsx! {
-                div { class: "adm-config-failed",
-                    {hk::alert(AlertVariant::Error, &msg)}
-                    {hk::button("重新加载", ButtonVariant::Secondary, ButtonSize::Sm, false, move || {
-                        reload_state.config.loaded.inner().set(None);
-                        crate::request_remount();
-                        ensure_loaded(&reload_state);
-                    })}
-                }
+    // ---- 顶部信息卡 ----
+    let plugin_version = if boot.plugin_version.is_empty() {
+        "—".to_string()
+    } else {
+        boot.plugin_version.clone()
+    };
+    let dirty_label = if dirty { "是" } else { "否" };
+    let cargo_version = env!("CARGO_PKG_VERSION");
+    let meta = rsx! {
+        div { class: "admin-card config-meta-grid",
+            div { class: "meta-item",
+                span { class: "meta-label", "运行模式" }
+                strong { "WebAssembly" }
             }
-        }
-        Some(Ok(())) => {
-            let mode_label = if raw_mode {
-                "切换到表单"
-            } else {
-                "切换到原始 JSON"
-            };
-            let content = if raw_mode {
-                let rows = draft.lines().count().clamp(4, 30) as u32;
-                // 原始 JSON 也是一份 hikari Textarea。它不收 id，`cfg-raw-json`
-                // 落在包着它的那层上，选择器按 `data-hk-field` 找里面的多行框。
-                let draft_state = st.clone();
-                let area = Textarea(TextareaProps {
-                    model_value: draft.clone(),
-                    rows,
-                    oninput: Some(EventHandler::new(move |_inserted: String| {
-                        // 整值从 DOM 读：事件的 data 只是本次插入的片段。
-                        if let Some(text) = hk::dom_value("[data-hk-field=\"cfg-raw-json\"] textarea") {
-                            draft_state.config.draft.inner().set(text);
-                            crate::request_remount();
-                        }
-                    })),
-                    ..Default::default()
-                });
-                rsx! {
-                    div {
-                        id: "cfg-raw-json",
-                        class: "adm-editor-field adm-editor-wide",
-                        "data-hk-field": "cfg-raw-json",
-                        ..vec![area]
-                    }
-                }
-            } else {
-                config_form_body(st)
-            };
-            let rawmode_state = st.clone();
-            let save_state = st.clone();
-            let reset_state = st.clone();
-            let toolbar: Vec<VNode> = vec![
-                hk::button(mode_label, ButtonVariant::Secondary, ButtonSize::Sm, saving, move || {
-                    toggle_config_raw_mode(&rawmode_state)
-                }),
-                hk::button("保存配置", ButtonVariant::Primary, ButtonSize::Sm, !dirty || saving, move || {
-                    save_config(&save_state)
-                }),
-                hk::button("重置修改", ButtonVariant::Ghost, ButtonSize::Sm, !dirty || saving, move || {
-                    reset_config(&reset_state)
-                }),
-            ];
-            let status = if saving {
-                "保存中…"
-            } else if dirty {
-                "有未保存修改"
-            } else {
-                "与已保存版本一致"
-            };
-            let status_tone = if dirty { " adm-config-state-dirty" } else { "" };
-            rsx! {
-                div { class: "adm-config-page-body",
-                    div { class: "adm-config-toolbar",
-                        span { class: format!("adm-config-state{status_tone}"), "{status}" }
-                        div { class: "hk-button-row", ..toolbar }
-                    }
-                    ..vec![content]
-                }
+            div { class: "meta-item",
+                span { class: "meta-label", "插件版本" }
+                strong { "{plugin_version}" }
+            }
+            div { class: "meta-item",
+                span { class: "meta-label", "Cargo 版本" }
+                strong { "{cargo_version}" }
+            }
+            div { class: "meta-item",
+                span { class: "meta-label", "UI 框架" }
+                strong { "tairitsu + hikari" }
+            }
+            div { class: "meta-item",
+                span { class: "meta-label", "平台" }
+                strong { "WebAssembly" }
+            }
+            div { class: "meta-item",
+                span { class: "meta-label", "未保存更改" }
+                strong { "{dirty_label}" }
             }
         }
     };
 
-    let parts: Vec<VNode> = vec![hk::page_header("全局配置", None, Vec::new()), body];
+    // ---- 读取失败：一条带「重新读取配置」的横幅，不自动重试 ----
+    let error_card = match load_error {
+        Some(error) => {
+            let reload_state = st.clone();
+            rsx! {
+                div { class: "admin-card", "role": "alert",
+                    p { {format!("读取配置失败：{error}")} }
+                    p { "请重新读取配置，成功后才能编辑或保存。" }
+                    {crate::dx::btn("重新读取配置", "admin-btn--primary", busy, None, move || {
+                        reload_config(&reload_state)
+                    })}
+                }
+            }
+        }
+        None => VNode::empty(),
+    };
+
+    // ---- 分节表单：没成功读过一次配置前整块禁用 ----
+    let form_disabled = busy || !initialized;
+    let sections = config_form_sections(st);
+    let form = rsx! {
+        fieldset {
+            class: "admin-config-grid",
+            style: "border:0;margin:0;padding:0;min-width:0;",
+            disabled: form_disabled,
+            ..sections
+        }
+    };
+
+    // ---- 底部：配置状态 + 恢复 / 保存 ----
+    let status = if loading {
+        "处理中"
+    } else if !initialized {
+        "尚未成功读取"
+    } else if dirty {
+        "有未保存修改"
+    } else {
+        "已同步"
+    };
+    let reset_state = st.clone();
+    let save_state = st.clone();
+    let dock = rsx! {
+        div { class: "admin-list-bottom-dock",
+            div { class: "admin-list-bottom-dock__status",
+                div { class: "admin-list-bottom-dock__summary",
+                    span { class: "admin-list-status-bar__item",
+                        span { class: "admin-list-status-bar__label", "配置状态" }
+                        strong { class: "admin-list-status-bar__value", "{status}" }
+                    }
+                }
+            }
+            div { class: "admin-list-bottom-dock__actions",
+                {crate::dx::icon_button(
+                    MdiIcon::SwapHorizontal,
+                    "恢复已保存版本",
+                    busy || !initialized || !dirty,
+                    crate::dx::IconBtnSize::Default,
+                    None,
+                    move || reset_config(&reset_state),
+                )}
+                {crate::dx::icon_button(
+                    MdiIcon::Check,
+                    "保存配置",
+                    busy || !initialized || !dirty,
+                    crate::dx::IconBtnSize::Default,
+                    None,
+                    move || save_config(&save_state),
+                )}
+            }
+        }
+    };
+
     rsx! {
         section { class: "admin-page admin-config-page",
-            ..parts
+            div { class: "admin-page-header",
+                div {
+                    h2 { "全局配置" }
+                }
+            }
+            {meta}
+            {error_card}
+            {form}
+            {dock}
         }
     }
 }
@@ -558,38 +652,15 @@ fn edit_delete(
     ]
 }
 
-/// 用户行的三个操作：给宠物 / 给物品 / 管理（用户明细）。
-fn user_actions(st: &AppState, id: &str) -> Vec<crate::hk::HkAction> {
-    let uid: u64 = id.parse().unwrap_or(0);
-    let poke_state = st.clone();
-    let item_state = st.clone();
-    let drill_state = st.clone();
-    vec![
-        crate::hk::HkAction::new("给宠物", ButtonVariant::Secondary, move || {
-            open_grant(&poke_state, uid, "pokemon")
-        })
-        .icon(MdiIcon::CubeOutline),
-        crate::hk::HkAction::new("给物品", ButtonVariant::Secondary, move || {
-            open_grant(&item_state, uid, "item")
-        })
-        .icon(MdiIcon::Package),
-        crate::hk::HkAction::new("管理", ButtonVariant::Primary, move || {
-            open_drill(&drill_state, uid)
-        })
-        .icon(MdiIcon::Account),
-    ]
-}
-
 /// 某张表某一行的操作（行操作菜单的内容）。`route` 决定是哪张表。
+///
+/// 用户 / 进化 / 技能 / 效果四张表对齐 Dioxus 版：行自己可点击、操作在行内，
+/// 不走行操作菜单（见 `dx_table_page`）。
 pub fn route_row_actions(st: &AppState, route: AdminRoute, id: &str) -> Vec<crate::hk::HkAction> {
     match route {
         AdminRoute::PokemonData => edit_delete(st, "pk", id, open_pokemon_edit),
         AdminRoute::ItemData => edit_delete(st, "it", id, open_item_edit),
         AdminRoute::MapData => edit_delete(st, "mp", id, open_map_edit),
-        AdminRoute::EvolutionData => edit_delete(st, "ev", id, open_evolution_edit),
-        AdminRoute::SkillType => edit_delete(st, "sk", id, open_skill_edit),
-        AdminRoute::EffectData => edit_delete(st, "ef", id, open_effect_edit),
-        AdminRoute::UserData => user_actions(st, id),
         _ => Vec::new(),
     }
 }
@@ -615,6 +686,7 @@ fn pokemon_data_page(st: &AppState) -> VNode {
         &st.pokemon,
         "pk",
         &shape,
+        "新增宠物",
         Some(on_new),
     );
     rsx! {
@@ -636,7 +708,11 @@ fn pokemon_cells(item: &serde_json::Value) -> Vec<String> {
     let kind_text = if kinds.is_empty() {
         "—".to_string()
     } else {
-        kinds.iter().map(|k| kind_name(k)).collect::<Vec<_>>().join("/")
+        kinds
+            .iter()
+            .map(|k| kind_name(k))
+            .collect::<Vec<_>>()
+            .join("/")
     };
     let cost_text = if json_bool(item, "is_selling") {
         json_u64(item, "cost").to_string()
@@ -688,6 +764,7 @@ fn item_data_page(st: &AppState) -> VNode {
         &st.item,
         "it",
         &shape,
+        "新增道具",
         Some(on_new),
     );
     rsx! {
@@ -717,7 +794,11 @@ fn item_cells(item: &serde_json::Value) -> Vec<String> {
         })
         .unwrap_or_else(|| "—".to_string());
     let price = json_u64(item, "price").to_string();
-    let selling = if json_bool(item, "is_selling") { "是" } else { "否" };
+    let selling = if json_bool(item, "is_selling") {
+        "是"
+    } else {
+        "否"
+    };
     let desc = json_str(item, "description");
     let desc_short = if desc.chars().count() > 16 {
         let cut: String = desc.chars().take(16).collect();
@@ -766,6 +847,7 @@ fn map_data_page(st: &AppState) -> VNode {
         &st.map,
         "mp",
         &shape,
+        "新增地图",
         Some(on_new),
     );
     rsx! {
@@ -780,12 +862,20 @@ fn map_cells(item: &serde_json::Value) -> Vec<String> {
     let id = row_id(item);
     let name = json_str(item, "name");
     let area = area_name(&json_str(item, "area_type")).to_string();
-    let enabled_text = if json_bool(item, "is_enabled") { "启用" } else { "停用" };
+    let enabled_text = if json_bool(item, "is_enabled") {
+        "启用"
+    } else {
+        "停用"
+    };
     let min_lv = json_u64(item, "min_level");
     let max_lv = json_u64(item, "max_level");
     let range_text = format!("Lv.{min_lv} ~ Lv.{max_lv}");
     let min_quality = json_u64(item, "min_quality");
-    let quality_text = if min_quality > 0 { min_quality.to_string() } else { "—".to_string() };
+    let quality_text = if min_quality > 0 {
+        min_quality.to_string()
+    } else {
+        "—".to_string()
+    };
     // mode 是扁平字符串："wild"/"boss"/"hybrid"
     let mode_label = match json_str(item, "mode").as_str() {
         "wild" => "野生".to_string(),
@@ -803,72 +893,56 @@ fn map_cells(item: &serde_json::Value) -> Vec<String> {
         quality_text,
     ]
 }
-/// 用户数据页：行渲染进公共壳（用户不从这里新建，所以没有「新增」）。
+
+/// 用户数据页：Dioxus 版式（可点击的用户行 + 下钻弹窗），见 `user_data.rs`。
 fn user_data_page(st: &AppState) -> VNode {
-    let shape = crate::list_page::TableShape {
-        columns: &["UID", "用户名", "胜", "输", "金钱", "经验", "宠物", "物品"],
-        key: Box::new(row_id),
-        cells: Box::new(user_cells),
-        actions: Box::new(|st, id| route_row_actions(st, AdminRoute::UserData, id)),
-    };
-    let page = crate::list_page::entity_list_page(
-        st,
-        crate::state::USER_SPEC,
-        &st.user,
-        "us",
-        &shape,
-        None,
-    );
-    rsx! {
-        div {
-            ..vec![page, grant_modal(st), user_drill_modal(st)]
-        }
-    }
+    crate::user_data::page(st)
 }
 
-/// 用户行：UID / 用户名 / 胜 / 输 / 金钱 / 经验 / 宠物数 / 物品数。
-fn user_cells(item: &serde_json::Value) -> Vec<String> {
-    let id = row_id(item);
-    let name = json_str(item, "name");
-    let win = json_u64(item, "win_count").to_string();
-    let lose = json_u64(item, "lose_count").to_string();
-    let money = json_u64(item, "money").to_string();
-    let exp = json_u64(item, "experience").to_string();
-    let list_len = |key: &str| -> String {
-        item.get(key)
-            .and_then(|l| l.as_array())
-            .map(|a| a.len())
-            .unwrap_or(0)
-            .to_string()
-    };
-    vec![
-        id,
-        name,
-        win,
-        lose,
-        money,
-        exp,
-        list_len("pokemon_list"),
-        list_len("item_list"),
-    ]
-}
-/// 进化链数据页：name 槽位=进化来源、a 槽位=进化目标。
+/// 进化链数据页：Dioxus 版式，行可点击（点行 = 打开编辑器）。
 fn evolution_data_page(st: &AppState) -> VNode {
-    let shape = crate::list_page::TableShape {
+    let shape = crate::list_page::DxTableShape {
         columns: &["ID", "进化来源", "进化目标", "条件", "道具", "优先级"],
-        key: Box::new(row_id),
-        cells: Box::new(evolution_cells),
-        actions: Box::new(|st, id| route_row_actions(st, AdminRoute::EvolutionData, id)),
+        kind: "evolution",
+        empty_hint: None,
+        rows: Box::new(|st: &AppState| {
+            st.evolution
+                .rows
+                .get()
+                .iter()
+                .map(|item| {
+                    let id = json_u64(item, "id");
+                    let cells: Vec<String> = evolution_cells(item);
+                    let edit_state = st.clone();
+                    rsx! {
+                        tr {
+                            class: "admin-table-row--clickable",
+                            onclick: move |_: tairitsu_vdom::MouseEvent| {
+                                open_evolution_edit(&edit_state, id)
+                            },
+                            ..cells
+                                .into_iter()
+                                .map(|text| {
+                                    rsx! {
+                                        td { "{text}" }
+                                    }
+                                })
+                                .collect::<Vec<VNode>>()
+                        }
+                    }
+                })
+                .collect::<Vec<VNode>>()
+        }),
     };
     let new_state = st.clone();
     let on_new: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || open_evolution_new(&new_state));
-    let page = crate::list_page::entity_list_page(
+    let page = crate::list_page::dx_table_page(
         st,
         crate::state::EVOLUTION_SPEC,
         &st.evolution,
-        "ev",
-        &shape,
-        Some(on_new),
+        "evolution",
+        shape,
+        Some(("新增规则", on_new)),
     );
     rsx! {
         div {
@@ -900,27 +974,81 @@ fn evolution_cells(item: &serde_json::Value) -> Vec<String> {
     let condition = json_str(item, "condition");
     let priority = json_u64(item, "priority").to_string();
     let item_name = json_str(item, "item_name");
-    let item_hint = if item_name.is_empty() { "—".to_string() } else { item_name };
+    let item_hint = if item_name.is_empty() {
+        "—".to_string()
+    } else {
+        item_name
+    };
     vec![id, source, target, condition, item_hint, priority]
 }
 
-/// 技能数据页：行渲染进公共壳。
+/// 技能数据页：Dioxus 版式（行可点击；名称是一个 `skill-edit-{id}` 按钮）。
 fn skill_data_page(st: &AppState) -> VNode {
-    let shape = crate::list_page::TableShape {
-        columns: &["ID", "名称", "描述", "等级限制", "次数", "可学种族数"],
-        key: Box::new(row_id),
-        cells: Box::new(skill_cells),
-        actions: Box::new(|st, id| route_row_actions(st, AdminRoute::SkillType, id)),
+    let shape = crate::list_page::DxTableShape {
+        columns: &["ID", "名称", "最低等级", "充能次数", "可用种族数"],
+        kind: "skill",
+        empty_hint: None,
+        rows: Box::new(|st: &AppState| {
+            st.skill
+                .rows
+                .get()
+                .iter()
+                .map(|item| {
+                    let id = json_u64(item, "id");
+                    let name = json_str(item, "name");
+                    let level = json_u64(item, "min_level_limit").to_string();
+                    let uses = json_u64(item, "use_times_limit").to_string();
+                    let species_count = item
+                        .get("available_pokemons")
+                        .and_then(|l| l.as_array())
+                        .map(|a| a.len())
+                        .unwrap_or(0)
+                        .to_string();
+                    let edit_state = st.clone();
+                    let name_edit_state = st.clone();
+                    let id_text = id.to_string();
+                    let row_testid = format!("skill-row-{id}");
+                    let edit_testid = format!("skill-edit-{id}");
+                    let edit_label = format!("编辑技能 {id}");
+                    rsx! {
+                        tr {
+                            class: "admin-table-row--clickable",
+                            "data-testid": row_testid.as_str(),
+                            onclick: move |_: tairitsu_vdom::MouseEvent| {
+                                open_skill_edit(&edit_state, id)
+                            },
+                            td { "{id_text}" }
+                            td {
+                                button {
+                                    class: "admin-btn",
+                                    "type": "button",
+                                    "data-testid": edit_testid.as_str(),
+                                    "aria-label": edit_label.as_str(),
+                                    onclick: move |event: tairitsu_vdom::MouseEvent| {
+                                        event.stop_propagation();
+                                        open_skill_edit(&name_edit_state, id)
+                                    },
+                                    "{name}"
+                                }
+                            }
+                            td { "{level}" }
+                            td { "{uses}" }
+                            td { "{species_count}" }
+                        }
+                    }
+                })
+                .collect::<Vec<VNode>>()
+        }),
     };
     let new_state = st.clone();
     let on_new: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || open_skill_new(&new_state));
-    let page = crate::list_page::entity_list_page(
+    let page = crate::list_page::dx_table_page(
         st,
         crate::state::SKILL_SPEC,
         &st.skill,
-        "sk",
-        &shape,
-        Some(on_new),
+        "skill",
+        shape,
+        Some(("新增技能", on_new)),
     );
     rsx! {
         div {
@@ -929,73 +1057,44 @@ fn skill_data_page(st: &AppState) -> VNode {
     }
 }
 
-/// 技能行：ID / 名称 / 描述 / 等级限制 / 次数 / 可学种族数。
-fn skill_cells(item: &serde_json::Value) -> Vec<String> {
-    let id = row_id(item);
-    let name = json_str(item, "name");
-    let desc = json_str(item, "description");
-    let desc_short = if desc.chars().count() > 18 {
-        let cut: String = desc.chars().take(18).collect();
-        format!("{cut}…")
-    } else {
-        desc
-    };
-    let level = json_u64(item, "min_level_limit").to_string();
-    let uses = json_u64(item, "use_times_limit").to_string();
-    // available_pokemons 是种族 ID 数组，只显示数量。
-    let species_count = item
-        .get("available_pokemons")
-        .and_then(|l| l.as_array())
-        .map(|a| a.len())
-        .unwrap_or(0)
-        .to_string();
-    vec![id, name, desc_short, level, uses, species_count]
-}
-
-/// 效果数据页：服务端无 filter 端点，只 list/count + 分页。
+/// 效果数据页：Dioxus 版式（类型化参数编辑器 + 带 testid 的行操作），
+/// 见 `effect_data.rs`。
 fn effect_data_page(st: &AppState) -> VNode {
-    let shape = crate::list_page::TableShape {
-        columns: &["ID", "效果码", "类型", "钩子", "版本", "描述"],
-        key: Box::new(row_id),
-        cells: Box::new(effect_cells),
-        actions: Box::new(|st, id| route_row_actions(st, AdminRoute::EffectData, id)),
-    };
-    let new_state = st.clone();
-    let on_new: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || open_effect_new(&new_state));
-    let page = crate::list_page::entity_list_page(
-        st,
-        crate::state::EFFECT_SPEC,
-        &st.effect,
-        "ef",
-        &shape,
-        Some(on_new),
-    );
-    rsx! {
-        div {
-            ..vec![page, effect_editor_modal(st)]
-        }
-    }
+    crate::effect_data::page(st)
 }
 
-/// 效果行：ID / 效果码 / 类型 / 钩子 / 版本 / 描述。
-fn effect_cells(item: &serde_json::Value) -> Vec<String> {
-    let id = row_id(item);
-    let code = json_str(item, "code");
-    let kind = json_str(item, "kind");
-    let version = json_u64(item, "version").to_string();
-    let hooks = item
-        .get("hooks")
-        .and_then(|h| h.as_array())
-        .map(|a| a.iter().filter_map(|x| x.as_str()).collect::<Vec<_>>().join(", "))
-        .unwrap_or_default();
-    let desc = json_str(item, "description");
-    let desc_short = if desc.chars().count() > 20 {
-        let cut: String = desc.chars().take(20).collect();
-        format!("{cut}…")
-    } else {
-        desc
-    };
-    vec![id, code, kind, hooks, version, desc_short]
+// ---------------------------------------------------------------------------
+// 编辑器保存的公共收尾
+// ---------------------------------------------------------------------------
+
+/// 编辑器保存成功后的收尾（对齐 Dioxus 各页 `save_*_payload`）：关弹窗，
+/// 把服务端返回的记录就地写回列表（新增插到最前、总数 +1，编辑原位替换），
+/// 不整表重载；提示文案由调用方按 Dioxus 的句子给。
+pub fn finish_entity_save(
+    ls: &crate::state::ListState,
+    is_new: bool,
+    saved: serde_json::Value,
+    new_text: impl Fn(u64) -> String,
+    edit_text: impl Fn(u64) -> String,
+) {
+    let mut rows = ls.rows.get();
+    let id = json_u64(&saved, "id");
+    if is_new {
+        rows.insert(0, saved);
+        ls.total.inner().set(ls.total.get() + 1);
+        ls.loaded_count.inner().set(ls.loaded_count.get() + 1);
+        crate::state::push_toast(ToastKind::Success, new_text(id));
+    } else if let Some(pos) = rows.iter().position(|row| json_u64(row, "id") == id) {
+        rows[pos] = saved;
+        crate::state::push_toast(ToastKind::Success, edit_text(id));
+    }
+    ls.rows.inner().set(rows);
+}
+
+/// 编辑器保存失败：弹窗留着、草稿不动，错误既写在弹窗里也弹一条错误提示
+/// （浏览器回归按 `.admin-toast--error` 读服务端给的原因）。
+pub fn entity_save_failed(error_text: &str) {
+    crate::state::push_toast(ToastKind::Error, error_text.to_string());
 }
 
 // ---------------------------------------------------------------------------
@@ -1011,28 +1110,6 @@ const STAT_KEYS: [&str; 6] = [
     "speed",
 ];
 const STAT_LABELS: [&str; 6] = ["HP", "攻击", "防御", "特攻", "特防", "速度"];
-
-/// 宠物实例编辑器里个体 / 努力 / 装备三组数字字段的 DOM 键。
-///
-/// 这些格子在循环里生成，`hk::text_field` 的键是 `&'static str`，所以按
-/// 下标列成表；状态里的字段名仍是 `stat:i` / `base:i` / `armor:i`。
-const STAT_FIELD_KEYS: [&str; 6] = [
-    "ipe-stat-0",
-    "ipe-stat-1",
-    "ipe-stat-2",
-    "ipe-stat-3",
-    "ipe-stat-4",
-    "ipe-stat-5",
-];
-const BASE_FIELD_KEYS: [&str; 6] = [
-    "ipe-base-0",
-    "ipe-base-1",
-    "ipe-base-2",
-    "ipe-base-3",
-    "ipe-base-4",
-    "ipe-base-5",
-];
-const ARMOR_FIELD_KEYS: [&str; 4] = ["ipe-armor-0", "ipe-armor-1", "ipe-armor-2", "ipe-armor-3"];
 
 /// 打开新增弹窗（默认骨架）。
 pub fn open_pokemon_new(state: &AppState) {
@@ -1119,9 +1196,7 @@ pub fn open_pokemon_edit(state: &AppState, id: u64) {
     ed.kind2
         .inner()
         .set(kinds.get(1).map(|k| to_cn(k)).unwrap_or_default());
-    ed.is_legendary
-        .inner()
-        .set(json_bool(&row, "is_legendary"));
+    ed.is_legendary.inner().set(json_bool(&row, "is_legendary"));
     // 未覆盖字段原样保留（避免保存时丢数据）。
     let extra = serde_json::json!({
         "sex_weight": row.get("sex_weight").cloned().unwrap_or(serde_json::Value::Null),
@@ -1207,9 +1282,7 @@ pub fn submit_pokemon_editor(state: &AppState) {
     let extra: serde_json::Value = match serde_json::from_str(&ed.extra_json.get()) {
         Ok(v) => v,
         Err(e) => {
-            ed.err
-                .inner()
-                .set(Some(format!("扩展字段 JSON 无效：{e}")));
+            ed.err.inner().set(Some(format!("扩展字段 JSON 无效：{e}")));
             crate::request_remount();
             return;
         }
@@ -1226,9 +1299,7 @@ pub fn submit_pokemon_editor(state: &AppState) {
         return;
     }
     if base.iter().any(|s| parse_num(s) > 3) {
-        ed.err
-            .inner()
-            .set(Some("初始努力值必须在 0-3".to_string()));
+        ed.err.inner().set(Some("初始努力值必须在 0-3".to_string()));
         crate::request_remount();
         return;
     }
@@ -1242,9 +1313,9 @@ pub fn submit_pokemon_editor(state: &AppState) {
     // 属性 1 必填：服务端会把 null 写进 xs 列（translate_kind_id_to_chinese_kind
     // 的 default 分支返回 null），落库后该宠物无法按属性筛选。
     if kind_code(&ed.kind1.get()).is_null() {
-        ed.err
-            .inner()
-            .set(Some("属性 1 必须是合法中文属性名（如 火/水/电）".to_string()));
+        ed.err.inner().set(Some(
+            "属性 1 必须是合法中文属性名（如 火/水/电）".to_string(),
+        ));
         crate::request_remount();
         return;
     }
@@ -1298,6 +1369,10 @@ pub fn submit_pokemon_editor(state: &AppState) {
         }
     }
     let editing = ed.editing_id.get();
+    let is_new = editing.is_none();
+    if state.busy.get() {
+        return;
+    }
     if let Some(id) = editing {
         if let Some(obj) = payload.as_object_mut() {
             obj.insert("id".to_string(), serde_json::json!(id));
@@ -1306,23 +1381,30 @@ pub fn submit_pokemon_editor(state: &AppState) {
     let body = payload.to_string();
     ed.saving.inner().set(true);
     ed.err.inner().set(None);
+    state.set_busy(true);
     crate::request_remount();
     let st = state.clone();
     let on_done: Box<dyn FnOnce(Result<serde_json::Value, String>)> = Box::new(move |result| {
         let ed = st.pokemon_editor.clone();
         match result {
-            Ok(_) => {
+            Ok(saved) => {
                 ed.open.inner().set(false);
                 ed.saving.inner().set(false);
-                // 刷新列表（mock 信号复位后由 ensure_loaded 重新拉取）。
-                st.pokemon.loaded.inner().set(None);
-                st.pokemon.rows.inner().set(Vec::new());
+                finish_entity_save(
+                    &st.pokemon,
+                    is_new,
+                    saved,
+                    |id| format!("已新增宠物 #{id}"),
+                    |id| format!("宠物 #{id} 已更新"),
+                );
+                st.set_busy(false);
                 crate::request_remount();
-                reload_list(crate::state::POKEMON_SPEC, &st.pokemon);
             }
             Err(e) => {
                 ed.saving.inner().set(false);
                 ed.err.inner().set(Some(format!("保存失败：{e}")));
+                entity_save_failed(&format!("保存宠物失败: {e}"));
+                st.set_busy(false);
                 crate::request_remount();
             }
         }
@@ -1377,7 +1459,12 @@ fn pokemon_editor_modal(st: &AppState) -> VNode {
     let err = ed.err.get();
     let stat = ed.stat.get();
     let base = ed.base.get();
-    let save_label = if saving { "保存中..." } else { "保存" };
+    // Dioxus 的 save_text：新增是「创建记录」，编辑是「保存修改」；提交中只禁用不改文案。
+    let save_label = if editing.is_some() {
+        "保存修改"
+    } else {
+        "创建记录"
+    };
 
     let set: crate::hk::Setter = set_pokemon_editor_text;
     let mut stat_inputs: Vec<VNode> = Vec::new();
@@ -1624,18 +1711,24 @@ pub fn open_item_edit(state: &AppState, id: u64) {
     ed.tag_kind.inner().set(kind);
     ed.tag_value.inner().set(value);
     let limits = row.get("limits").cloned().unwrap_or_default();
-    ed.min_level
-        .inner()
-        .set(limits.get("min_level").and_then(|v| v.as_u64()).unwrap_or(0).to_string());
+    ed.min_level.inner().set(
+        limits
+            .get("min_level")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0)
+            .to_string(),
+    );
     // kind_require 是英文 id（服务端 translate_chinese_kind_to_kind_id 的产物）
     let kind_req = limits
         .get("kind_require")
         .and_then(|v| v.as_str())
         .unwrap_or("");
     let cn = kind_name(kind_req);
-    ed.kind_require
-        .inner()
-        .set(if cn == "？" { String::new() } else { cn.to_string() });
+    ed.kind_require.inner().set(if cn == "？" {
+        String::new()
+    } else {
+        cn.to_string()
+    });
     let effects = row.get("effects").cloned().unwrap_or_default();
     ed.effects.inner().set(std::array::from_fn(|i| {
         effects
@@ -1701,21 +1794,18 @@ pub fn submit_item_editor(state: &AppState) {
     // 提前拦住能给出更清楚的原因。
     let tag_kind = ed.tag_kind.get();
     let tag_value = ed.tag_value.get();
-    if tag_kind == "ball" || tag_kind == "evolution" {
-        if tag_value.trim().parse::<u64>().is_err() {
-            ed.err
-                .inner()
-                .set(Some("该类型需要一个非负整数 ID".to_string()));
-            crate::request_remount();
-            return;
-        }
-    }
-    if tag_kind == "armor"
-        && !matches!(tag_value.trim(), "head" | "necklace" | "weapon" | "armor")
-    {
+    if (tag_kind == "ball" || tag_kind == "evolution") && tag_value.trim().parse::<u64>().is_err() {
         ed.err
             .inner()
-            .set(Some("装备部位必须是 head/necklace/weapon/armor".to_string()));
+            .set(Some("该类型需要一个非负整数 ID".to_string()));
+        crate::request_remount();
+        return;
+    }
+    if tag_kind == "armor" && !matches!(tag_value.trim(), "head" | "necklace" | "weapon" | "armor")
+    {
+        ed.err.inner().set(Some(
+            "装备部位必须是 head/necklace/weapon/armor".to_string(),
+        ));
         crate::request_remount();
         return;
     }
@@ -1758,6 +1848,10 @@ pub fn submit_item_editor(state: &AppState) {
         "effects": serde_json::Value::Object(effects_payload),
     });
     let editing = ed.editing_id.get();
+    let is_new = editing.is_none();
+    if state.busy.get() {
+        return;
+    }
     if let Some(id) = editing {
         if let Some(obj) = payload.as_object_mut() {
             obj.insert("id".to_string(), serde_json::json!(id));
@@ -1766,22 +1860,30 @@ pub fn submit_item_editor(state: &AppState) {
     let body = payload.to_string();
     ed.saving.inner().set(true);
     ed.err.inner().set(None);
+    state.set_busy(true);
     crate::request_remount();
     let st = state.clone();
     let on_done: Box<dyn FnOnce(Result<serde_json::Value, String>)> = Box::new(move |result| {
         let ed = st.item_editor.clone();
         match result {
-            Ok(_) => {
+            Ok(saved) => {
                 ed.open.inner().set(false);
                 ed.saving.inner().set(false);
-                st.item.loaded.inner().set(None);
-                st.item.rows.inner().set(Vec::new());
+                finish_entity_save(
+                    &st.item,
+                    is_new,
+                    saved,
+                    |id| format!("已新增道具 #{id}"),
+                    |id| format!("道具 #{id} 已更新"),
+                );
+                st.set_busy(false);
                 crate::request_remount();
-                reload_list(crate::state::ITEM_SPEC, &st.item);
             }
             Err(e) => {
                 ed.saving.inner().set(false);
                 ed.err.inner().set(Some(format!("保存失败：{e}")));
+                entity_save_failed(&format!("保存道具失败: {e}"));
+                st.set_busy(false);
                 crate::request_remount();
             }
         }
@@ -1817,7 +1919,12 @@ fn item_editor_modal(st: &AppState) -> VNode {
     let effects = ed.effects.get();
     let tag_kind = ed.tag_kind.get();
     let tag_value = ed.tag_value.get();
-    let save_label = if saving { "保存中..." } else { "保存" };
+    // Dioxus 的 save_text：新增是「创建记录」，编辑是「保存修改」；提交中只禁用不改文案。
+    let save_label = if editing.is_some() {
+        "保存修改"
+    } else {
+        "创建记录"
+    };
 
     let set: crate::hk::Setter = set_item_editor_field;
     let kind_options: Vec<(String, String)> = item_tag_kinds()
@@ -1896,7 +2003,16 @@ fn item_editor_modal(st: &AppState) -> VNode {
         toggle_item_editor_selling(&toggle_state)
     });
     let fields: Vec<VNode> = vec![
-        crate::hk::text_field(st, set, "it-name", "name", "名称", ed.name.get(), "text"),
+        crate::hk::text_field_ph(
+            st,
+            set,
+            "it-name",
+            "name",
+            "名称",
+            ed.name.get(),
+            "text",
+            Some("道具名称"),
+        ),
         crate::hk::text_field(
             st,
             set,
@@ -1906,7 +2022,15 @@ fn item_editor_modal(st: &AppState) -> VNode {
             img_name.clone(),
             "text",
         ),
-        crate::hk::text_field(st, set, "it-price", "price", "价格", ed.price.get(), "number"),
+        crate::hk::text_field(
+            st,
+            set,
+            "it-price",
+            "price",
+            "价格",
+            ed.price.get(),
+            "number",
+        ),
         crate::hk::text_field(
             st,
             set,
@@ -2014,9 +2138,7 @@ pub fn open_map_new(state: &AppState) {
     ed.min_quality.inner().set("0".to_string());
     ed.mode.inner().set("wild".to_string());
     ed.experience.inner().set("0".to_string());
-    ed.experience_increase_times
-        .inner()
-        .set("0".to_string());
+    ed.experience_increase_times.inner().set("0".to_string());
     ed.bosses_json.inner().set("[]".to_string());
     ed.err.inner().set(None);
     ed.wild.inner().set(Vec::new());
@@ -2050,9 +2172,11 @@ pub fn open_map_edit(state: &AppState, id: u64) {
         .inner()
         .set(json_u64(&row, "min_quality").to_string());
     let mode = json_str(&row, "mode");
-    ed.mode
-        .inner()
-        .set(if mode.is_empty() { "wild".to_string() } else { mode });
+    ed.mode.inner().set(if mode.is_empty() {
+        "wild".to_string()
+    } else {
+        mode
+    });
     // boss 模式的 experience 在库里是 -1，载荷里已经归零，这里直接用载荷值。
     ed.experience
         .inner()
@@ -2098,7 +2222,9 @@ fn load_wild(state: &AppState, map_id: u64) {
                     ed.wild.inner().set(wild);
                 }
                 Err(e) => {
-                    ed.wild_err.inner().set(Some(format!("野怪列表加载失败：{e}")));
+                    ed.wild_err
+                        .inner()
+                        .set(Some(format!("野怪列表加载失败：{e}")));
                 }
             }
             ed.wild_loading.inner().set(false);
@@ -2206,7 +2332,10 @@ pub fn boss_modal_open(state: &AppState, idx: Option<usize>) {
     match idx {
         Some(i) if i < entries.len() => {
             let e = &entries[i];
-            let attrs = e.get("attributes").cloned().unwrap_or(serde_json::Value::Null);
+            let attrs = e
+                .get("attributes")
+                .cloned()
+                .unwrap_or(serde_json::Value::Null);
             let iv_keys = [
                 "hit_points",
                 "attack",
@@ -2216,10 +2345,7 @@ pub fn boss_modal_open(state: &AppState, idx: Option<usize>) {
                 "speed",
             ];
             let ivs: [String; 6] = std::array::from_fn(|k| {
-                let raw = attrs
-                    .get(iv_keys[k])
-                    .and_then(|v| v.as_u64())
-                    .unwrap_or(0);
+                let raw = attrs.get(iv_keys[k]).and_then(|v| v.as_u64()).unwrap_or(0);
                 raw.to_string()
             });
             let mult = e
@@ -2233,20 +2359,18 @@ pub fn boss_modal_open(state: &AppState, idx: Option<usize>) {
             ed.boss_species_name
                 .inner()
                 .set(json_str(e, "pokemon_name"));
-            ed.boss_level
-                .inner()
-                .set(json_u64(e, "level").to_string());
+            ed.boss_level.inner().set(json_u64(e, "level").to_string());
             ed.boss_ivs.inner().set(ivs);
-            ed.boss_mult
-                .inner()
-                .set(format!("{mult:.1}"));
+            ed.boss_mult.inner().set(format!("{mult:.1}"));
         }
         _ => {
             ed.boss_editing_idx.inner().set(None);
             ed.boss_species_id.inner().set(0);
             ed.boss_species_name.inner().set(String::new());
             ed.boss_level.inner().set("50".to_string());
-            ed.boss_ivs.inner().set(std::array::from_fn(|_| "0".to_string()));
+            ed.boss_ivs
+                .inner()
+                .set(std::array::from_fn(|_| "0".to_string()));
             ed.boss_mult.inner().set("1.5".to_string());
         }
     }
@@ -2334,7 +2458,9 @@ pub fn boss_save(state: &AppState) {
     let ed = state.map_editor.clone();
     let species_id = ed.boss_species_id.get();
     if species_id == 0 {
-        ed.boss_err.inner().set(Some("请先搜索并选择一个物种".into()));
+        ed.boss_err
+            .inner()
+            .set(Some("请先搜索并选择一个物种".into()));
         crate::request_remount();
         return;
     }
@@ -2513,7 +2639,9 @@ pub fn submit_map_editor(state: &AppState) {
         match serde_json::from_str(&ed.bosses_json.get()) {
             Ok(v) => v,
             Err(e) => {
-                ed.err.inner().set(Some(format!("Boss 配置 JSON 无效：{e}")));
+                ed.err
+                    .inner()
+                    .set(Some(format!("Boss 配置 JSON 无效：{e}")));
                 crate::request_remount();
                 return;
             }
@@ -2559,6 +2687,10 @@ pub fn submit_map_editor(state: &AppState) {
         obj.insert("bosses".to_string(), bosses);
     }
     let editing = ed.editing_id.get();
+    let is_new = editing.is_none();
+    if state.busy.get() {
+        return;
+    }
     if let Some(id) = editing {
         if let Some(obj) = payload.as_object_mut() {
             obj.insert("id".to_string(), serde_json::json!(id));
@@ -2567,22 +2699,30 @@ pub fn submit_map_editor(state: &AppState) {
     let body = payload.to_string();
     ed.saving.inner().set(true);
     ed.err.inner().set(None);
+    state.set_busy(true);
     crate::request_remount();
     let st = state.clone();
     let on_done: Box<dyn FnOnce(Result<serde_json::Value, String>)> = Box::new(move |result| {
         let ed = st.map_editor.clone();
         match result {
-            Ok(_) => {
+            Ok(saved) => {
                 ed.open.inner().set(false);
                 ed.saving.inner().set(false);
-                st.map.loaded.inner().set(None);
-                st.map.rows.inner().set(Vec::new());
+                finish_entity_save(
+                    &st.map,
+                    is_new,
+                    saved,
+                    |id| format!("已新增地图 #{id}"),
+                    |id| format!("地图 #{id} 已更新"),
+                );
+                st.set_busy(false);
                 crate::request_remount();
-                reload_list(crate::state::MAP_SPEC, &st.map);
             }
             Err(e) => {
                 ed.saving.inner().set(false);
                 ed.err.inner().set(Some(format!("保存失败：{e}")));
+                entity_save_failed(&format!("保存地图失败: {e}"));
+                st.set_busy(false);
                 crate::request_remount();
             }
         }
@@ -2625,7 +2765,12 @@ fn map_editor_modal(st: &AppState) -> VNode {
     let err = ed.err.get();
     let mode = ed.mode.get();
     let area_type = ed.area_type.get();
-    let save_label = if saving { "保存中..." } else { "保存" };
+    // Dioxus 的 save_text：新增是「创建记录」，编辑是「保存修改」；提交中只禁用不改文案。
+    let save_label = if editing.is_some() {
+        "保存修改"
+    } else {
+        "创建记录"
+    };
 
     let set: crate::hk::Setter = set_map_editor_field;
 
@@ -2685,9 +2830,13 @@ fn map_editor_modal(st: &AppState) -> VNode {
                 false,
                 move || boss_modal_open(&edit_state, Some(edit_idx)),
             );
-            let del = crate::hk::button("删除", ButtonVariant::Ghost, ButtonSize::Xs, false, move || {
-                boss_remove(&del_state, del_idx)
-            });
+            let del = crate::hk::button(
+                "删除",
+                ButtonVariant::Ghost,
+                ButtonSize::Xs,
+                false,
+                move || boss_remove(&del_state, del_idx),
+            );
             let kids: Vec<VNode> = vec![
                 rsx! { span { class: "adm-boss-row-name", "{name}" } },
                 rsx! { span { class: "adm-boss-row-level", "{lv_text}" } },
@@ -2955,7 +3104,16 @@ fn map_editor_modal(st: &AppState) -> VNode {
     });
 
     let fields: Vec<VNode> = vec![
-        crate::hk::text_field(st, set, "mp-name", "name", "名称", ed.name.get(), "text"),
+        crate::hk::text_field_ph(
+            st,
+            set,
+            "mp-name",
+            "name",
+            "名称",
+            ed.name.get(),
+            "text",
+            Some("地图名称"),
+        ),
         crate::hk::select_field(
             st,
             set,
@@ -2965,15 +3123,7 @@ fn map_editor_modal(st: &AppState) -> VNode {
             map_area_options(),
             area_type,
         ),
-        crate::hk::select_field(
-            st,
-            set,
-            "mp-mode",
-            "mode",
-            "模式",
-            map_mode_options(),
-            mode,
-        ),
+        crate::hk::select_field(st, set, "mp-mode", "mode", "模式", map_mode_options(), mode),
         crate::hk::text_field(
             st,
             set,
@@ -3054,7 +3204,11 @@ fn skill_effect_parts(item: &serde_json::Value) -> (String, String, u64) {
     };
     let elem_code = arr.first().and_then(|v| v.as_str()).unwrap_or("");
     let cn = kind_name(elem_code);
-    let element = if cn == "？" { String::new() } else { cn.to_string() };
+    let element = if cn == "？" {
+        String::new()
+    } else {
+        cn.to_string()
+    };
     let power = arr.get(1).and_then(|v| v.as_u64()).unwrap_or(0);
     (cat.clone(), element, power)
 }
@@ -3073,6 +3227,7 @@ pub fn open_skill_new(state: &AppState) {
     ed.effect_id.inner().set("0".to_string());
     ed.err.inner().set(None);
     ed.open.inner().set(true);
+    load_effect_templates(state);
     crate::request_remount();
 }
 
@@ -3127,13 +3282,16 @@ pub fn open_skill_edit(state: &AppState, id: u64) {
     }
     ed.err.inner().set(None);
     ed.open.inner().set(true);
+    load_effect_templates(state);
     crate::request_remount();
 }
 
 /// 后台逐个解析物种名称（ID equal 精确查；每完成一个写缓存并重渲染）。
 /// 串行发起避免几十个并发请求；逐个落地让 chip 渐进显示名称。
 fn resolve_species_names(state: AppState, mut rest: Vec<u64>) {
-    let Some(id) = rest.first().copied() else { return };
+    let Some(id) = rest.first().copied() else {
+        return;
+    };
     rest.remove(0);
     let packages = vec![crate::api::filter_package("ID", "equal", &id.to_string())];
     let filters = serde_json::Value::Array(packages).to_string();
@@ -3264,9 +3422,13 @@ fn skill_species_block(st: &AppState) -> VNode {
         };
         let remove_state = st.clone();
         let remove_id = *id;
-        let remove = crate::hk::button("×", ButtonVariant::Ghost, ButtonSize::Xs, false, move || {
-            skill_species_remove(&remove_state, remove_id)
-        });
+        let remove = crate::hk::button(
+            "×",
+            ButtonVariant::Ghost,
+            ButtonSize::Xs,
+            false,
+            move || skill_species_remove(&remove_state, remove_id),
+        );
         chips.push(rsx! {
             span { class: "adm-wild-chip",
                 "{label}"
@@ -3305,9 +3467,13 @@ fn skill_species_block(st: &AppState) -> VNode {
         }
     };
     let search_state = st.clone();
-    let search = crate::hk::button("搜索", ButtonVariant::Secondary, ButtonSize::Sm, searching, move || {
-        skill_species_search(&search_state)
-    });
+    let search = crate::hk::button(
+        "搜索",
+        ButtonVariant::Secondary,
+        ButtonSize::Sm,
+        searching,
+        move || skill_species_search(&search_state),
+    );
     let query = crate::hk::text_field(
         st,
         set_skill_editor_field,
@@ -3326,6 +3492,17 @@ fn skill_species_block(st: &AppState) -> VNode {
     rsx! {
         div { class: "adm-species-picker", ..kids }
     }
+}
+
+/// 打开编辑器时拉一遍效果模板（Dioxus `use_resource(list_all_effect_data)`）。
+/// 结果留在编辑器状态里：None = 加载中，Some(Err) = 加载失败。
+pub fn load_effect_templates(state: &AppState) {
+    let st = state.clone();
+    state.skill_editor.effect_templates.inner().set(None);
+    crate::api::list_all_effect_data(Box::new(move |result| {
+        st.skill_editor.effect_templates.inner().set(Some(result));
+        crate::request_remount();
+    }));
 }
 
 pub fn close_skill_editor(state: &AppState) {
@@ -3351,9 +3528,17 @@ pub fn set_skill_editor_field(state: &AppState, key: &str, value: &str) {
     crate::request_remount();
 }
 
+/// 解除效果绑定（`skill-effect-unbind`）。
+pub fn unbind_skill_effect(state: &AppState) {
+    state.skill_editor.effect_id.inner().set("0".to_string());
+    crate::request_remount();
+}
+
+/// 保存技能（Dioxus `save_skill_payload`）：忙时不发；成功关弹窗并把返回值
+/// 就地写回列表；失败弹窗留着、错误同时写进 `skill-error` 与提示栈。
 pub fn submit_skill_editor(state: &AppState) {
     let ed = state.skill_editor.clone();
-    if ed.saving.get() {
+    if ed.saving.get() || state.busy.get() {
         return;
     }
     let name = ed.name.get().trim().to_string();
@@ -3407,6 +3592,7 @@ pub fn submit_skill_editor(state: &AppState) {
         "effect_id": parse(&ed.effect_id.get()),
     });
     let editing = ed.editing_id.get();
+    let is_new = editing.is_none();
     if let Some(id) = editing {
         if let Some(obj) = payload.as_object_mut() {
             obj.insert("id".to_string(), serde_json::json!(id));
@@ -3415,25 +3601,30 @@ pub fn submit_skill_editor(state: &AppState) {
     let body = payload.to_string();
     ed.saving.inner().set(true);
     ed.err.inner().set(None);
-    crate::request_remount();
+    state.set_busy(true);
     let st = state.clone();
     let on_done: Box<dyn FnOnce(Result<serde_json::Value, String>)> = Box::new(move |result| {
         let ed = st.skill_editor.clone();
         match result {
-            Ok(_) => {
+            Ok(saved) => {
                 ed.open.inner().set(false);
                 ed.saving.inner().set(false);
-                st.skill.loaded.inner().set(None);
-                st.skill.rows.inner().set(Vec::new());
-                crate::request_remount();
-                reload_list(crate::state::SKILL_SPEC, &st.skill);
+                finish_entity_save(
+                    &st.skill,
+                    is_new,
+                    saved,
+                    |id| format!("技能 #{id} 已创建"),
+                    |id| format!("技能 #{id} 已更新"),
+                );
             }
             Err(e) => {
                 ed.saving.inner().set(false);
-                ed.err.inner().set(Some(format!("保存失败：{e}")));
-                crate::request_remount();
+                ed.err.inner().set(Some(format!("保存技能失败：{e}")));
+                entity_save_failed(&format!("保存技能失败: {e}"));
             }
         }
+        st.set_busy(false);
+        crate::request_remount();
     });
     if editing.is_some() {
         crate::api::set_entity("skill_type", body, on_done);
@@ -3442,6 +3633,8 @@ pub fn submit_skill_editor(state: &AppState) {
     }
 }
 
+/// 技能编辑弹窗（Dioxus `SkillTypeEditorModal`）：基本信息 / 使用限制 /
+/// 可用宠物 / 技能效果 / 附加效果模板。
 fn skill_editor_modal(st: &AppState) -> VNode {
     let ed = st.skill_editor.clone();
     if !ed.open.get() {
@@ -3452,97 +3645,329 @@ fn skill_editor_modal(st: &AppState) -> VNode {
         Some(id) => format!("编辑技能 #{id}"),
         None => "新增技能".to_string(),
     };
-    let saving = ed.saving.get();
+    let busy = st.busy.get();
     let err = ed.err.get();
     let category = ed.category.get();
-    let save_label = if saving { "保存中..." } else { "保存" };
+    let save_label = if editing.is_some() {
+        "保存修改"
+    } else {
+        "创建记录"
+    };
 
+    // ---- 附加效果模板的绑定检查（Dioxus SkillTypeEditorModal 同一套）----
+    let templates = ed.effect_templates.get();
+    let selected_effect_id: u64 = ed.effect_id.get().trim().parse().unwrap_or(0);
+    let current_power: u64 = ed.power.get().trim().parse().unwrap_or(0);
+    let selected_template = templates
+        .as_ref()
+        .and_then(|result| result.as_ref().ok())
+        .and_then(|items| {
+            items
+                .iter()
+                .find(|effect| json_u64(effect, "id") == selected_effect_id)
+        });
+    // 绑定是否被改动过：与打开编辑器时那一行的 effect_id / 威力比。
+    let (original_effect_id, original_power) = match editing {
+        Some(id) => st
+            .skill
+            .rows
+            .get()
+            .into_iter()
+            .find(|row| json_u64(row, "id") == id)
+            .map(|row| (json_u64(&row, "effect_id"), skill_effect_parts(&row).2))
+            .unwrap_or((0, 0)),
+        None => (0, 0),
+    };
+    let binding_changed =
+        selected_effect_id != original_effect_id || current_power != original_power;
+    // 改动过的绑定要过运行时检查（不过就拦下保存）；没改过的既有绑定只提醒。
+    let binding_error: Option<String> = if selected_effect_id > 0 && binding_changed {
+        match &templates {
+            None => Some("正在加载效果，请稍候".to_string()),
+            Some(Err(_)) => Some("请先重新加载效果列表，或解除绑定".to_string()),
+            Some(Ok(_)) => match selected_template {
+                Some(effect) => {
+                    crate::effect_data::binding_error(effect, current_power).map(str::to_string)
+                }
+                None => Some("所选效果不存在，请重新选择".to_string()),
+            },
+        }
+    } else {
+        None
+    };
+    let existing_warning: Option<String> = if selected_effect_id > 0 && !binding_changed {
+        match selected_template {
+            Some(effect) => {
+                crate::effect_data::binding_error(effect, current_power).map(|reason| {
+                    format!("已有绑定已保留：{reason}。可在效果管理中修正，或解除绑定。")
+                })
+            }
+            None => Some(format!(
+                "已有绑定 #{selected_effect_id} 已保留；未能加载该模板，请核对后再更换。"
+            )),
+        }
+    } else {
+        None
+    };
+
+    // ---- 基本信息 ----
+    let name_state = st.clone();
+    let name_value = ed.name.get();
+    let name_field = rsx! {
+        div { class: "admin-field",
+            label { class: "admin-field__label", "名称" }
+            input {
+                class: "admin-input",
+                id: "skill-name",
+                "data-testid": "skill-name",
+                "type": "text",
+                placeholder: "技能名称",
+                value: name_value.as_str(),
+                disabled: busy,
+                oninput: move |event: tairitsu_vdom::InputEvent| {
+                    set_skill_editor_field(&name_state, "name", &event.value)
+                },
+            }
+        }
+    };
+    let desc_state = st.clone();
+    let desc_value = ed.description.get();
+    let basic = crate::dx::form_section(
+        "基本信息",
+        vec![
+            crate::dx::row(
+                vec![
+                    crate::dx::col(
+                        4,
+                        vec![crate::dx::number_input(
+                            "ID",
+                            editing.unwrap_or(0),
+                            Some(0),
+                            None,
+                            None,
+                            None,
+                            true,
+                            |_v| {},
+                        )],
+                    ),
+                    crate::dx::col(8, vec![name_field]),
+                ],
+                "12px",
+            ),
+            crate::dx::textarea_input(
+                "描述",
+                &desc_value,
+                "技能描述",
+                2,
+                None,
+                busy,
+                move |v| set_skill_editor_field(&desc_state, "description", &v),
+            ),
+        ],
+    );
+
+    // ---- 使用限制 ----
+    let set: crate::hk::Setter = set_skill_editor_field;
+    let limits = crate::dx::form_section(
+        "使用限制",
+        vec![crate::dx::row2(
+            crate::hk::text_field(
+                st,
+                set,
+                "sk-min-level",
+                "min_level_limit",
+                "最低等级",
+                ed.min_level_limit.get(),
+                "number",
+            ),
+            crate::hk::text_field(
+                st,
+                set,
+                "sk-use-times",
+                "use_times_limit",
+                "充能次数（0 = 无限）",
+                ed.use_times_limit.get(),
+                "number",
+            ),
+        )],
+    );
+
+    // ---- 可用宠物（搜索 + chip 列表）----
+    let species = skill_species_block(st);
+    let species_section = crate::dx::form_section(
+        "可用宠物",
+        vec![rsx! {
+            div { ..vec![species] }
+        }],
+    );
+
+    // ---- 技能效果 ----
     let cat_options: Vec<(String, String)> = SKILL_CATEGORIES
         .iter()
         .map(|(code, label)| ((*code).to_string(), (*label).to_string()))
         .collect();
+    let effect_section = crate::dx::form_section(
+        "技能效果",
+        vec![crate::dx::row(
+            vec![
+                crate::hk::select_field(
+                    st,
+                    set,
+                    "sk-category",
+                    "category",
+                    "类别",
+                    cat_options,
+                    category,
+                ),
+                crate::hk::text_field(
+                    st,
+                    set,
+                    "sk-element",
+                    "element",
+                    "属性（中文，如 火）",
+                    ed.element.get(),
+                    "text",
+                ),
+                crate::hk::text_field(
+                    st,
+                    set,
+                    "sk-power",
+                    "power",
+                    "威力",
+                    ed.power.get(),
+                    "number",
+                ),
+            ],
+            "8px",
+        )],
+    );
 
-    let err_block = match err {
-        Some(e) => rsx! { p { class: "adm-editor-error", "{e}" } },
-        None => VNode::empty(),
-    };
-
-    let close_state = st.clone();
-    let cancel_state = st.clone();
-    let save_state = st.clone();
-    let cancel = crate::hk::HkAction::new("取消", ButtonVariant::Secondary, move || {
-        close_skill_editor(&cancel_state)
-    })
-    .disabled(saving);
-    let save = crate::hk::HkAction::new(save_label, ButtonVariant::Primary, move || {
-        submit_skill_editor(&save_state)
-    })
-    .disabled(saving);
-    let set = set_skill_editor_field;
-    let top: Vec<VNode> = vec![
-        crate::hk::text_field(st, set, "sk-name", "name", "名称", ed.name.get(), "text"),
-        crate::hk::select_field(st, set, "sk-category", "category", "类别", cat_options, category),
-        crate::hk::text_field(st, set, "sk-element", "element", "属性（中文，如 火）", ed.element.get(), "text"),
-        crate::hk::text_field(st, set, "sk-power", "power", "威力", ed.power.get(), "number"),
-        crate::hk::text_field(
-            st,
-            set,
-            "sk-min-level",
-            "min_level_limit",
-            "等级限制",
-            ed.min_level_limit.get(),
-            "number",
-        ),
-        crate::hk::text_field(
-            st,
-            set,
-            "sk-use-times",
-            "use_times_limit",
-            "可用次数",
-            ed.use_times_limit.get(),
-            "number",
-        ),
-        crate::hk::text_field(
-            st,
-            set,
-            "sk-effect-id",
-            "effect_id",
-            "效果模板 ID（0 = 不绑定）",
-            ed.effect_id.get(),
-            "number",
-        ),
-    ];
-    let grid = rsx! {
-        div { class: "adm-editor-grid", ..top }
-    };
-    let description = crate::hk::textarea_field(st, set, "sk-description", "description", "描述", ed.description.get(), 2);
-    // 可学种族 chip 选择器（UX 对等 B：搜索 + chip 列表 + 移除，
-    // 对齐 Dioxus；available 串仍是存储与提交形态）。
-    let species = skill_species_block(st);
-    let species_box = rsx! {
-        div { class: "adm-editor-field adm-editor-wide",
-            div { class: "adm-editor-section-title", "可学种族" }
-            ..vec![species]
+    // ---- 附加效果模板 ----
+    let mut option_nodes: Vec<VNode> = Vec::new();
+    option_nodes.push(rsx! {
+        option { value: "0", selected: selected_effect_id == 0, "不绑定附加效果" }
+    });
+    if selected_effect_id > 0 && selected_template.is_none() {
+        let text = format!("已有绑定 #{selected_effect_id}（保留）");
+        option_nodes.push(rsx! {
+            option { value: "{selected_effect_id}", selected: true, "{text}" }
+        });
+    }
+    if let Some(Ok(items)) = &templates {
+        for effect in items {
+            let effect_id = json_u64(effect, "id");
+            let code = json_str(effect, "code");
+            let usage = crate::effect_data::effect_usage(effect);
+            let text = format!("#{effect_id} {code} — {usage}");
+            let disabled = effect_id != selected_effect_id
+                && crate::effect_data::binding_error(effect, current_power).is_some();
+            let selected = effect_id == selected_effect_id;
+            let value_text = effect_id.to_string();
+            option_nodes.push(rsx! {
+                option { value: value_text.as_str(), selected: selected, disabled: disabled, "{text}" }
+            });
+        }
+    }
+    let effect_value = selected_effect_id.to_string();
+    let bind_state = st.clone();
+    let select_node = rsx! {
+        div { class: "admin-field",
+            label { class: "admin-field__label", "绑定效果" }
+            select {
+                class: "admin-input",
+                id: "skill-effect-id",
+                "data-testid": "skill-effect-id",
+                disabled: busy,
+                value: effect_value.as_str(),
+                onchange: move |event: tairitsu_vdom::ChangeEvent| {
+                    set_skill_editor_field(&bind_state, "effect_id", &event.value)
+                },
+                ..option_nodes
+            }
         }
     };
-    let mut body: Vec<VNode> = vec![grid, description, species_box];
-    body.push(err_block);
-    crate::hk::modal(
-        &title,
-        "lg",
-        move || close_skill_editor(&close_state),
+    let template_nodes: Vec<VNode> = vec![
+        select_node,
         rsx! {
-            div {
-                class: "adm-editor-body",
-                "data-test-adm-sk-modal": "1",
-                ..body
-            }
+            p { class: "admin-field__help", "威力为 0 的能力变化技使用「出招后」；伤害技的能力变化和异常状态使用「命中后」。" }
         },
-        vec![cancel, save],
+    ];
+    let mut template_nodes = template_nodes;
+    if let Some(Err(message)) = &templates {
+        let message = message.clone();
+        template_nodes.push(rsx! {
+            p { "role": "alert", "data-testid": "skill-effect-load-error", {message} }
+        });
+    }
+    if let Some(message) = &binding_error {
+        let message = message.clone();
+        template_nodes.push(rsx! {
+            p { "role": "alert", "data-testid": "skill-effect-error", "{message}" }
+        });
+    }
+    if let Some(message) = &existing_warning {
+        let message = message.clone();
+        template_nodes.push(rsx! {
+            p { "role": "status", "data-testid": "skill-effect-warning", "{message}" }
+        });
+    }
+    let refresh_state = st.clone();
+    let unbind_state = st.clone();
+    template_nodes.push(rsx! {
+        div { class: "admin-actions",
+            {crate::dx::btn("刷新效果列表", "", busy, Some("skill-effect-refresh"), move || {
+                load_effect_templates(&refresh_state)
+            })}
+            {crate::dx::btn("解除绑定", "", busy || selected_effect_id == 0, Some("skill-effect-unbind"), move || {
+                unbind_skill_effect(&unbind_state)
+            })}
+        }
+    });
+    let template_section = crate::dx::form_section("附加效果模板", template_nodes);
+
+    // ---- 错误 + 操作 ----
+    let err_node = match err {
+        Some(message) => rsx! {
+            p { "role": "alert", "data-testid": "skill-error", "{message}" }
+        },
+        None => VNode::empty(),
+    };
+    let cancel_state = st.clone();
+    let save_state = st.clone();
+    let close_target = st.clone();
+    let actions = crate::dx::form_actions(
+        Vec::new(),
+        vec![
+            crate::dx::btn("取消", "", busy, None, move || {
+                close_skill_editor(&cancel_state)
+            }),
+            crate::dx::btn(
+                save_label,
+                "admin-btn--primary",
+                busy || binding_error.is_some(),
+                Some("skill-save"),
+                move || submit_skill_editor(&save_state),
+            ),
+        ],
+    );
+
+    let body = rsx! {
+        div { class: "admin-form-editor",
+            ..vec![basic, limits, species_section, effect_section, template_section, err_node, actions]
+        }
+    };
+    crate::dx::action_modal(
+        &title,
+        true,
+        std::rc::Rc::new(move || {
+            if !busy {
+                close_skill_editor(&close_target)
+            }
+        }),
+        body,
     )
 }
 
-// ---------------------------------------------------------------------------
 // 进化链编辑弹窗（切片 12）
 // ---------------------------------------------------------------------------
 
@@ -3555,12 +3980,7 @@ const EVO_COND_KINDS: [(&str, &str, &str, &str); 7] = [
     ("level", "等级达到", "等级（整数）", "num"),
     ("item", "使用道具", "道具 ID（整数）", "num"),
     ("good", "亲密度达到", "亲密度（整数）", "num"),
-    (
-        "comp_atk_def",
-        "攻防比较",
-        "greater / less / equal",
-        "enum",
-    ),
+    ("comp_atk_def", "攻防比较", "greater / less / equal", "enum"),
     ("random", "随机概率", "概率（0-1 小数，如 0.25）", "float"),
     ("sex", "性别", "male / female / unknown", "enum"),
     ("chairs", "背包有空位", "true / false", "enum"),
@@ -3581,7 +4001,10 @@ fn evo_condition_parts(item: &serde_json::Value) -> (String, String) {
     if let Some(v) = cond.get("min_intimacy") {
         return ("good".to_string(), v.to_string());
     }
-    if let Some(v) = cond.get("compare_attack_and_defense").and_then(|v| v.as_str()) {
+    if let Some(v) = cond
+        .get("compare_attack_and_defense")
+        .and_then(|v| v.as_str())
+    {
         return ("comp_atk_def".to_string(), v.to_string());
     }
     if let Some(v) = cond.get("random") {
@@ -3591,7 +4014,10 @@ fn evo_condition_parts(item: &serde_json::Value) -> (String, String) {
         return ("sex".to_string(), v.to_string());
     }
     if let Some(v) = cond.get("is_bag_have_chairs").and_then(|v| v.as_bool()) {
-        return ("chairs".to_string(), if v { "true" } else { "false" }.to_string());
+        return (
+            "chairs".to_string(),
+            if v { "true" } else { "false" }.to_string(),
+        );
     }
     ("level".to_string(), "0".to_string())
 }
@@ -3712,7 +4138,9 @@ pub fn submit_evolution_editor(state: &AppState) {
         "float" => match value.parse::<f64>() {
             Ok(n) => serde_json::json!({ "random": n }),
             Err(_) => {
-                ed.err.inner().set(Some("概率必须是小数（如 0.25）".to_string()));
+                ed.err
+                    .inner()
+                    .set(Some("概率必须是小数（如 0.25）".to_string()));
                 crate::request_remount();
                 return;
             }
@@ -3742,6 +4170,10 @@ pub fn submit_evolution_editor(state: &AppState) {
         "condition": condition,
     });
     let editing = ed.editing_id.get();
+    let is_new = editing.is_none();
+    if state.busy.get() {
+        return;
+    }
     if let Some(id) = editing {
         if let Some(obj) = payload.as_object_mut() {
             obj.insert("id".to_string(), serde_json::json!(id));
@@ -3750,22 +4182,30 @@ pub fn submit_evolution_editor(state: &AppState) {
     let body = payload.to_string();
     ed.saving.inner().set(true);
     ed.err.inner().set(None);
+    state.set_busy(true);
     crate::request_remount();
     let st = state.clone();
     let on_done: Box<dyn FnOnce(Result<serde_json::Value, String>)> = Box::new(move |result| {
         let ed = st.evolution_editor.clone();
         match result {
-            Ok(_) => {
+            Ok(saved) => {
                 ed.open.inner().set(false);
                 ed.saving.inner().set(false);
-                st.evolution.loaded.inner().set(None);
-                st.evolution.rows.inner().set(Vec::new());
+                finish_entity_save(
+                    &st.evolution,
+                    is_new,
+                    saved,
+                    |id| format!("进化规则 #{id} 已创建"),
+                    |id| format!("进化规则 #{id} 已更新"),
+                );
+                st.set_busy(false);
                 crate::request_remount();
-                reload_list(crate::state::EVOLUTION_SPEC, &st.evolution);
             }
             Err(e) => {
                 ed.saving.inner().set(false);
                 ed.err.inner().set(Some(format!("保存失败：{e}")));
+                entity_save_failed(&format!("保存进化规则失败: {e}"));
+                st.set_busy(false);
                 crate::request_remount();
             }
         }
@@ -3790,7 +4230,12 @@ fn evolution_editor_modal(st: &AppState) -> VNode {
     let saving = ed.saving.get();
     let err = ed.err.get();
     let cond_kind = ed.cond_kind.get();
-    let save_label = if saving { "保存中..." } else { "保存" };
+    // Dioxus 的 save_text：新增是「创建记录」，编辑是「保存修改」；提交中只禁用不改文案。
+    let save_label = if editing.is_some() {
+        "保存修改"
+    } else {
+        "创建记录"
+    };
 
     let kind_options: Vec<(String, String)> = EVO_COND_KINDS
         .iter()
@@ -3839,7 +4284,15 @@ fn evolution_editor_modal(st: &AppState) -> VNode {
             ed.target_id.get(),
             "number",
         ),
-        crate::hk::text_field(st, set, "ev-priority", "priority", "优先级", ed.priority.get(), "number"),
+        crate::hk::text_field(
+            st,
+            set,
+            "ev-priority",
+            "priority",
+            "优先级",
+            ed.priority.get(),
+            "number",
+        ),
         crate::hk::select_field(
             st,
             set,
@@ -3872,732 +4325,6 @@ fn evolution_editor_modal(st: &AppState) -> VNode {
             }
         },
         vec![cancel, save],
-    )
-}
-
-// ---------------------------------------------------------------------------
-// 用户发放弹窗（切片 13）：发放宠物 / 发放物品
-// ---------------------------------------------------------------------------
-
-/// 品质档位阈值（与 `_utils::functions::quality` 及 PHP `pm_quality_thresholds`
-/// 同一套阶梯：E 0-9 ... SS 170-185、SS+ 恰好 186）。
-const GRANT_QUALITY_THRESHOLDS: [u64; 8] = [0, 10, 70, 100, 120, 150, 170, 186];
-const GRANT_QUALITY_GRADES: [&str; 8] = ["E", "D", "C", "B", "A", "S", "SS", "SS+"];
-/// 发放向导里六项个体值的 DOM 键（循环生成，键需 `'static`）。
-const GRANT_IV_FIELD_KEYS: [&str; 6] = [
-    "grant-iv-0",
-    "grant-iv-1",
-    "grant-iv-2",
-    "grant-iv-3",
-    "grant-iv-4",
-    "grant-iv-5",
-];
-const GRANT_IV_TOTAL_MAX: u64 = 186;
-
-/// 伪随机数：没有导入 crypto 接口（glue 未提供该域），用时钟低位做种子。
-/// 这里只用于「发放宠物时掷个体值」，不承担任何安全职责。
-fn grant_random_below(bound: u64) -> u64 {
-    if bound <= 1 {
-        return 0;
-    }
-    use std::cell::Cell;
-    thread_local! {
-        static SEED: Cell<u64> = const { Cell::new(0) };
-    }
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos() as u64)
-        .unwrap_or(0x9e3779b97f4a7c15);
-    let next = SEED.with(|s| {
-        let mut x = s.get() ^ nanos ^ 0x9e3779b97f4a7c15;
-        // xorshift64*
-        x ^= x >> 12;
-        x ^= x << 25;
-        x ^= x >> 27;
-        s.set(x);
-        x.wrapping_mul(0x2545F4914F6CDD1D)
-    });
-    next % bound
-}
-
-/// 掷出一组落在指定品质档位内的六项个体值（0-31）。
-///
-/// 与 `_utils::functions::quality::roll_for_rank` / PHP `pm_roll_ivs_for_rank`
-/// 同一策略：档位区间内取目标总和 → 均分六项 → 保持总和随机搬移。
-fn grant_roll_ivs_for_rank(rank: u8) -> [u64; 6] {
-    let rank = rank.clamp(1, 8);
-    let min = GRANT_QUALITY_THRESHOLDS[(rank - 1) as usize];
-    let max = if rank == 8 {
-        GRANT_IV_TOTAL_MAX
-    } else {
-        GRANT_QUALITY_THRESHOLDS[rank as usize] - 1
-    };
-    let target = min + grant_random_below(max - min + 1);
-    let mut values = [target / 6; 6];
-    for v in values.iter_mut().take((target % 6) as usize) {
-        *v += 1;
-    }
-    for _ in 0..24 {
-        let from = grant_random_below(6) as usize;
-        let to = grant_random_below(6) as usize;
-        if from == to {
-            continue;
-        }
-        let delta = 1 + grant_random_below(4);
-        if values[from] < delta || values[to] + delta > 31 {
-            continue;
-        }
-        values[from] -= delta;
-        values[to] += delta;
-    }
-    values
-}
-
-/// 随机 0-31（与野怪捕捉一致）。
-fn grant_random_ivs() -> [u64; 6] {
-    std::array::from_fn(|_| grant_random_below(32))
-}
-
-pub fn open_grant(state: &AppState, uid: u64, mode: &str) {
-    let g = state.grant.clone();
-    g.open.inner().set(true);
-    g.mode.inner().set(mode.to_string());
-    g.owner_uid.inner().set(uid);
-    g.step.inner().set(1);
-    g.query.inner().set(String::new());
-    g.results.inner().set(Vec::new());
-    g.searching.inner().set(false);
-    g.picked_id.inner().set(None);
-    g.picked_name.inner().set(String::new());
-    g.poke.inner().set(crate::state::GrantPokeDraft::blank());
-    g.item_count.inner().set("1".to_string());
-    g.err.inner().set(None);
-    crate::request_remount();
-}
-
-pub fn close_grant(state: &AppState) {
-    let g = state.grant.clone();
-    if g.saving.get() {
-        return;
-    }
-    g.open.inner().set(false);
-    crate::request_remount();
-}
-
-pub fn set_grant_query(state: &AppState, query: &str) {
-    let g = state.grant.clone();
-    g.query.inner().set(query.to_string());
-    crate::request_remount();
-}
-
-/// `hk::text_field` 的 `Setter` 形状适配：搜索框的字段名由它自己定，
-/// 忽略传进来的键。
-fn set_grant_query_field(state: &AppState, _key: &str, value: &str) {
-    set_grant_query(state, value);
-}
-
-/// 按名称搜类型（宠物类型 / 物品类型）。
-///
-/// 复用 `filter::<entity>` 的「名称 contains」筛选——Dioxus 版用的是
-/// 名称 equal，但 contains 更适合边输边搜，且服务端语义一致。
-pub fn search_grant_types(state: &AppState) {
-    let g = state.grant.clone();
-    if g.searching.get() {
-        return;
-    }
-    let query = g.query.get().trim().to_string();
-    if query.is_empty() {
-        g.results.inner().set(Vec::new());
-        crate::request_remount();
-        return;
-    }
-    let entity = if g.mode.get() == "item" {
-        "item_type"
-    } else {
-        "pokemon_type"
-    };
-    let packages = vec![crate::api::filter_package("名称", "contains", &query)];
-    let filters = serde_json::Value::Array(packages).to_string();
-    g.searching.inner().set(true);
-    crate::request_remount();
-    let st = state.clone();
-    crate::api::filter_entity(
-        entity,
-        filters,
-        Box::new(move |result: Result<Vec<serde_json::Value>, String>| {
-            let g = st.grant.clone();
-            match result {
-                Ok(items) => {
-                    let rows: Vec<(u64, String)> = items
-                        .iter()
-                        .map(|it| (json_u64(it, "id"), json_str(it, "name")))
-                        .collect();
-                    g.results.inner().set(rows);
-                    g.err.inner().set(None);
-                }
-                Err(e) => {
-                    g.results.inner().set(Vec::new());
-                    g.err.inner().set(Some(format!("搜索失败：{e}")));
-                }
-            }
-            g.searching.inner().set(false);
-            crate::request_remount();
-        }),
-    );
-}
-
-pub fn pick_grant_type(state: &AppState, id: u64) {
-    let g = state.grant.clone();
-    let name = g
-        .results
-        .get()
-        .into_iter()
-        .find(|(rid, _)| *rid == id)
-        .map(|(_, name)| name)
-        .unwrap_or_default();
-    g.picked_id.inner().set(Some(id));
-    g.picked_name.inner().set(name);
-    g.err.inner().set(None);
-    crate::request_remount();
-}
-
-pub fn grant_go_step(state: &AppState, step: u8) {
-    let g = state.grant.clone();
-    if step == 2 && g.picked_id.get().is_none() {
-        g.err.inner().set(Some("请先选择一个类型".to_string()));
-        crate::request_remount();
-        return;
-    }
-    g.step.inner().set(step);
-    g.err.inner().set(None);
-    crate::request_remount();
-}
-
-/// 宠物表单字段变更。`key` 形如 `site` / `iv:3` / `bp:0`。
-pub fn set_grant_field(state: &AppState, key: &str, value: &str) {
-    let g = state.grant.clone();
-    let mut d = g.poke.get();
-    match key {
-        "name" => d.name = value.to_string(),
-        "level" => d.level = value.to_string(),
-        "site" => d.site = value.to_string(),
-        "sex" => d.sex = value.to_string(),
-        "intimacy" => d.intimacy = value.to_string(),
-        "iv_mode" => d.iv_mode = value.to_string(),
-        "iv_quality" => d.iv_quality = value.to_string(),
-        "item_count" => g.item_count.inner().set(value.to_string()),
-        _ => {
-            if let Some((group, idx)) = key.split_once(':') {
-                if let Ok(i) = idx.parse::<usize>() {
-                    if i < 6 {
-                        if group == "iv" {
-                            d.ivs[i] = value.to_string();
-                        } else if group == "bp" {
-                            d.base_points[i] = value.to_string();
-                        }
-                    }
-                }
-            }
-        }
-    }
-    g.poke.inner().set(d);
-    crate::request_remount();
-}
-
-pub fn toggle_grant_shiny(state: &AppState) {
-    let g = state.grant.clone();
-    let mut d = g.poke.get();
-    d.is_shiny = !d.is_shiny;
-    g.poke.inner().set(d);
-    crate::request_remount();
-}
-
-/// 提交发放。
-pub fn submit_grant(state: &AppState) {
-    let g = state.grant.clone();
-    if g.saving.get() {
-        return;
-    }
-    let Some(type_id) = g.picked_id.get() else {
-        g.err.inner().set(Some("请先选择一个类型".to_string()));
-        crate::request_remount();
-        return;
-    };
-    let uid = g.owner_uid.get();
-    if uid == 0 {
-        g.err.inner().set(Some("用户 UID 无效".to_string()));
-        crate::request_remount();
-        return;
-    }
-    let parse = |s: &str| s.trim().parse::<u64>().unwrap_or(0);
-    if g.mode.get() == "item" {
-        // 服务端把 nums 当 SMALLINT，1..=32767；提前拦比让它报错更清楚。
-        let count = parse(&g.item_count.get());
-        if count < 1 || count > 32767 {
-            g.err
-                .inner()
-                .set(Some("数量必须是 1 至 32767 的整数".to_string()));
-            crate::request_remount();
-            return;
-        }
-        let body = serde_json::json!({
-            "owner": uid,
-            "type_id": type_id,
-            "count": count,
-        })
-        .to_string();
-        g.saving.inner().set(true);
-        g.err.inner().set(None);
-        crate::request_remount();
-        let st = state.clone();
-        crate::api::insert_entity(
-            "item_info",
-            body,
-            Box::new(move |result: Result<serde_json::Value, String>| {
-                let g = st.grant.clone();
-                g.saving.inner().set(false);
-                match result {
-                    Ok(saved) => {
-                        g.open.inner().set(false);
-                        let id = json_u64(&saved, "id");
-                        crate::state::show_toast_silent(
-                            &st.config,
-                            ToastKind::Success,
-                            format!("已为用户 #{uid} 发放物品 #{id}"),
-                        );
-                        st.user.loaded.inner().set(None);
-                        st.user.rows.inner().set(Vec::new());
-                        crate::request_remount();
-                        reload_list(crate::state::USER_SPEC, &st.user);
-                    }
-                    Err(e) => {
-                        g.err.inner().set(Some(format!("发放失败：{e}")));
-                        crate::request_remount();
-                    }
-                }
-            }),
-        );
-        return;
-    }
-
-    let d = g.poke.get();
-    let level = parse(&d.level);
-    if level < 1 || level > 100 {
-        g.err
-            .inner()
-            .set(Some("等级必须在 1 至 100 之间".to_string()));
-        crate::request_remount();
-        return;
-    }
-    let intimacy = parse(&d.intimacy);
-    if intimacy > 100 {
-        g.err.inner().set(Some("亲密度必须在 0 至 100".to_string()));
-        crate::request_remount();
-        return;
-    }
-    let ivs: [u64; 6] = match d.iv_mode.as_str() {
-        "quality" => {
-            let rank = parse(&d.iv_quality).clamp(1, 8) as u8;
-            grant_roll_ivs_for_rank(rank)
-        }
-        "manual" => std::array::from_fn(|i| parse(&d.ivs[i]).min(31)),
-        _ => grant_random_ivs(),
-    };
-    let base: [u64; 6] = std::array::from_fn(|i| parse(&d.base_points[i]).min(3));
-    // 昵称留空时服务端会退化成类型名（insert_pokemon_info 里 nowname 直接用），
-    // 所以这里显式带上类型名，避免出现空名字的宠物。
-    let name = {
-        let typed = d.name.trim();
-        if typed.is_empty() {
-            g.picked_name.get()
-        } else {
-            typed.to_string()
-        }
-    };
-    let stat_obj = |keys: [&str; 6], values: [u64; 6]| {
-        let mut map = serde_json::Map::new();
-        for i in 0..6 {
-            map.insert(keys[i].to_string(), serde_json::json!(values[i]));
-        }
-        serde_json::Value::Object(map)
-    };
-    let body = serde_json::json!({
-        "id": 0,
-        "type_id": type_id,
-        "owner": uid,
-        "name": name,
-        "site": d.site,
-        "level": level,
-        "experience": 0,
-        "intimacy": intimacy,
-        "using_ball_id": 1,
-        "is_shiny": d.is_shiny,
-        "status": "normal",
-        "sex": d.sex,
-        "statistic": stat_obj(STAT_KEYS, ivs),
-        "base_points": stat_obj(STAT_KEYS, base),
-        "skills": [],
-        "armor_slots_id": [serde_json::Value::Null, serde_json::Value::Null, serde_json::Value::Null, serde_json::Value::Null],
-    })
-    .to_string();
-    g.saving.inner().set(true);
-    g.err.inner().set(None);
-    crate::request_remount();
-    let st = state.clone();
-    crate::api::insert_entity(
-        "pokemon_info",
-        body,
-        Box::new(move |result: Result<serde_json::Value, String>| {
-            let g = st.grant.clone();
-            g.saving.inner().set(false);
-            match result {
-                Ok(saved) => {
-                    g.open.inner().set(false);
-                    let id = json_u64(&saved, "id");
-                    crate::state::show_toast_silent(
-                        &st.config,
-                        ToastKind::Success,
-                        format!("已为用户 #{uid} 发放宠物 #{id}"),
-                    );
-                    st.user.loaded.inner().set(None);
-                    st.user.rows.inner().set(Vec::new());
-                    crate::request_remount();
-                    reload_list(crate::state::USER_SPEC, &st.user);
-                }
-                Err(e) => {
-                    g.err.inner().set(Some(format!("发放失败：{e}")));
-                    crate::request_remount();
-                }
-            }
-        }),
-    );
-}
-
-fn grant_modal(st: &AppState) -> VNode {
-    let g = st.grant.clone();
-    if !g.open.get() {
-        return VNode::empty();
-    }
-    let mode = g.mode.get();
-    let is_item = mode == "item";
-    let uid = g.owner_uid.get();
-    let step = g.step.get();
-    let saving = g.saving.get();
-    let err = g.err.get();
-    let picked = g.picked_id.get();
-    let picked_name = g.picked_name.get();
-    let query = g.query.get();
-    let searching = g.searching.get();
-    let title = if is_item {
-        format!("发放物品给用户 #{uid}")
-    } else {
-        format!("发放宠物给用户 #{uid}")
-    };
-    let noun = if is_item { "物品" } else { "宠物" };
-    let save_label = if saving { "发放中..." } else { "发放" };
-
-    // 第一步：搜索 + 结果列表
-    let step1 = {
-        let mut result_rows: Vec<VNode> = Vec::new();
-        for (rid, rname) in g.results.get().into_iter() {
-            let variant = if picked == Some(rid) {
-                ButtonVariant::Primary
-            } else {
-                ButtonVariant::Secondary
-            };
-            let pick_state = st.clone();
-            result_rows.push(crate::hk::button(
-                rname.as_str(),
-                variant,
-                ButtonSize::Sm,
-                saving,
-                move || pick_grant_type(&pick_state, rid),
-            ));
-        }
-        let results_block = if searching {
-            rsx! { p { class: "adm-editor-hint", "搜索中..." } }
-        } else if result_rows.is_empty() {
-            let hint = format!("输入名称后点「搜索」查找{noun}类型");
-            rsx! { p { class: "adm-editor-hint", "{hint}" } }
-        } else {
-            rsx! {
-                div { class: "adm-grant-results",
-                    for i in 0..result_rows.len() {
-                        ..vec![result_rows[i].clone()]
-                    }
-                }
-            }
-        };
-        let query_field = crate::hk::text_field(
-            st,
-            set_grant_query_field,
-            "grant-query",
-            "query",
-            "名称（包含）",
-            query,
-            "text",
-        );
-        let search_state = st.clone();
-        let search_btn = crate::hk::button(
-            if searching { "搜索中..." } else { "搜索" },
-            ButtonVariant::Secondary,
-            ButtonSize::Sm,
-            saving || searching,
-            move || search_grant_types(&search_state),
-        );
-        let step1_parts: Vec<VNode> = vec![
-            rsx! {
-                div { class: "adm-editor-grid", ..vec![query_field, search_btn] }
-            },
-            results_block,
-        ];
-        rsx! {
-            for i in 0..step1_parts.len() {
-                ..vec![step1_parts[i].clone()]
-            }
-        }
-    };
-
-    // 第二步：物品只要数量；宠物要一整套属性
-    let step2 = if is_item {
-        let count_field = crate::hk::text_field(
-            st,
-            set_grant_field,
-            "grant-item-count",
-            "item_count",
-            "数量（1-32767）",
-            g.item_count.get(),
-            "number",
-        );
-        rsx! {
-            div { class: "adm-editor-grid", ..vec![count_field] }
-        }
-    } else {
-        let d = g.poke.get();
-        let mut iv_inputs: Vec<VNode> = Vec::new();
-        for i in 0..6 {
-            let label = STAT_LABELS[i];
-            let v = d.ivs[i].clone();
-            iv_inputs.push(crate::hk::text_field(
-                st,
-                set_grant_field,
-                GRANT_IV_FIELD_KEYS[i],
-                &format!("iv:{i}"),
-                label,
-                v,
-                "number",
-            ));
-        }
-        let iv_block = if d.iv_mode == "manual" {
-            rsx! {
-                div { class: "adm-editor-section-title", "个体值（0-31）" }
-                div { class: "adm-editor-grid",
-                    for i in 0..iv_inputs.len() {
-                        ..vec![iv_inputs[i].clone()]
-                    }
-                }
-            }
-        } else {
-            VNode::empty()
-        };
-        let quality_block = if d.iv_mode == "quality" {
-            let grades: Vec<(String, String)> = GRANT_QUALITY_GRADES
-                .iter()
-                .enumerate()
-                .map(|(i, grade)| ((i + 1).to_string(), grade.to_string()))
-                .collect();
-            crate::hk::select_field(
-                st,
-                set_grant_field,
-                "grant-iv-quality",
-                "iv_quality",
-                "品质档位（结果落在该档内）",
-                grades,
-                d.iv_quality.clone(),
-            )
-        } else {
-            VNode::empty()
-        };
-        let mode_opts: Vec<(String, String)> = [
-            ("random", "随机 0-31（同野怪捕捉）"),
-            ("quality", "按品质档位随机"),
-            ("manual", "手动指定六项"),
-        ]
-        .iter()
-        .map(|(code, label)| (code.to_string(), label.to_string()))
-        .collect();
-        let site_opts: Vec<(String, String)> = [
-            ("store", "仓库"),
-            ("bag", "背包"),
-            ("header", "跟随玩家"),
-        ]
-        .iter()
-        .map(|(code, label)| (code.to_string(), label.to_string()))
-        .collect();
-        let sex_opts: Vec<(String, String)> = [
-            ("unknown", "未知"),
-            ("male", "雄性"),
-            ("female", "雌性"),
-        ]
-        .iter()
-        .map(|(code, label)| (code.to_string(), label.to_string()))
-        .collect();
-        let shiny_state = st.clone();
-        let shiny_btn = crate::hk::button(
-            if d.is_shiny { "闪光：是" } else { "闪光：否" },
-            if d.is_shiny {
-                ButtonVariant::Primary
-            } else {
-                ButtonVariant::Secondary
-            },
-            ButtonSize::Sm,
-            saving,
-            move || toggle_grant_shiny(&shiny_state),
-        );
-        let step2_fields: Vec<VNode> = vec![
-            crate::hk::text_field(
-                st,
-                set_grant_field,
-                "grant-name",
-                "name",
-                "昵称（留空用类型名）",
-                d.name.clone(),
-                "text",
-            ),
-            crate::hk::text_field(
-                st,
-                set_grant_field,
-                "grant-level",
-                "level",
-                "等级（1-100）",
-                d.level.clone(),
-                "number",
-            ),
-            crate::hk::select_field(
-                st,
-                set_grant_field,
-                "grant-site",
-                "site",
-                "位置",
-                site_opts,
-                d.site.clone(),
-            ),
-            crate::hk::select_field(
-                st,
-                set_grant_field,
-                "grant-sex",
-                "sex",
-                "性别",
-                sex_opts,
-                d.sex.clone(),
-            ),
-            crate::hk::text_field(
-                st,
-                set_grant_field,
-                "grant-intimacy",
-                "intimacy",
-                "亲密度（0-100）",
-                d.intimacy.clone(),
-                "number",
-            ),
-            shiny_btn,
-            crate::hk::select_field(
-                st,
-                set_grant_field,
-                "grant-iv-mode",
-                "iv_mode",
-                "个体值模式",
-                mode_opts,
-                d.iv_mode.clone(),
-            ),
-            quality_block,
-        ];
-        let step2_parts: Vec<VNode> = vec![
-            rsx! {
-                div { class: "adm-editor-grid", ..step2_fields }
-            },
-            iv_block,
-        ];
-        rsx! {
-            div { ..step2_parts }
-        }
-    };
-
-    let picked_bar = match picked {
-        Some(id) => {
-            let text = format!("已选：#{id} {picked_name}");
-            let reselect_state = st.clone();
-            let reselect = crate::hk::button(
-                "重新选择",
-                ButtonVariant::Secondary,
-                ButtonSize::Xs,
-                saving,
-                move || grant_go_step(&reselect_state, 1),
-            );
-            rsx! {
-                div { class: "adm-grant-picked",
-                    span { class: "adm-editor-hint", "{text}" }
-                    ..vec![reselect]
-                }
-            }
-        }
-        None => VNode::empty(),
-    };
-
-    let body_parts: Vec<VNode> = if step == 1 {
-        vec![step1]
-    } else {
-        vec![picked_bar, step2]
-    };
-    let body = rsx! {
-        for i in 0..body_parts.len() {
-            ..vec![body_parts[i].clone()]
-        }
-    };
-
-    let next_state = st.clone();
-    let submit_state = st.clone();
-    let next_btn = if step == 1 {
-        crate::hk::HkAction::new("下一步", ButtonVariant::Primary, move || {
-            grant_go_step(&next_state, 2)
-        })
-        .disabled(saving)
-    } else {
-        crate::hk::HkAction::new(save_label, ButtonVariant::Primary, move || {
-            submit_grant(&submit_state)
-        })
-        .disabled(saving)
-    };
-
-    let err_block = match err {
-        Some(e) => rsx! { p { class: "adm-editor-error", "{e}" } },
-        None => VNode::empty(),
-    };
-    let step_hint = if step == 1 {
-        format!("第 1 步 / 共 2 步：选择{noun}类型")
-    } else {
-        format!("第 2 步 / 共 2 步：设置发放内容")
-    };
-
-    let close_state = st.clone();
-    let cancel_state = st.clone();
-    let cancel = crate::hk::HkAction::new("取消", ButtonVariant::Secondary, move || {
-        close_grant(&cancel_state)
-    })
-    .disabled(saving);
-    crate::hk::modal(
-        &title,
-        "lg",
-        move || close_grant(&close_state),
-        rsx! {
-            div {
-                class: "adm-editor-body",
-                "data-test-adm-grant-modal": "1",
-                    p { class: "adm-editor-hint", "{step_hint}" }
-                    ..vec![body, err_block]
-            }
-        },
-        vec![cancel, next_btn],
     )
 }
 
@@ -4646,7 +4373,12 @@ const CONFIG_FIELDS: &[(&str, &str, CfgKind, &str)] = &[
         "填 0 时宠物蛋无法正常孵化",
     ),
     ("", "治疗设定", CfgKind::Section("治疗设定"), ""),
-    ("revive_time", "宠物复活所需时间", CfgKind::Num, "单位：分钟"),
+    (
+        "revive_time",
+        "宠物复活所需时间",
+        CfgKind::Num,
+        "单位：分钟",
+    ),
     ("medical_price", "宠物单次治疗费用", CfgKind::Num, ""),
     (
         "posts_count_for_wakeup",
@@ -4723,12 +4455,7 @@ const CONFIG_FIELDS: &[(&str, &str, CfgKind, &str)] = &[
     ("pvp_xp_multiple", "PVP 经验倍率", CfgKind::Num, ""),
     ("cancel_pvp_price", "取消 PVP 费用", CfgKind::Num, ""),
     ("", "宠物蛋设定", CfgKind::Section("宠物蛋设定"), ""),
-    (
-        "is_enable_egg",
-        "是否开放宠物蛋直接领取",
-        CfgKind::Bool,
-        "",
-    ),
+    ("is_enable_egg", "是否开放宠物蛋直接领取", CfgKind::Bool, ""),
     ("is_enable_buy_egg", "是否允许购买宠物蛋", CfgKind::Bool, ""),
     (
         "is_enable_buy_pokemon",
@@ -4773,7 +4500,10 @@ fn config_value_bool(config: &serde_json::Value, key: &str) -> bool {
         Some(serde_json::Value::Bool(b)) => *b,
         Some(serde_json::Value::Number(n)) => n.as_i64().unwrap_or(0) != 0,
         Some(serde_json::Value::String(s)) => {
-            matches!(s.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on")
+            matches!(
+                s.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
         }
         _ => false,
     }
@@ -4789,9 +4519,10 @@ pub fn set_config_field(state: &AppState, key: &str, value: &str, checked: bool)
         return;
     };
     let is_bool = matches!(obj.get(key), Some(serde_json::Value::Bool(_)));
-    if is_bool || CONFIG_FIELDS
-        .iter()
-        .any(|(k, _, kind, _)| *k == key && *kind == CfgKind::Bool)
+    if is_bool
+        || CONFIG_FIELDS
+            .iter()
+            .any(|(k, _, kind, _)| *k == key && *kind == CfgKind::Bool)
     {
         // 布尔沿用 DB 的 "1"/"" 文本形态：服务端 data_type 是 string 的
         // 键也只认这种写法。
@@ -4832,8 +4563,9 @@ fn announcements_of(config: &serde_json::Value) -> Vec<serde_json::Value> {
     match config.get("news_announcements") {
         Some(serde_json::Value::Array(items)) => items.clone(),
         // 服务端可能把 JSON 存成字符串（DB 里就是 "[]"）。
-        Some(serde_json::Value::String(s)) => serde_json::from_str::<Vec<serde_json::Value>>(s)
-            .unwrap_or_default(),
+        Some(serde_json::Value::String(s)) => {
+            serde_json::from_str::<Vec<serde_json::Value>>(s).unwrap_or_default()
+        }
         _ => Vec::new(),
     }
 }
@@ -4847,7 +4579,9 @@ fn write_announcements(state: &AppState, items: Vec<serde_json::Value>) {
         // 写成紧凑 JSON 字符串：DB 里这一列是 string，服务端按字符串接收。
         obj.insert(
             "news_announcements".to_string(),
-            serde_json::Value::String(serde_json::to_string(&items).unwrap_or_else(|_| "[]".into())),
+            serde_json::Value::String(
+                serde_json::to_string(&items).unwrap_or_else(|_| "[]".into()),
+            ),
         );
     }
     cfg.draft
@@ -4943,53 +4677,93 @@ pub fn remove_announcement(state: &AppState, index: usize) {
     }
 }
 
-fn config_form_body(st: &AppState) -> VNode {
+/// 配置页里布尔字段的两个按钮文案（Dioxus `BoolField` 的 true/false label）。
+fn config_bool_labels(key: &str) -> (&'static str, &'static str) {
+    match key {
+        "drop_money_on_pve" => ("掉落", "不掉落"),
+        "drop_money_config_by_global" => ("以全局配置为准", "以宠物各自设置为准"),
+        "is_enable_buy_egg" | "is_enable_buy_pokemon" => ("是", "否"),
+        "is_enable_multiple_eggs" => ("允许", "不允许"),
+        _ => ("开放", "关闭"),
+    }
+}
+
+/// 配置页文本字段的占位文字（Dioxus `TextField` 的 placeholder；浏览器回归
+/// 按 `getByPlaceholder('输入公告标题')` 找公告标题）。
+fn config_placeholder(key: &str) -> &'static str {
+    match key {
+        "ann_title" => "输入公告标题",
+        "ann_url" => "https://...",
+        _ => "",
+    }
+}
+
+/// 全局配置的分节表单（Dioxus `Section` + `TextField` / `NumberField` /
+/// `BoolField` / `NewsAnnouncementsField`）。
+///
+/// 字段值从草稿 JSON 读，改动经 [`set_config_field`] 写回；表单本身不知道
+/// 禁用与否——外层 `fieldset` 统一禁用。
+fn config_form_sections(st: &AppState) -> Vec<VNode> {
     let cfg = st.config.clone();
     let cf = st.config_form.clone();
-    let Ok(config) = serde_json::from_str::<serde_json::Value>(&cfg.draft.get()) else {
-        return rsx! {
-            p { class: "admin-empty-hint", "配置内容不是合法 JSON，请切到原始 JSON 模式修正。" }
-        };
-    };
-
-    let mut blocks: Vec<VNode> = Vec::new();
-    let mut section: Vec<VNode> = Vec::new();
-    let mut current_title: Option<&'static str> = None;
-
-    let flush = |section: &mut Vec<VNode>, title: Option<&'static str>, blocks: &mut Vec<VNode>| {
-        if let Some(t) = title {
-            let rows: Vec<VNode> = section.drain(..).collect();
-            blocks.push(hk::section_card(
-                t,
-                Vec::new(),
-                vec![rsx! {
-                    div { class: "adm-cfg-grid", ..rows }
-                }],
-            ));
+    // 还没成功读过一次配置时草稿是空的：字段照样画出来（值取默认），整块由
+    // 外层 fieldset 禁用（Dioxus 同）；只有真正读到了坏 JSON 才给提示。
+    let draft_text = cfg.draft.get();
+    let config: serde_json::Value = match serde_json::from_str(&draft_text) {
+        Ok(config) => config,
+        Err(_) if draft_text.trim().is_empty() && !cfg.initialized.get() => {
+            serde_json::json!({})
+        }
+        Err(_) => {
+            return vec![rsx! {
+                p { class: "admin-empty-hint", "配置内容不是合法 JSON。" }
+            }];
         }
     };
+
+    let mut sections: Vec<VNode> = Vec::new();
+    let mut current_title: Option<&'static str> = None;
+    let mut body: Vec<VNode> = Vec::new();
+
+    macro_rules! flush_section {
+        () => {
+            if let Some(title) = current_title.take() {
+                let nodes: Vec<VNode> = std::mem::take(&mut body);
+                sections.push(config_section(title, nodes));
+            }
+        };
+    }
 
     for (key, label, kind, hint) in CONFIG_FIELDS {
         let label: &str = label;
         let hint: &str = hint;
         if let CfgKind::Section(title) = kind {
-            flush(&mut section, current_title, &mut blocks);
+            flush_section!();
             current_title = Some(title);
+            // 基础设定里，公告链接之后紧跟新闻公告列表（Dioxus 同序）。
             continue;
         }
         let k = key.to_string();
         match kind {
             CfgKind::Bool => {
                 let on = config_value_bool(&config, key);
+                let (true_label, false_label) = config_bool_labels(key);
                 let toggle_state = st.clone();
                 let toggle_key = k.clone();
-                let sw = hk::switch(on, "", move || {
-                    toggle_config_bool(&toggle_state, &toggle_key)
-                });
-                section.push(hk::form_field(
+                body.push(crate::dx::bool_input(
                     label,
-                    (!hint.is_empty()).then(|| hint.to_string()),
-                    sw,
+                    on,
+                    true_label,
+                    false_label,
+                    false,
+                    move |next| {
+                        set_config_field(
+                            &toggle_state,
+                            &toggle_key,
+                            if next { "1" } else { "" },
+                            next,
+                        )
+                    },
                 ));
             }
             CfgKind::Num | CfgKind::Text => {
@@ -4997,90 +4771,66 @@ fn config_form_body(st: &AppState) -> VNode {
                 let is_num = *kind == CfgKind::Num;
                 let field_state = st.clone();
                 let field_key = k.clone();
-                let input = Input(InputProps {
-                    id: Some(format!("cfg-{k}")),
-                    model_value: value,
-                    input_type: Some(if is_num { "number" } else { "text" }.to_string()),
-                    size: InputSize::Small,
-                    align: InputAlign::Start,
-                    oninput: Some(EventHandler::new(move |_inserted: String| {
-                        // 整值从 DOM 读：镜像只回传本次插入的片段（hikari#1583）。
-                        if let Some(text) = hk::dom_value(&format!("#cfg-{field_key}")) {
-                            set_config_field(&field_state, &field_key, &text, false);
+                let control: VNode = if is_num {
+                    rsx! {
+                        div { class: "field-input-row",
+                            input {
+                                class: "admin-input",
+                                "type": "number",
+                                value: value.as_str(),
+                                oninput: move |event: tairitsu_vdom::InputEvent| {
+                                    if let Ok(num) = event.value.trim().parse::<u64>() {
+                                        set_config_field(&field_state, &field_key, &num.to_string(), false);
+                                    }
+                                },
+                            }
                         }
-                    })),
-                    ..Default::default()
+                    }
+                } else {
+                    let placeholder = config_placeholder(key);
+                    rsx! {
+                        input {
+                            class: "admin-input",
+                            "type": "text",
+                            value: value.as_str(),
+                            placeholder: placeholder,
+                            oninput: move |event: tairitsu_vdom::InputEvent| {
+                                set_config_field(&field_state, &field_key, &event.value, false);
+                            },
+                        }
+                    }
+                };
+                let hint_node = match config_field_hint(hint) {
+                    Some(node) => node,
+                    None => VNode::empty(),
+                };
+                let nodes: Vec<VNode> = if is_num {
+                    vec![
+                        rsx! { span { class: "field-label", "{label}" } },
+                        hint_node,
+                        control,
+                    ]
+                } else {
+                    vec![rsx! { span { class: "field-label", "{label}" } }, control]
+                };
+                body.push(rsx! {
+                    label { class: "config-field", ..nodes }
                 });
-                section.push(hk::form_field(
-                    label,
-                    (!hint.is_empty()).then(|| hint.to_string()),
-                    input,
-                ));
             }
             CfgKind::Section(_) => {}
         }
+        if *key == "ann_url" {
+            body.push(news_announcements_field(st, &config));
+        }
     }
-    flush(&mut section, current_title, &mut blocks);
-
-    // 新闻公告列表
-    let items = announcements_of(&config);
-    let mut ann_rows: Vec<VNode> = Vec::new();
-    for (i, item) in items.iter().enumerate() {
-        let title = json_str(item, "title");
-        let url = json_str(item, "url");
-        let edit_state = st.clone();
-        let del_state = st.clone();
-        let actions: Vec<VNode> = vec![
-            hk::button("编辑", ButtonVariant::Secondary, ButtonSize::Xs, false, move || {
-                open_announcement(&edit_state, Some(i))
-            }),
-            hk::button("删除", ButtonVariant::Ghost, ButtonSize::Xs, false, move || {
-                remove_announcement(&del_state, i)
-            }),
-        ];
-        ann_rows.push(rsx! {
-            div { class: "adm-cfg-ann-row",
-                span { class: "adm-cfg-ann-title", "{title}" }
-                span { class: "adm-cfg-ann-url", "{url}" }
-                div { class: "adm-cfg-ann-actions", ..actions }
-            }
-        });
-    }
-    let can_add = items.len() < 6;
-    let new_ann_state = st.clone();
-    let ann_hint = format!(
-        "{}（最多 6 条，当前 {} 条）",
-        if ann_rows.is_empty() { "暂无公告" } else { "" },
-        items.len()
-    )
-    .trim()
-    .to_string();
-    let ann_list: Vec<VNode> = if ann_rows.is_empty() {
-        vec![rsx! { p { class: "adm-editor-hint", "{ann_hint}" } }]
-    } else {
-        vec![rsx! {
-            div { class: "adm-cfg-ann-list", ..ann_rows }
-        }]
-    };
-    let add_button = hk::button(
-        "新增公告",
-        ButtonVariant::Secondary,
-        ButtonSize::Sm,
-        !can_add,
-        move || open_announcement(&new_ann_state, None),
-    );
-    blocks.push(hk::section_card(
-        "首页新闻公告",
-        vec![add_button],
-        ann_list,
-    ));
+    flush_section!();
 
     // 未建模的键原样列出，避免用户以为它们不存在。
     let mut extra_rows: Vec<VNode> = Vec::new();
     let modeled: Vec<&str> = CONFIG_FIELDS.iter().map(|(k, _, _, _)| *k).collect();
     if let Some(obj) = config.as_object() {
         for (k, v) in obj {
-            if modeled.contains(&k.as_str()) || k == "news_announcements" {
+            if modeled.contains(&k.as_str()) || k == "news_announcements" || k == "version" {
                 continue;
             }
             let text = match v {
@@ -5088,79 +4838,138 @@ fn config_form_body(st: &AppState) -> VNode {
                 other => other.to_string(),
             };
             extra_rows.push(rsx! {
-                div { class: "adm-cfg-field",
-                    span { class: "adm-cfg-label", "{k}" }
-                    span { class: "adm-cfg-hint", "{text}" }
+                div { class: "config-field",
+                    span { class: "field-label", "{k}" }
+                    span { class: "field-hint", "{text}" }
                 }
             });
         }
     }
     if !extra_rows.is_empty() {
-        blocks.push(hk::section_card(
-            "其他键（只读，原样保留）",
-            Vec::new(),
-            vec![rsx! {
-                div { class: "adm-cfg-grid", ..extra_rows }
-            }],
-        ));
+        sections.push(config_section("其他键（只读，原样保留）", extra_rows));
     }
 
-    // 公告编辑弹窗
-    let ann_modal = if cf.ann_open.get() {
+    // 公告编辑弹窗（Dioxus NewsAnnouncementsField 的 modal form）。
+    if cf.ann_open.get() {
         let editing = cf.ann_editing.get();
         let title = match editing {
             Some(i) => format!("编辑公告 #{}", i + 1),
             None => "新增公告".to_string(),
         };
-        let overlay_close = st.clone();
-        let cancel_close = st.clone();
-        let save_ann = st.clone();
+        let close_state = st.clone();
+        let cancel_state = st.clone();
+        let save_state = st.clone();
         let title_field = st.clone();
         let url_field = st.clone();
-        let cancel = crate::hk::HkAction::new("取消", ButtonVariant::Secondary, move || {
-            close_announcement(&cancel_close)
-        });
-        let save = crate::hk::HkAction::new("确定", ButtonVariant::Primary, move || {
-            save_announcement(&save_ann)
-        });
-        let title_input = Input(InputProps {
-            label: Some("标题".to_string()),
-            model_value: cf.ann_title.get(),
-            oninput: Some(EventHandler::new(move |text: String| {
-                set_announcement_field(&title_field, "title", &text);
-            })),
-            ..Default::default()
-        });
-        let url_input = Input(InputProps {
-            label: Some("链接（可空）".to_string()),
-            model_value: cf.ann_url.get(),
-            oninput: Some(EventHandler::new(move |text: String| {
-                set_announcement_field(&url_field, "url", &text);
-            })),
-            ..Default::default()
-        });
-        let fields: Vec<VNode> = vec![title_input, url_input];
-        crate::hk::modal(
+        let ann_title = cf.ann_title.get();
+        let ann_url = cf.ann_url.get();
+        let form = rsx! {
+            div { class: "admin-news-announcements__modal-form",
+                div { class: "admin-field",
+                    label { class: "admin-field__label", "公告标题" }
+                    input {
+                        class: "admin-input",
+                        "type": "text",
+                        value: ann_title.as_str(),
+                        placeholder: "输入公告标题",
+                        oninput: move |event: tairitsu_vdom::InputEvent| {
+                            set_announcement_field(&title_field, "title", &event.value)
+                        },
+                    }
+                }
+                div { class: "admin-field",
+                    label { class: "admin-field__label", "链接地址（可选）" }
+                    input {
+                        class: "admin-input",
+                        "type": "text",
+                        value: ann_url.as_str(),
+                        placeholder: "https://...",
+                        oninput: move |event: tairitsu_vdom::InputEvent| {
+                            set_announcement_field(&url_field, "url", &event.value)
+                        },
+                    }
+                }
+                div { class: "admin-actions",
+                    {crate::dx::btn("取消", "", false, None, move || close_announcement(&cancel_state))}
+                    {crate::dx::btn("保存", "admin-btn--primary", false, None, move || save_announcement(&save_state))}
+                }
+            }
+        };
+        sections.push(crate::dx::action_modal(
             &title,
-            "sm",
-            move || close_announcement(&overlay_close),
-            rsx! {
-                div { class: "adm-editor-grid", ..fields }
-            },
-            vec![cancel, save],
-        )
+            false,
+            std::rc::Rc::new(move || close_announcement(&close_state)),
+            form,
+        ));
+    }
+    sections
+}
+
+fn config_field_hint(hint: &str) -> Option<VNode> {
+    if hint.is_empty() {
+        return None;
+    }
+    let hint = hint.to_string();
+    Some(rsx! {
+        span { class: "field-hint", "{hint}" }
+    })
+}
+
+/// Dioxus `Section`：`details.admin-card.admin-section[open]`。
+fn config_section(title: &str, children: Vec<VNode>) -> VNode {
+    let title = title.to_string();
+    rsx! {
+        details { class: "admin-card admin-section", open: true,
+            summary { class: "section-summary", "{title}" }
+            div { class: "section-body", ..children }
+        }
+    }
+}
+
+/// 新闻公告列表（Dioxus `NewsAnnouncementsField`）：条目 + 编辑 / 删除 +
+/// 「新增公告」。
+fn news_announcements_field(st: &AppState, config: &serde_json::Value) -> VNode {
+    let items = announcements_of(config);
+    let mut item_nodes: Vec<VNode> = Vec::new();
+    for (idx, item) in items.iter().enumerate() {
+        let title = json_str(item, "title");
+        let url = json_str(item, "url");
+        let edit_state = st.clone();
+        let del_state = st.clone();
+        item_nodes.push(rsx! {
+            div { class: "admin-news-announcements__item",
+                div { class: "admin-news-announcements__item-content",
+                    div { class: "admin-news-announcements__item-title", "{title}" }
+                    div { class: "admin-news-announcements__item-url", "{url}" }
+                }
+                div { class: "admin-news-announcements__item-actions",
+                    {crate::dx::btn("编辑", "admin-btn--small", false, None, move || {
+                        open_announcement(&edit_state, Some(idx))
+                    })}
+                    {crate::dx::btn("删除", "admin-btn--small admin-btn--danger", false, None, move || {
+                        remove_announcement(&del_state, idx)
+                    })}
+                }
+            }
+        });
+    }
+    let empty = if items.is_empty() {
+        rsx! {
+            div { class: "admin-news-announcements__empty", "暂无公告，点击下方按钮添加" }
+        }
     } else {
         VNode::empty()
     };
-
-    blocks.push(ann_modal);
-    // 卡片之间留出间距；弹窗不参与这个列（它自己 fixed 铺满视口）。
-    let cards: Vec<VNode> = blocks
-        .into_iter()
-        .filter(|node| !matches!(node, VNode::Text(text) if text.text.is_empty()))
-        .collect();
+    let new_state = st.clone();
     rsx! {
-        div { class: "adm-config-cards", ..cards }
+        div { class: "admin-news-announcements",
+            label { class: "field-label", "首页新闻公告列表" }
+            div { class: "admin-news-announcements__list", ..item_nodes }
+            {empty}
+            {crate::dx::btn("新增公告", "admin-btn--primary", false, None, move || {
+                open_announcement(&new_state, None)
+            })}
+        }
     }
 }
 
@@ -5172,7 +4981,12 @@ fn config_form_body(st: &AppState) -> VNode {
 fn delete_target(
     st: &AppState,
     page: &str,
-) -> Option<(&'static str, &'static str, crate::state::ListState, crate::state::EntitySpec)> {
+) -> Option<(
+    &'static str,
+    &'static str,
+    crate::state::ListState,
+    crate::state::EntitySpec,
+)> {
     match page {
         "pk" => Some((
             "宠物",
@@ -5293,7 +5107,7 @@ pub fn submit_delete(state: &AppState) {
                     ls.loaded.inner().set(None);
                     ls.rows.inner().set(Vec::new());
                     crate::request_remount();
-                    reload_list(spec, &ls);
+                    reload_list(&st, spec, &ls);
                 }
                 Err(e) => {
                     d.busy.inner().set(false);
@@ -5343,1550 +5157,12 @@ fn delete_confirm_modal(st: &AppState) -> VNode {
         cancel_label: "取消".to_string(),
         loading: busy,
         // 取消按钮、右上角 ×、点遮罩、Esc 在 hikari 里都汇到 on_cancel。
-        on_cancel: Some(EventHandler::new(move |_event: tairitsu_vdom::MouseEvent| {
-            close_delete_confirm(&cancel_state)
-        })),
-        on_confirm: Some(EventHandler::new(move |_event: tairitsu_vdom::MouseEvent| {
-            submit_delete(&confirm_state)
-        })),
+        on_cancel: Some(EventHandler::new(
+            move |_event: tairitsu_vdom::MouseEvent| close_delete_confirm(&cancel_state),
+        )),
+        on_confirm: Some(EventHandler::new(
+            move |_event: tairitsu_vdom::MouseEvent| submit_delete(&confirm_state),
+        )),
         ..Default::default()
     })
-}
-
-// ---------------------------------------------------------------------------
-// 效果数据编辑弹窗（切片 15）
-// ---------------------------------------------------------------------------
-
-const EFFECT_KIND_OPTIONS: [(&str, &str); 6] = [
-    ("move", "招式"),
-    ("ability", "特性"),
-    ("item", "道具"),
-    ("weather", "天气"),
-    ("field", "场地"),
-    ("status", "状态"),
-];
-
-pub fn open_effect_new(state: &AppState) {
-    let ed = state.effect_editor.clone();
-    ed.editing_id.inner().set(None);
-    ed.code.inner().set(String::new());
-    ed.kind.inner().set("move".to_string());
-    ed.hooks_json.inner().set("[\n  \"on_after_move\"\n]".to_string());
-    ed.params_json
-        .inner()
-        .set("{\n  \"code\": \"\"\n}".to_string());
-    ed.description.inner().set(String::new());
-    ed.version.inner().set("1".to_string());
-    ed.err.inner().set(None);
-    ed.open.inner().set(true);
-    crate::request_remount();
-}
-
-pub fn open_effect_edit(state: &AppState, id: u64) {
-    let ed = state.effect_editor.clone();
-    let row = state
-        .effect
-        .rows
-        .get()
-        .into_iter()
-        .find(|r| json_u64(r, "id") == id);
-    let Some(row) = row else { return };
-    ed.editing_id.inner().set(Some(id));
-    ed.code.inner().set(json_str(&row, "code"));
-    ed.kind.inner().set(json_str(&row, "kind"));
-    let hooks = row.get("hooks").cloned().unwrap_or(serde_json::json!([]));
-    let params = row.get("params").cloned().unwrap_or(serde_json::json!({}));
-    ed.hooks_json
-        .inner()
-        .set(serde_json::to_string_pretty(&hooks).unwrap_or_else(|_| "[]".into()));
-    ed.params_json
-        .inner()
-        .set(serde_json::to_string_pretty(&params).unwrap_or_else(|_| "{}".into()));
-    ed.description.inner().set(json_str(&row, "description"));
-    ed.version
-        .inner()
-        .set(json_u64(&row, "version").to_string());
-    ed.err.inner().set(None);
-    ed.open.inner().set(true);
-    crate::request_remount();
-}
-
-pub fn close_effect_editor(state: &AppState) {
-    state.effect_editor.open.inner().set(false);
-    crate::request_remount();
-}
-
-pub fn set_effect_editor_field(state: &AppState, key: &str, value: &str) {
-    let ed = state.effect_editor.clone();
-    match key {
-        "code" => ed.code.inner().set(value.to_string()),
-        "kind" => ed.kind.inner().set(value.to_string()),
-        "hooks" => ed.hooks_json.inner().set(value.to_string()),
-        "params" => ed.params_json.inner().set(value.to_string()),
-        "description" => ed.description.inner().set(value.to_string()),
-        "version" => ed.version.inner().set(value.to_string()),
-        _ => {}
-    }
-    crate::request_remount();
-}
-
-pub fn submit_effect_editor(state: &AppState) {
-    let ed = state.effect_editor.clone();
-    if ed.saving.get() {
-        return;
-    }
-    let code = ed.code.get().trim().to_string();
-    if code.is_empty() {
-        ed.err.inner().set(Some("效果码不能为空".to_string()));
-        crate::request_remount();
-        return;
-    }
-    // hooks 必须是非空数组；params 必须是含 code 键的对象——服务端
-    // build_effect_declaration 同样硬校验，这里提前拦解析错误。
-    let hooks: serde_json::Value = match serde_json::from_str(&ed.hooks_json.get()) {
-        Ok(v) => v,
-        Err(e) => {
-            ed.err.inner().set(Some(format!("钩子 JSON 无效：{e}")));
-            crate::request_remount();
-            return;
-        }
-    };
-    if !hooks.as_array().is_some_and(|a| !a.is_empty()) {
-        ed.err
-            .inner()
-            .set(Some("钩子必须是非空数组（如 [\"on_after_move\"]）".to_string()));
-        crate::request_remount();
-        return;
-    }
-    let params: serde_json::Value = match serde_json::from_str(&ed.params_json.get()) {
-        Ok(v) => v,
-        Err(e) => {
-            ed.err.inner().set(Some(format!("参数 JSON 无效：{e}")));
-            crate::request_remount();
-            return;
-        }
-    };
-    if !params.get("code").and_then(|c| c.as_str()).is_some_and(|c| !c.is_empty()) {
-        ed.err.inner().set(Some(
-            "参数必须是对象且包含非空 code 键（核心效果码）".to_string(),
-        ));
-        crate::request_remount();
-        return;
-    }
-    let version = ed.version.get().trim().parse::<u64>().unwrap_or(1).max(1);
-    let mut payload = serde_json::json!({
-        "code": code,
-        "kind": ed.kind.get(),
-        "hooks": hooks,
-        "params": params,
-        "description": ed.description.get(),
-        "version": version,
-    });
-    let editing = ed.editing_id.get();
-    if let Some(id) = editing {
-        if let Some(obj) = payload.as_object_mut() {
-            obj.insert("id".to_string(), serde_json::json!(id));
-        }
-    }
-    let body = payload.to_string();
-    ed.saving.inner().set(true);
-    ed.err.inner().set(None);
-    crate::request_remount();
-    let st = state.clone();
-    let on_done: Box<dyn FnOnce(Result<serde_json::Value, String>)> =
-        Box::new(move |result: Result<serde_json::Value, String>| {
-            let ed = st.effect_editor.clone();
-            match result {
-                Ok(_) => {
-                    ed.open.inner().set(false);
-                    ed.saving.inner().set(false);
-                    st.effect.loaded.inner().set(None);
-                    st.effect.rows.inner().set(Vec::new());
-                    crate::request_remount();
-                    reload_list(crate::state::EFFECT_SPEC, &st.effect);
-                }
-                Err(e) => {
-                    ed.saving.inner().set(false);
-                    ed.err.inner().set(Some(format!("保存失败：{e}")));
-                    crate::request_remount();
-                }
-            }
-        });
-    if editing.is_some() {
-        crate::api::set_entity("effect_data", body, on_done);
-    } else {
-        crate::api::insert_entity("effect_data", body, on_done);
-    }
-}
-
-fn effect_editor_modal(st: &AppState) -> VNode {
-    let ed = st.effect_editor.clone();
-    if !ed.open.get() {
-        return VNode::empty();
-    }
-    let editing = ed.editing_id.get();
-    let title = match editing {
-        Some(id) => format!("编辑效果 #{id}"),
-        None => "新增效果".to_string(),
-    };
-    let saving = ed.saving.get();
-    let err = ed.err.get();
-    let kind = ed.kind.get();
-    let save_label = if saving { "保存中..." } else { "保存" };
-
-    let kind_opts: Vec<(String, String)> = EFFECT_KIND_OPTIONS
-        .iter()
-        .map(|(code, label)| ((*code).to_string(), (*label).to_string()))
-        .collect();
-
-    let err_block = match err {
-        Some(e) => rsx! { p { class: "adm-editor-error", "{e}" } },
-        None => VNode::empty(),
-    };
-
-    let close_state = st.clone();
-    let cancel_state = st.clone();
-    let save_state = st.clone();
-    let cancel = crate::hk::HkAction::new("取消", ButtonVariant::Secondary, move || {
-        close_effect_editor(&cancel_state)
-    })
-    .disabled(saving);
-    let save = crate::hk::HkAction::new(save_label, ButtonVariant::Primary, move || {
-        submit_effect_editor(&save_state)
-    })
-    .disabled(saving);
-    let set = set_effect_editor_field;
-    let top: Vec<VNode> = vec![
-        crate::hk::text_field(st, set, "efx-code", "code", "效果码（唯一标识）", ed.code.get(), "text"),
-        crate::hk::select_field(st, set, "efx-kind", "kind", "类型", kind_opts, kind),
-        crate::hk::text_field(st, set, "efx-version", "version", "版本（≥1）", ed.version.get(), "number"),
-    ];
-    let wide: Vec<VNode> = vec![
-        crate::hk::textarea_field(st, set, "efx-description", "description", "描述", ed.description.get(), 2),
-        crate::hk::textarea_field(
-            st,
-            set,
-            "efx-hooks",
-            "hooks",
-            "钩子 JSON（非空数组，如 on_before_move / on_hit / on_after_move / on_turn_end …）",
-            ed.hooks_json.get(),
-            4,
-        ),
-        crate::hk::textarea_field(
-            st,
-            set,
-            "efx-params",
-            "params",
-            "参数 JSON（对象，必须含非空 code 键 = 核心效果码）",
-            ed.params_json.get(),
-            8,
-        ),
-    ];
-    let grid = rsx! {
-        div { class: "adm-editor-grid", ..top }
-    };
-    let mut body: Vec<VNode> = vec![grid];
-    body.extend(wide);
-    body.push(err_block);
-    crate::hk::modal(
-        &title,
-        "lg",
-        move || close_effect_editor(&close_state),
-        rsx! {
-            div {
-                class: "adm-editor-body",
-                "data-test-adm-efx-modal": "1",
-                ..body
-            }
-        },
-        vec![cancel, save],
-    )
-}
-
-// ---------------------------------------------------------------------------
-// 用户下钻：宠物/物品实例管理（切片 16）
-// ---------------------------------------------------------------------------
-
-/// 宠物状态标签（与 Dioxus 的 status_options 同表；服务端同时认 0-22 数字）。
-const PM_STATUS_OPTIONS: [(&str, &str); 23] = [
-    ("critical", "濒危"),
-    ("normal", "正常"),
-    ("sick1", "生病一"),
-    ("sick2", "生病二"),
-    ("sick3", "生病三"),
-    ("hungry1", "饥饿一"),
-    ("hungry2", "饥饿二"),
-    ("tired", "疲惫"),
-    ("excited1", "兴奋一"),
-    ("excited2", "兴奋二"),
-    ("excited3", "兴奋三"),
-    ("hurt", "受伤"),
-    ("happy1", "快乐一"),
-    ("happy2", "快乐二"),
-    ("happy3", "快乐三"),
-    ("shock", "惊慌"),
-    ("self_love1", "自恋一"),
-    ("self_love2", "自恋二"),
-    ("angry1", "愤怒一"),
-    ("angry2", "愤怒二"),
-    ("dead", "虚弱一"),
-    ("weak2", "虚弱二"),
-    ("weak3", "虚弱三"),
-];
-
-/// 宠物位置（site）载荷值 → 中文名。
-fn pm_site_name(site: &str) -> &'static str {
-    match site {
-        "header" => "跟随",
-        "bag" => "背包",
-        "hospital" => "医院",
-        _ => "仓库",
-    }
-}
-
-/// 物品 tag_kind → tab 键（物品 tab 过滤用，与 Dioxus 的 ItemTab 对齐）。
-fn item_tag_kind(tag: &serde_json::Value) -> String {
-    tag.as_object()
-        .and_then(|obj| obj.keys().next())
-        .cloned()
-        .unwrap_or_default()
-}
-
-/// 拉某用户的两份实例列表。
-fn drill_load_lists(state: &AppState) {
-    let dr = state.drill.clone();
-    if dr.loading.get() {
-        return;
-    }
-    let uid = dr.uid.get();
-    dr.loading.inner().set(true);
-    dr.err.inner().set(None);
-    crate::request_remount();
-    let st1 = state.clone();
-    crate::api::list_user_instances(
-        "pokemon_info",
-        uid,
-        Box::new(move |result: Result<Vec<serde_json::Value>, String>| {
-            let dr = st1.drill.clone();
-            match result {
-                Ok(rows) => dr.pm_rows.inner().set(rows),
-                Err(e) => dr.err.inner().set(Some(format!("宠物列表加载失败：{e}"))),
-            }
-            dr.loading.inner().set(false);
-            crate::request_remount();
-        }),
-    );
-    let st2 = state.clone();
-    crate::api::list_user_instances(
-        "item_info",
-        uid,
-        Box::new(move |result: Result<Vec<serde_json::Value>, String>| {
-            let dr = st2.drill.clone();
-            match result {
-                Ok(rows) => dr.item_rows.inner().set(rows),
-                Err(e) => dr.err.inner().set(Some(format!("物品列表加载失败：{e}"))),
-            }
-            crate::request_remount();
-        }),
-    );
-}
-
-/// 拉类型目录（种族名 / 物品名+tag），只拉一次缓存。
-fn drill_load_catalogs(state: &AppState) {
-    let dr = state.drill.clone();
-    if dr.catalog_loaded.get() {
-        return;
-    }
-    let st = state.clone();
-    crate::api::list_entity(
-        "pokemon_type",
-        0,
-        1000,
-        Box::new(move |result: Result<Vec<serde_json::Value>, String>| {
-            let dr = st.drill.clone();
-            if let Ok(rows) = result {
-                let catalog: Vec<(u64, String)> = rows
-                    .iter()
-                    .map(|r| (json_u64(r, "id"), json_str(r, "name")))
-                    .collect();
-                dr.pm_catalog.inner().set(catalog);
-            }
-            crate::request_remount();
-        }),
-    );
-    let st2 = state.clone();
-    crate::api::list_entity(
-        "item_type",
-        0,
-        1000,
-        Box::new(move |result: Result<Vec<serde_json::Value>, String>| {
-            let dr = st2.drill.clone();
-            if let Ok(rows) = result {
-                let catalog: Vec<(u64, String, String)> = rows
-                    .iter()
-                    .map(|r| {
-                        (
-                            json_u64(r, "id"),
-                            json_str(r, "name"),
-                            item_tag_kind(r.get("tag").unwrap_or(&serde_json::Value::Null)),
-                        )
-                    })
-                    .collect();
-                dr.item_catalog.inner().set(catalog);
-            }
-            dr.catalog_loaded.inner().set(true);
-            crate::request_remount();
-        }),
-    );
-}
-
-pub fn open_drill(state: &AppState, uid: u64) {
-    let dr = state.drill.clone();
-    dr.uid.inner().set(uid);
-    dr.open.inner().set(true);
-    dr.pm_rows.inner().set(Vec::new());
-    dr.item_rows.inner().set(Vec::new());
-    dr.pm_tab.inner().set("all".to_string());
-    dr.item_tab.inner().set("all".to_string());
-    dr.err.inner().set(None);
-    // 用户元数据预填：用户列表行本身就是完整的 user_info 载荷。
-    if let Some(row) = state
-        .user
-        .rows
-        .get()
-        .into_iter()
-        .find(|r| json_u64(r, "id") == uid)
-    {
-        let m = dr.meta.clone();
-        m.money.inner().set(json_u64(&row, "money").to_string());
-        m.experience
-            .inner()
-            .set(json_u64(&row, "experience").to_string());
-        m.strength
-            .inner()
-            .set(json_u64(&row, "strength").to_string());
-        m.win_count
-            .inner()
-            .set(json_u64(&row, "win_count").to_string());
-        m.lose_count
-            .inner()
-            .set(json_u64(&row, "lose_count").to_string());
-        m.total_battles
-            .inner()
-            .set(json_u64(&row, "total_battles").to_string());
-        m.str_value
-            .inner()
-            .set(json_u64(&row, "str").to_string());
-        m.boxnum.inner().set(json_u64(&row, "boxnum").to_string());
-        m.allure.inner().set(json_u64(&row, "allure").to_string());
-        m.capture.inner().set(json_u64(&row, "capture").to_string());
-        m.err.inner().set(None);
-    }
-    drill_load_catalogs(state);
-    drill_load_lists(state);
-    crate::request_remount();
-}
-
-pub fn close_drill(state: &AppState) {
-    let dr = state.drill.clone();
-    if dr.loading.get()
-        || dr.pm_editor.saving.get()
-        || dr.item_editor.saving.get()
-        || dr.meta.saving.get()
-    {
-        return;
-    }
-    dr.open.inner().set(false);
-    dr.del_open.inner().set(false);
-    dr.pm_editor.open.inner().set(false);
-    dr.item_editor.open.inner().set(false);
-    crate::request_remount();
-}
-
-pub fn refresh_drill(state: &AppState, which: &str) {
-    // 两份列表共用一个 loading 守卫，刷新任一就重拉两份（数据量小，简单优先）。
-    let _ = which;
-    drill_load_lists(state);
-}
-
-pub fn set_drill_tab(state: &AppState, kind: &str, tab: &str) {
-    let dr = state.drill.clone();
-    if kind == "pm" {
-        dr.pm_tab.inner().set(tab.to_string());
-    } else {
-        dr.item_tab.inner().set(tab.to_string());
-    }
-    crate::request_remount();
-}
-
-// -- 宠物实例编辑器 ----------------------------------------------------------
-
-pub fn open_pm_instance_edit(state: &AppState, id: u64) {
-    let dr = state.drill.clone();
-    let row = dr
-        .pm_rows
-        .get()
-        .into_iter()
-        .find(|r| json_u64(r, "id") == id);
-    let Some(row) = row else { return };
-    let ed = dr.pm_editor.clone();
-    ed.editing_id.inner().set(Some(id));
-    ed.type_id.inner().set(json_u64(&row, "type_id"));
-    ed.owner.inner().set(json_u64(&row, "owner"));
-    ed.name.inner().set(json_str(&row, "name"));
-    ed.site.inner().set(json_str(&row, "site"));
-    ed.sex.inner().set(json_str(&row, "sex"));
-    ed.status.inner().set(json_str(&row, "status"));
-    ed.is_shiny.inner().set(json_bool(&row, "is_shiny"));
-    ed.level.inner().set(json_u64(&row, "level").to_string());
-    ed.experience
-        .inner()
-        .set(json_u64(&row, "experience").to_string());
-    ed.intimacy
-        .inner()
-        .set(json_u64(&row, "intimacy").to_string());
-    ed.using_ball_id
-        .inner()
-        .set(json_u64(&row, "using_ball_id").to_string());
-    let read6 = |key: &str| -> [String; 6] {
-        let node = row.get(key).cloned().unwrap_or_default();
-        std::array::from_fn(|i| {
-            node.get(STAT_KEYS[i])
-                .and_then(|v| v.as_u64())
-                .unwrap_or(0)
-                .to_string()
-        })
-    };
-    ed.stat.inner().set(read6("statistic"));
-    ed.base.inner().set(read6("base_points"));
-    let armor_node = row.get("armor_slots_id").cloned().unwrap_or_default();
-    ed.armor.inner().set(std::array::from_fn(|i| {
-        armor_node
-            .get(i)
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0)
-            .to_string()
-    }));
-    let skills = row.get("skills").cloned().unwrap_or(serde_json::json!([]));
-    ed.skills_json
-        .inner()
-        .set(serde_json::to_string_pretty(&skills).unwrap_or_else(|_| "[]".into()));
-    ed.err.inner().set(None);
-    ed.open.inner().set(true);
-    crate::request_remount();
-}
-
-pub fn close_pm_instance_editor(state: &AppState) {
-    state.drill.pm_editor.open.inner().set(false);
-    crate::request_remount();
-}
-
-pub fn toggle_pm_instance_shiny(state: &AppState) {
-    let ed = state.drill.pm_editor.clone();
-    ed.is_shiny.inner().set(!ed.is_shiny.get());
-    crate::request_remount();
-}
-
-/// 宠物实例字段变更。数组字段用 `stat:i` / `base:i` / `armor:i`。
-pub fn set_pm_instance_field(state: &AppState, key: &str, value: &str) {
-    let ed = state.drill.pm_editor.clone();
-    match key {
-        "name" => ed.name.inner().set(value.to_string()),
-        "site" => ed.site.inner().set(value.to_string()),
-        "sex" => ed.sex.inner().set(value.to_string()),
-        "status" => ed.status.inner().set(value.to_string()),
-        "level" => ed.level.inner().set(value.to_string()),
-        "experience" => ed.experience.inner().set(value.to_string()),
-        "intimacy" => ed.intimacy.inner().set(value.to_string()),
-        "using_ball_id" => ed.using_ball_id.inner().set(value.to_string()),
-        "skills" => ed.skills_json.inner().set(value.to_string()),
-        _ => {
-            if let Some((group, idx)) = key.split_once(':') {
-                if let Ok(i) = idx.parse::<usize>() {
-                    match group {
-                        "stat" if i < 6 => {
-                            let mut a = ed.stat.get();
-                            a[i] = value.to_string();
-                            ed.stat.inner().set(a);
-                        }
-                        "base" if i < 6 => {
-                            let mut a = ed.base.get();
-                            a[i] = value.to_string();
-                            ed.base.inner().set(a);
-                        }
-                        "armor" if i < 4 => {
-                            let mut a = ed.armor.get();
-                            a[i] = value.to_string();
-                            ed.armor.inner().set(a);
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
-    }
-    crate::request_remount();
-}
-
-pub fn submit_pm_instance_editor(state: &AppState) {
-    let ed = state.drill.pm_editor.clone();
-    if ed.saving.get() {
-        return;
-    }
-    let parse = |s: &str| s.trim().parse::<u64>().unwrap_or(0);
-    let level = parse(&ed.level.get());
-    if level < 1 {
-        ed.err.inner().set(Some("等级必须 ≥ 1".to_string()));
-        crate::request_remount();
-        return;
-    }
-    let skills: serde_json::Value = match serde_json::from_str(&ed.skills_json.get()) {
-        Ok(v) => v,
-        Err(e) => {
-            ed.err.inner().set(Some(format!("技能 JSON 无效：{e}")));
-            crate::request_remount();
-            return;
-        }
-    };
-    if !skills.is_array() {
-        ed.err
-            .inner()
-            .set(Some("技能必须是数组（[{type_id, count}]）".to_string()));
-        crate::request_remount();
-        return;
-    }
-    let stat = ed.stat.get();
-    let base = ed.base.get();
-    let armor = ed.armor.get();
-    let stat_obj = |values: &[String; 6]| {
-        let mut m = serde_json::Map::new();
-        for i in 0..6 {
-            m.insert(
-                STAT_KEYS[i].to_string(),
-                serde_json::json!(parse(&values[i])),
-            );
-        }
-        serde_json::Value::Object(m)
-    };
-    let payload = serde_json::json!({
-        "id": ed.editing_id.get(),
-        "type_id": ed.type_id.get(),
-        "owner": ed.owner.get(),
-        "name": ed.name.get(),
-        "site": ed.site.get(),
-        "level": level,
-        "experience": parse(&ed.experience.get()),
-        "intimacy": parse(&ed.intimacy.get()),
-        "using_ball_id": parse(&ed.using_ball_id.get()),
-        "is_shiny": ed.is_shiny.get(),
-        "status": ed.status.get(),
-        "sex": ed.sex.get(),
-        "statistic": stat_obj(&stat),
-        "base_points": stat_obj(&base),
-        "skills": skills,
-        "armor_slots_id": [
-            parse(&armor[0]), parse(&armor[1]), parse(&armor[2]), parse(&armor[3])
-        ],
-    });
-    let body = payload.to_string();
-    ed.saving.inner().set(true);
-    ed.err.inner().set(None);
-    crate::request_remount();
-    let st = state.clone();
-    crate::api::set_entity(
-        "pokemon_info",
-        body,
-        Box::new(move |result: Result<serde_json::Value, String>| {
-            let dr = st.drill.clone();
-            let ed = dr.pm_editor.clone();
-            match result {
-                Ok(_) => {
-                    ed.open.inner().set(false);
-                    ed.saving.inner().set(false);
-                    drill_load_lists(&st);
-                }
-                Err(e) => {
-                    ed.saving.inner().set(false);
-                    ed.err.inner().set(Some(format!("保存失败：{e}")));
-                    crate::request_remount();
-                }
-            }
-        }),
-    );
-}
-
-// -- 物品实例编辑器 ----------------------------------------------------------
-
-pub fn open_item_instance_edit(state: &AppState, id: u64) {
-    let dr = state.drill.clone();
-    let row = dr
-        .item_rows
-        .get()
-        .into_iter()
-        .find(|r| json_u64(r, "id") == id);
-    let Some(row) = row else { return };
-    let ed = dr.item_editor.clone();
-    ed.editing_id.inner().set(Some(id));
-    ed.owner.inner().set(json_u64(&row, "owner"));
-    ed.type_id
-        .inner()
-        .set(json_u64(&row, "type_id").to_string());
-    ed.count.inner().set(json_u64(&row, "count").to_string());
-    ed.err.inner().set(None);
-    ed.open.inner().set(true);
-    crate::request_remount();
-}
-
-pub fn close_item_instance_editor(state: &AppState) {
-    state.drill.item_editor.open.inner().set(false);
-    crate::request_remount();
-}
-
-pub fn set_item_instance_field(state: &AppState, key: &str, value: &str) {
-    let ed = state.drill.item_editor.clone();
-    match key {
-        "type_id" => ed.type_id.inner().set(value.to_string()),
-        "count" => ed.count.inner().set(value.to_string()),
-        _ => {}
-    }
-    crate::request_remount();
-}
-
-pub fn submit_item_instance_editor(state: &AppState) {
-    let ed = state.drill.item_editor.clone();
-    if ed.saving.get() {
-        return;
-    }
-    let parse = |s: &str| s.trim().parse::<u64>().unwrap_or(0);
-    let type_id = parse(&ed.type_id.get());
-    if type_id == 0 {
-        ed.err.inner().set(Some("物品类型 ID 必须为正整数".to_string()));
-        crate::request_remount();
-        return;
-    }
-    let count = parse(&ed.count.get());
-    if count < 1 || count > 32767 {
-        ed.err
-            .inner()
-            .set(Some("数量必须是 1 至 32767 的整数".to_string()));
-        crate::request_remount();
-        return;
-    }
-    let payload = serde_json::json!({
-        "id": ed.editing_id.get(),
-        "owner": ed.owner.get(),
-        "type_id": type_id,
-        "count": count,
-    });
-    let body = payload.to_string();
-    ed.saving.inner().set(true);
-    ed.err.inner().set(None);
-    crate::request_remount();
-    let st = state.clone();
-    crate::api::set_entity(
-        "item_info",
-        body,
-        Box::new(move |result: Result<serde_json::Value, String>| {
-            let dr = st.drill.clone();
-            let ed = dr.item_editor.clone();
-            match result {
-                Ok(_) => {
-                    ed.open.inner().set(false);
-                    ed.saving.inner().set(false);
-                    drill_load_lists(&st);
-                }
-                Err(e) => {
-                    ed.saving.inner().set(false);
-                    ed.err.inner().set(Some(format!("保存失败：{e}")));
-                    crate::request_remount();
-                }
-            }
-        }),
-    );
-}
-
-// -- 实例删除确认 ------------------------------------------------------------
-
-// -- 用户元数据编辑（set::user_info） -----------------------------------------
-
-pub fn set_user_meta_field(state: &AppState, key: &str, value: &str) {
-    let m = state.drill.meta.clone();
-    match key {
-        "money" => m.money.inner().set(value.to_string()),
-        "experience" => m.experience.inner().set(value.to_string()),
-        "strength" => m.strength.inner().set(value.to_string()),
-        "win_count" => m.win_count.inner().set(value.to_string()),
-        "lose_count" => m.lose_count.inner().set(value.to_string()),
-        "total_battles" => m.total_battles.inner().set(value.to_string()),
-        "str" => m.str_value.inner().set(value.to_string()),
-        "boxnum" => m.boxnum.inner().set(value.to_string()),
-        "allure" => m.allure.inner().set(value.to_string()),
-        "capture" => m.capture.inner().set(value.to_string()),
-        _ => {}
-    }
-    crate::request_remount();
-}
-
-pub fn submit_user_meta(state: &AppState) {
-    let m = state.drill.meta.clone();
-    if m.saving.get() {
-        return;
-    }
-    let parse = |s: &str| s.trim().parse::<u64>().unwrap_or(0);
-    let money = parse(&m.money.get());
-    // 服务端拒绝负金钱；输入框是 number 但手输 '-' 仍可能以文本到达。
-    if m.money.get().trim().starts_with('-') {
-        m.err.inner().set(Some("金钱不得为负数".to_string()));
-        crate::request_remount();
-        return;
-    }
-    let uid = state.drill.uid.get();
-    let payload = serde_json::json!({
-        "id": uid,
-        "money": money,
-        "experience": parse(&m.experience.get()),
-        "strength": parse(&m.strength.get()),
-        "win_count": parse(&m.win_count.get()),
-        "lose_count": parse(&m.lose_count.get()),
-        "total_battles": parse(&m.total_battles.get()),
-        "str": parse(&m.str_value.get()),
-        "boxnum": parse(&m.boxnum.get()),
-        "allure": parse(&m.allure.get()),
-        "capture": parse(&m.capture.get()),
-    });
-    let body = payload.to_string();
-    m.saving.inner().set(true);
-    m.err.inner().set(None);
-    crate::request_remount();
-    let st = state.clone();
-    crate::api::set_entity(
-        "user_info",
-        body,
-        Box::new(move |result: Result<serde_json::Value, String>| {
-            let m = st.drill.meta.clone();
-            m.saving.inner().set(false);
-            match result {
-                Ok(_) => {
-                    crate::state::show_toast_silent(
-                        &st.config,
-                        ToastKind::Success,
-                        format!("用户 #{} 信息已更新", uid),
-                    );
-                    st.user.loaded.inner().set(None);
-                    st.user.rows.inner().set(Vec::new());
-                    crate::request_remount();
-                    reload_list(crate::state::USER_SPEC, &st.user);
-                }
-                Err(e) => {
-                    m.err.inner().set(Some(format!("保存失败：{e}")));
-                    crate::request_remount();
-                }
-            }
-        }),
-    );
-}
-
-pub fn open_instance_delete(state: &AppState, kind: &str, id: u64) {
-    let dr = state.drill.clone();
-    let label = if kind == "pm" {
-        dr.pm_rows
-            .get()
-            .into_iter()
-            .find(|r| json_u64(r, "id") == id)
-            .map(|r| json_str(&r, "name"))
-            .unwrap_or_default()
-    } else {
-        let type_id = dr
-            .item_rows
-            .get()
-            .into_iter()
-            .find(|r| json_u64(r, "id") == id)
-            .map(|r| json_u64(&r, "type_id"))
-            .unwrap_or(0);
-        dr.item_catalog
-            .get()
-            .into_iter()
-            .find(|(tid, _, _)| *tid == type_id)
-            .map(|(_, name, _)| name)
-            .unwrap_or_else(|| format!("#{}", type_id))
-    };
-    dr.del_kind.inner().set(kind.to_string());
-    dr.del_id.inner().set(Some(id));
-    dr.del_label.inner().set(label);
-    dr.del_err.inner().set(None);
-    dr.del_open.inner().set(true);
-    crate::request_remount();
-}
-
-pub fn close_instance_delete(state: &AppState) {
-    let dr = state.drill.clone();
-    if dr.del_busy.get() {
-        return;
-    }
-    dr.del_open.inner().set(false);
-    crate::request_remount();
-}
-
-pub fn submit_instance_delete(state: &AppState) {
-    let dr = state.drill.clone();
-    if dr.del_busy.get() {
-        return;
-    }
-    let Some(id) = dr.del_id.get() else { return };
-    let entity = if dr.del_kind.get() == "pm" {
-        "pokemon_info"
-    } else {
-        "item_info"
-    };
-    dr.del_busy.inner().set(true);
-    dr.del_err.inner().set(None);
-    crate::request_remount();
-    let st = state.clone();
-    crate::api::delete_entity(
-        entity,
-        id,
-        Box::new(move |result: Result<(), String>| {
-            let dr = st.drill.clone();
-            match result {
-                Ok(()) => {
-                    dr.del_open.inner().set(false);
-                    dr.del_busy.inner().set(false);
-                    drill_load_lists(&st);
-                }
-                Err(e) => {
-                    dr.del_busy.inner().set(false);
-                    dr.del_err.inner().set(Some(format!("删除失败：{e}")));
-                    crate::request_remount();
-                }
-            }
-        }),
-    );
-}
-
-/// 下钻弹窗里宠物 / 物品两段各自的「刷新」。
-fn refresh_button(st: &AppState, which: &'static str, loading: bool) -> VNode {
-    let refresh_state = st.clone();
-    crate::hk::button("刷新", ButtonVariant::Secondary, ButtonSize::Xs, loading, move || {
-        refresh_drill(&refresh_state, which)
-    })
-}
-
-/// 下钻弹窗 + 两个实例编辑器 + 删除确认（三个弹窗互斥层级：编辑器/确认在
-/// 下钻之上，由委托顺序保证内部按钮优先于各自遮罩）。
-fn user_drill_modal(st: &AppState) -> VNode {
-    let dr = st.drill.clone();
-    if !dr.open.get() {
-        return VNode::empty();
-    }
-    let uid = dr.uid.get();
-    let loading = dr.loading.get();
-    let err = dr.err.get();
-    let pm_tab = dr.pm_tab.get();
-    let item_tab = dr.item_tab.get();
-    let title = format!("用户 #{} 的宠物与物品", uid);
-
-    // -- 宠物表 --
-    let mut pm_trs: Vec<VNode> = Vec::new();
-    for row in dr.pm_rows.get().iter() {
-        let site = json_str(row, "site");
-        if pm_tab == "bag" && site != "bag" {
-            continue;
-        }
-        if pm_tab == "store" && site != "store" {
-            continue;
-        }
-        let id = json_u64(row, "id").to_string();
-        let id_for_delete = json_u64(row, "id");
-        let type_id = json_u64(row, "type_id");
-        let species = dr
-            .pm_catalog
-            .get()
-            .into_iter()
-            .find(|(tid, _)| *tid == type_id)
-            .map(|(_, n)| n)
-            .unwrap_or_else(|| format!("#{}", type_id));
-        let name = json_str(row, "name");
-        let level = json_u64(row, "level").to_string();
-        let site_text = pm_site_name(&site).to_string();
-        let edit_state = st.clone();
-        let del_state = st.clone();
-        let actions: Vec<VNode> = vec![
-            crate::hk::button(
-                "编辑",
-                ButtonVariant::Secondary,
-                ButtonSize::Xs,
-                loading,
-                move || open_pm_instance_edit(&edit_state, id_for_delete),
-            ),
-            crate::hk::button("放生", ButtonVariant::Ghost, ButtonSize::Xs, loading, move || {
-                open_instance_delete(&del_state, "pm", id_for_delete)
-            }),
-        ];
-        pm_trs.push(rsx! {
-            tr {
-                td { "{id}" }
-                td { "{species}" }
-                td { "{name}" }
-                td { "{level}" }
-                td { "{site_text}" }
-                td {
-                    div { class: "adm-row-actions", ..actions }
-                }
-            }
-        });
-    }
-
-    // -- 物品表 --
-    let mut item_trs: Vec<VNode> = Vec::new();
-    for row in dr.item_rows.get().iter() {
-        let type_id = json_u64(row, "type_id");
-        let entry = dr
-            .item_catalog
-            .get()
-            .into_iter()
-            .find(|(tid, _, _)| *tid == type_id);
-        let (name, tag_kind) = entry
-            .clone()
-            .map(|(_, n, t)| (n, t))
-            .unwrap_or_else(|| (format!("#{}", type_id), String::new()));
-        if item_tab != "all" && item_tab != tag_kind {
-            continue;
-        }
-        let id = json_u64(row, "id").to_string();
-        let id_for_delete = json_u64(row, "id");
-        let count = json_u64(row, "count").to_string();
-        let edit_state = st.clone();
-        let del_state = st.clone();
-        let actions: Vec<VNode> = vec![
-            crate::hk::button(
-                "编辑",
-                ButtonVariant::Secondary,
-                ButtonSize::Xs,
-                loading,
-                move || open_item_instance_edit(&edit_state, id_for_delete),
-            ),
-            crate::hk::button("删除", ButtonVariant::Ghost, ButtonSize::Xs, loading, move || {
-                open_instance_delete(&del_state, "item", id_for_delete)
-            }),
-        ];
-        item_trs.push(rsx! {
-            tr {
-                td { "{id}" }
-                td { "{name}" }
-                td { "{count}" }
-                td {
-                    div { class: "adm-row-actions", ..actions }
-                }
-            }
-        });
-    }
-
-    let catalog_ready = dr.catalog_loaded.get();
-    let pm_table = if !catalog_ready {
-        rsx! { p { class: "adm-editor-hint", "类型目录加载中..." } }
-    } else if pm_trs.is_empty() {
-        rsx! { p { class: "admin-empty-hint", "该用户暂无宠物。" } }
-    } else {
-        rsx! {
-            table { class: "adm-table",
-                thead {
-                    tr {
-                        th { "ID" }
-                        th { "种族" }
-                        th { "昵称" }
-                        th { "等级" }
-                        th { "位置" }
-                        th { "操作" }
-                    }
-                }
-                tbody {
-                    for i in 0..pm_trs.len() {
-                        ..vec![pm_trs[i].clone()]
-                    }
-                }
-            }
-        }
-    };
-    let item_table = if !catalog_ready {
-        rsx! { p { class: "adm-editor-hint", "类型目录加载中..." } }
-    } else if item_trs.is_empty() {
-        rsx! { p { class: "admin-empty-hint", "该用户暂无物品。" } }
-    } else {
-        rsx! {
-            table { class: "adm-table",
-                thead {
-                    tr {
-                        th { "ID" }
-                        th { "类型" }
-                        th { "数量" }
-                        th { "操作" }
-                    }
-                }
-                tbody {
-                    for i in 0..item_trs.len() {
-                        ..vec![item_trs[i].clone()]
-                    }
-                }
-            }
-        }
-    };
-
-    let err_bar = match err {
-        Some(e) => rsx! { p { class: "adm-editor-error", "{e}" } },
-        None => VNode::empty(),
-    };
-    let tab_button = |kind: &'static str,
-                      code: String,
-                      label: &str,
-                      active: &str,
-                      st: &AppState|
-     -> VNode {
-        let variant = if active == code.as_str() {
-            ButtonVariant::Primary
-        } else {
-            ButtonVariant::Ghost
-        };
-        let tab_state = st.clone();
-        let tab_code = code.clone();
-        crate::hk::button(label, variant, ButtonSize::Xs, loading, move || {
-            set_drill_tab(&tab_state, kind, &tab_code)
-        })
-    };
-    let pm_tab_btn = |code: &str, label: &str, active: &str| -> VNode {
-        tab_button("pm", code.to_string(), label, active, st)
-    };
-    let item_tab_btn = |code: &str, label: &str, active: &str| -> VNode {
-        tab_button("item", code.to_string(), label, active, st)
-    };
-
-    // -- 宠物实例编辑器 --
-    let pm_editor = {
-        let ed = dr.pm_editor.clone();
-        if !ed.open.get() {
-            VNode::empty()
-        } else {
-            let saving = ed.saving.get();
-            let err = ed.err.get();
-            let title = format!("编辑宠物 #{}（种族 #{}）", ed.editing_id.get().unwrap_or(0), ed.type_id.get());
-            let save_label = if saving { "保存中..." } else { "保存" };
-            let shiny_label = if ed.is_shiny.get() { "闪光：是" } else { "闪光：否" };
-            let site = ed.site.get();
-            let sex = ed.sex.get();
-            let status = ed.status.get();
-            let stat = ed.stat.get();
-            let base = ed.base.get();
-            let armor = ed.armor.get();
-
-            fn pairs(opts: &[(&str, &str)]) -> Vec<(String, String)> {
-                opts.iter()
-                    .map(|(code, label)| (code.to_string(), label.to_string()))
-                    .collect()
-            }
-            let site_opts = pairs(&[
-                ("header", "跟随"),
-                ("bag", "背包"),
-                ("store", "仓库"),
-                ("hospital", "医院"),
-            ]);
-            let sex_opts = pairs(&[("male", "雄性"), ("female", "雌性"), ("unknown", "未知")]);
-            let status_opts = pairs(&PM_STATUS_OPTIONS);
-
-            let mut stat_inputs: Vec<VNode> = Vec::new();
-            let mut base_inputs: Vec<VNode> = Vec::new();
-            for i in 0..6 {
-                let sl = STAT_LABELS[i];
-                let sv = stat[i].clone();
-                let sa: &'static str = STAT_FIELD_KEYS[i];
-                stat_inputs.push(crate::hk::text_field(
-                    st,
-                    set_pm_instance_field,
-                    sa,
-                    &format!("stat:{i}"),
-                    &format!("个体 {sl}"),
-                    sv,
-                    "number",
-                ));
-                let bv = base[i].clone();
-                let ba: &'static str = BASE_FIELD_KEYS[i];
-                base_inputs.push(crate::hk::text_field(
-                    st,
-                    set_pm_instance_field,
-                    ba,
-                    &format!("base:{i}"),
-                    &format!("努力 {sl}"),
-                    bv,
-                    "number",
-                ));
-            }
-            let mut armor_inputs: Vec<VNode> = Vec::new();
-            for i in 0..4 {
-                let label = format!("装备槽 {}", i + 1);
-                let av = armor[i].clone();
-                let aa: &'static str = ARMOR_FIELD_KEYS[i];
-                armor_inputs.push(crate::hk::text_field(
-                    st,
-                    set_pm_instance_field,
-                    aa,
-                    &format!("armor:{i}"),
-                    &label,
-                    av,
-                    "number",
-                ));
-            }
-
-            let mut name_fields: Vec<VNode> = vec![
-                crate::hk::text_field(
-                    st,
-                    set_pm_instance_field,
-                    "ipe-name",
-                    "name",
-                    "昵称",
-                    ed.name.get(),
-                    "text",
-                ),
-                crate::hk::select_field(
-                    st,
-                    set_pm_instance_field,
-                    "ipe-site",
-                    "site",
-                    "位置",
-                    site_opts,
-                    site,
-                ),
-                crate::hk::select_field(
-                    st,
-                    set_pm_instance_field,
-                    "ipe-sex",
-                    "sex",
-                    "性别",
-                    sex_opts,
-                    sex,
-                ),
-                crate::hk::select_field(
-                    st,
-                    set_pm_instance_field,
-                    "ipe-status",
-                    "status",
-                    "状态",
-                    status_opts,
-                    status,
-                ),
-            ];
-            let shiny_state = st.clone();
-            let shiny_variant = if ed.is_shiny.get() {
-                ButtonVariant::Primary
-            } else {
-                ButtonVariant::Secondary
-            };
-            name_fields.push(crate::hk::button(
-                shiny_label,
-                shiny_variant,
-                ButtonSize::Sm,
-                saving,
-                move || toggle_pm_instance_shiny(&shiny_state),
-            ));
-            name_fields.extend([
-                crate::hk::text_field(
-                    st,
-                    set_pm_instance_field,
-                    "ipe-level",
-                    "level",
-                    "等级",
-                    ed.level.get(),
-                    "number",
-                ),
-                crate::hk::text_field(
-                    st,
-                    set_pm_instance_field,
-                    "ipe-experience",
-                    "experience",
-                    "经验",
-                    ed.experience.get(),
-                    "number",
-                ),
-                crate::hk::text_field(
-                    st,
-                    set_pm_instance_field,
-                    "ipe-intimacy",
-                    "intimacy",
-                    "亲密度",
-                    ed.intimacy.get(),
-                    "number",
-                ),
-                crate::hk::text_field(
-                    st,
-                    set_pm_instance_field,
-                    "ipe-ball",
-                    "using_ball_id",
-                    "精灵球 ID",
-                    ed.using_ball_id.get(),
-                    "number",
-                ),
-            ]);
-
-            let err_block = match err {
-                Some(e) => rsx! { p { class: "adm-editor-error", "{e}" } },
-                None => VNode::empty(),
-            };
-            let abilities_area = crate::hk::textarea_field(
-                st,
-                set_pm_instance_field,
-                "ipe-skills",
-                "skills",
-                "技能 JSON（[{type_id, count}]，服务端逐条校验）",
-                ed.skills_json.get(),
-                4,
-            );
-            let close_state = st.clone();
-            let cancel_state = st.clone();
-            let save_state = st.clone();
-            let cancel = crate::hk::HkAction::new("取消", ButtonVariant::Secondary, move || {
-                close_pm_instance_editor(&cancel_state)
-            })
-            .disabled(saving);
-            let save = crate::hk::HkAction::new(save_label, ButtonVariant::Primary, move || {
-                submit_pm_instance_editor(&save_state)
-            })
-            .disabled(saving);
-            let body: Vec<VNode> = vec![
-                rsx! { div { class: "adm-editor-grid", ..name_fields } },
-                rsx! { div { class: "adm-editor-section-title", "个体值" } },
-                rsx! { div { class: "adm-editor-grid", ..stat_inputs } },
-                rsx! { div { class: "adm-editor-section-title", "努力值" } },
-                rsx! { div { class: "adm-editor-grid", ..base_inputs } },
-                rsx! { div { class: "adm-editor-section-title", "装备槽（0 = 空）" } },
-                rsx! { div { class: "adm-editor-grid", ..armor_inputs } },
-                abilities_area,
-                err_block,
-            ];
-            crate::hk::modal(
-                &title,
-                "lg",
-                move || close_pm_instance_editor(&close_state),
-                rsx! {
-                    div {
-                        class: "adm-editor-body",
-                        "data-test-adm-ipe-modal": "1",
-                        ..body
-                    }
-                },
-                vec![cancel, save],
-            )
-        }
-    };
-
-    // -- 物品实例编辑器 --
-    let item_editor = {
-        let ed = dr.item_editor.clone();
-        if !ed.open.get() {
-            VNode::empty()
-        } else {
-            let saving = ed.saving.get();
-            let err = ed.err.get();
-            let title = format!("编辑物品实例 #{}", ed.editing_id.get().unwrap_or(0));
-            let save_label = if saving { "保存中..." } else { "保存" };
-            let err_block = match err {
-                Some(e) => rsx! { p { class: "adm-editor-error", "{e}" } },
-                None => VNode::empty(),
-            };
-            let close_state = st.clone();
-            let cancel_state = st.clone();
-            let save_state = st.clone();
-            let cancel = crate::hk::HkAction::new("取消", ButtonVariant::Secondary, move || {
-                close_item_instance_editor(&cancel_state)
-            })
-            .disabled(saving);
-            let save = crate::hk::HkAction::new(save_label, ButtonVariant::Primary, move || {
-                submit_item_instance_editor(&save_state)
-            })
-            .disabled(saving);
-            let type_field = crate::hk::text_field(
-                st,
-                set_item_instance_field,
-                "iie-type",
-                "type_id",
-                "物品类型 ID",
-                ed.type_id.get(),
-                "number",
-            );
-            let count_field = crate::hk::text_field(
-                st,
-                set_item_instance_field,
-                "iie-count",
-                "count",
-                "数量（1-32767）",
-                ed.count.get(),
-                "number",
-            );
-            crate::hk::modal(
-                &title,
-                "md",
-                move || close_item_instance_editor(&close_state),
-                rsx! {
-                    div {
-                        class: "adm-editor-body",
-                        "data-test-adm-iie-modal": "1",
-                        ..vec![
-                            rsx! {
-                                div { class: "adm-editor-grid", ..vec![type_field, count_field] }
-                            },
-                            err_block,
-                        ]
-                    }
-                },
-                vec![cancel, save],
-            )
-        }
-    };
-
-    // -- 实例删除确认 --
-    let del_confirm = {
-        if !dr.del_open.get() {
-            VNode::empty()
-        } else {
-            let busy = dr.del_busy.get();
-            let kind = dr.del_kind.get();
-            let noun = if kind == "pm" { "宠物" } else { "物品" };
-            let title = format!("删除{}", noun);
-            let label = dr.del_label.get();
-            let id = dr.del_id.get();
-            let id_text = id.map(|n| n.to_string()).unwrap_or_default();
-            let display = if label.is_empty() {
-                format!("#{id_text}")
-            } else {
-                format!("{label}（#{id_text}）")
-            };
-            // 放生有额外护栏：最后一只不可放生、战斗中首位不可放生。
-            let extra = if kind == "pm" { "（放生有护栏：最后一只、战斗中的首位都会被服务端拒绝）" } else { "" };
-            let message = format!("确定要删除 {display} 吗？{extra}");
-            let confirm_label = if busy { "删除中..." } else { "确认删除" };
-            // 失败原因接在确认文案后面：hikari 的 ConfirmDialog 只有一段 message。
-            let message = match dr.del_err.get() {
-                Some(e) => format!("{message}\n删除失败：{e}"),
-                None => message,
-            };
-            let cancel_state = st.clone();
-            let confirm_state = st.clone();
-            ConfirmDialog(ConfirmDialogProps {
-                open: true,
-                title,
-                message,
-                confirm_label: confirm_label.to_string(),
-                confirm_variant: ConfirmVariant::Danger,
-                cancel_label: "取消".to_string(),
-                loading: busy,
-                // 取消按钮、右上角 ×、点遮罩、Esc 在 hikari 里都汇到 on_cancel。
-                on_cancel: Some(EventHandler::new(move |_event: tairitsu_vdom::MouseEvent| {
-                    close_instance_delete(&cancel_state)
-                })),
-                on_confirm: Some(EventHandler::new(move |_event: tairitsu_vdom::MouseEvent| {
-                    submit_instance_delete(&confirm_state)
-                })),
-                ..Default::default()
-            })
-        }
-    };
-
-    // -- 用户元数据编辑器（Dioxus 的 UserMetaEditor 对应物）--
-    let meta_editor = {
-        let m = dr.meta.clone();
-        let saving = m.saving.get();
-        let err = m.err.get();
-        let err_block = match err {
-            Some(e) => rsx! { p { class: "adm-editor-error", "{e}" } },
-            None => VNode::empty(),
-        };
-        let save_label = if saving { "保存中..." } else { "保存用户信息" };
-        let fields: [(&str, &str, String); 10] = [
-            ("money", "金钱", m.money.get()),
-            ("experience", "经验值", m.experience.get()),
-            ("strength", "战力等级", m.strength.get()),
-            ("win_count", "胜场", m.win_count.get()),
-            ("lose_count", "负场", m.lose_count.get()),
-            ("total_battles", "总场次", m.total_battles.get()),
-            ("str", "战力值", m.str_value.get()),
-            ("boxnum", "仓库容量", m.boxnum.get()),
-            ("allure", "魅力值", m.allure.get()),
-            ("capture", "捕捉计数", m.capture.get()),
-        ];
-        let mut inputs: Vec<VNode> = Vec::new();
-        for (key, label, value) in fields {
-            inputs.push(crate::hk::text_field(
-                st,
-                set_user_meta_field,
-                match key {
-                    "money" => "um-money",
-                    "experience" => "um-experience",
-                    "strength" => "um-strength",
-                    "win_count" => "um-win-count",
-                    "lose_count" => "um-lose-count",
-                    "total_battles" => "um-total-battles",
-                    "str" => "um-str",
-                    "boxnum" => "um-boxnum",
-                    "allure" => "um-allure",
-                    _ => "um-capture",
-                },
-                key,
-                label,
-                value,
-                "number",
-            ));
-        }
-        let save_state = st.clone();
-        let save = crate::hk::button(
-            save_label,
-            ButtonVariant::Primary,
-            ButtonSize::Sm,
-            saving,
-            move || submit_user_meta(&save_state),
-        );
-        let body: Vec<VNode> = vec![
-            rsx! { div { class: "adm-editor-grid", ..inputs } },
-            err_block,
-        ];
-        crate::hk::section_card("用户信息", vec![save], body)
-    };
-
-    let close_action_state = st.clone();
-    let close_overlay_state = st.clone();
-    let close_action =
-        crate::hk::HkAction::new("关闭", ButtonVariant::Secondary, move || {
-            close_drill(&close_action_state)
-        })
-        .disabled(loading);
-    let drill = crate::hk::modal(
-        &title,
-        "lg",
-        move || close_drill(&close_overlay_state),
-        rsx! {
-            div {
-                class: "adm-editor-body",
-                "data-test-adm-drill-modal": "1",
-                    ..vec![err_bar, meta_editor]
-                    div { class: "adm-editor-section-title",
-                        if loading { "宠物（加载中...）" } else { "宠物" }
-                        ..vec![pm_tab_btn("all", "全部", &pm_tab), pm_tab_btn("bag", "背包", &pm_tab), pm_tab_btn("store", "仓库", &pm_tab)]
-                        {refresh_button(st, "pm", loading)}
-                    }
-                    ..vec![pm_table]
-                    div { class: "adm-editor-section-title",
-                        if loading { "物品（加载中...）" } else { "物品" }
-                        ..vec![
-                            item_tab_btn("all", "全部", &item_tab),
-                            item_tab_btn("drug", "药品", &item_tab),
-                            item_tab_btn("ball", "宠物球", &item_tab),
-                            item_tab_btn("evolution", "素材", &item_tab),
-                            item_tab_btn("armor", "装备", &item_tab),
-                            item_tab_btn("special", "特殊", &item_tab),
-                        ]
-                        {refresh_button(st, "item", loading)}
-                    }
-                    ..vec![item_table]
-            }
-        },
-        vec![close_action],
-    );
-    rsx! {
-        div { ..vec![drill, pm_editor, item_editor, del_confirm] }
-    }
 }

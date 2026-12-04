@@ -29,16 +29,18 @@ impl AdminRoute {
         }
     }
 
+    /// 导航文案：与 Dioxus 版 `router.rs` 的 `all_routes` 逐字一致（浏览器
+    /// 回归按 `getByRole('button', { name: '地图设定' })` 点导航）。
     pub fn title(self) -> &'static str {
         match self {
             AdminRoute::GlobalConfig => "全局配置",
-            AdminRoute::PokemonData => "宝可梦数据",
-            AdminRoute::ItemData => "物品数据",
-            AdminRoute::MapData => "地图数据",
+            AdminRoute::PokemonData => "宠物数据",
+            AdminRoute::ItemData => "道具数据",
+            AdminRoute::MapData => "地图设定",
             AdminRoute::UserData => "用户数据",
-            AdminRoute::EvolutionData => "进化链数据",
+            AdminRoute::EvolutionData => "进化路线",
             AdminRoute::SkillType => "技能数据",
-            AdminRoute::EffectData => "效果数据",
+            AdminRoute::EffectData => "效果管理",
         }
     }
 
@@ -50,61 +52,132 @@ impl AdminRoute {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ToastKind {
     Success,
     Error,
+    Info,
 }
 
-/// 全局配置页状态：JSON 文本直接编辑（切片 1 形态；表单化随后续切片）。
+/// 一条应用级提示（Dioxus `AdminToast`）。
+#[derive(Clone, PartialEq, Debug)]
+pub struct AdminToast {
+    pub id: u64,
+    pub kind: ToastKind,
+    pub message: String,
+}
+
+thread_local! {
+    /// 提示栈：Dioxus 版是 `ADMIN_TOASTS` 全局信号，这里是对应的线程局部。
+    static TOASTS: std::cell::RefCell<Vec<AdminToast>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+    static TOAST_COUNTER: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// 当前提示栈的快照（提示宿主每帧读一次）。
+pub fn toasts() -> Vec<AdminToast> {
+    TOASTS.with(|list| list.borrow().clone())
+}
+
+pub fn hide_toast(id: u64) {
+    TOASTS.with(|list| list.borrow_mut().retain(|toast| toast.id != id));
+    remount();
+}
+
+/// 入栈一条提示（Dioxus `push_toast`）：错误提示替换掉已有的错误提示；
+/// 满 3 条时挤掉最旧的；错误提示不自动消失，其余 3 秒后收起。
+pub fn push_toast(kind: ToastKind, message: String) {
+    let id = TOASTS.with(|list| {
+        let mut list = list.borrow_mut();
+        if kind == ToastKind::Error {
+            list.retain(|toast| toast.kind != ToastKind::Error);
+        }
+        if list.len() >= 3 {
+            list.remove(0);
+        }
+        let id = TOAST_COUNTER.with(|counter| {
+            let next = counter.get();
+            counter.set(next + 1);
+            next
+        });
+        list.push(AdminToast { id, kind, message });
+        id
+    });
+    if kind != ToastKind::Error {
+        schedule_hide(id, 3000);
+    }
+    remount();
+}
+
+#[cfg(target_family = "wasm")]
+fn schedule_hide(id: u64, delay_ms: i32) {
+    use tairitsu_vdom::platform::TimerOps;
+    if let Ok(platform) = tairitsu_web::WitPlatform::new() {
+        platform.set_timeout(Box::new(move || hide_toast(id)), delay_ms);
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn schedule_hide(_id: u64, _delay_ms: i32) {}
+
+fn remount() {
+    #[cfg(target_family = "wasm")]
+    crate::request_remount();
+}
+
+/// 弹一条应用级提示。第一个参数保留是为了不动调用点的形状；提示已归
+/// 应用级的提示栈（见 [`push_toast`]），页面状态自己不再各存一份。
+pub fn show_toast_silent(_state: &GlobalConfigState, kind: ToastKind, message: String) {
+    push_toast(kind, message);
+}
+
+/// 全局配置页状态（对齐 Dioxus `GlobalConfigState`）。
+///
+/// 配置以 JSON 文本承载：`saved_json` 是服务端最后一次给的，`draft` 是
+/// 表单当前内容；`initialized` 为假表示还没成功读过一次，此时表单整块
+/// 禁用、也不能保存（防止把默认值当配置写回去）。
 #[derive(Clone)]
 pub struct GlobalConfigState {
     pub component_id: std::cell::Cell<u32>,
-    /// None = 加载中；Some(Err) = 加载失败。
-    pub loaded: ReactiveSignal<Option<Result<(), String>>>,
+    /// 成功读取过一次配置。
+    pub initialized: ReactiveSignal<bool>,
+    /// 读取 / 保存进行中。
+    pub loading: ReactiveSignal<bool>,
+    /// 最近一次读取失败的原因；有值时页面不自动重试（对齐 Dioxus 版：用户
+    /// 点「重新读取配置」才再发请求）。
+    pub load_error: ReactiveSignal<Option<String>>,
     /// 服务端返回的原文（美化后）。
     pub saved_json: ReactiveSignal<String>,
     /// 编辑框当前内容。
     pub draft: ReactiveSignal<String>,
-    pub saving: ReactiveSignal<bool>,
 }
 
 impl GlobalConfigState {
     pub fn new() -> Self {
         Self {
             component_id: std::cell::Cell::new(0),
-            loaded: use_signal(|| None),
+            initialized: use_signal(|| false),
+            loading: use_signal(|| false),
+            load_error: use_signal(|| None),
             saved_json: use_signal(String::new),
             draft: use_signal(String::new),
-            saving: use_signal(|| false),
         }
     }
 
     pub fn is_dirty(&self) -> bool {
-        self.draft.get() != self.saved_json.get()
+        self.initialized.get() && self.draft.get() != self.saved_json.get()
+    }
+}
+
+impl Default for GlobalConfigState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
 impl std::fmt::Debug for GlobalConfigState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("GlobalConfigState").finish()
-    }
-}
-
-/// 弹一条应用级提示。
-///
-/// 提示栈是 hikari 的 `ToastStore`（Vue `useToast()` 的 Rust 等价物：按类型
-/// 聚合、去重、限时自动消失），页面壳里挂一个 `Toast` 宿主统一渲染。第一个
-/// 参数保留是为了不动调用点的形状，页面状态本身不再各存一份提示。
-pub fn show_toast_silent(_state: &GlobalConfigState, kind: ToastKind, message: String) {
-    let toast = hikari_components::use_toast();
-    match kind {
-        ToastKind::Success => {
-            toast.success(&message);
-        }
-        ToastKind::Error => {
-            toast.error(&message);
-        }
     }
 }
 
@@ -144,6 +217,12 @@ impl ConfigFormState {
             ann_url: use_signal(String::new),
             raw_mode: use_signal(|| false),
         }
+    }
+}
+
+impl Default for ConfigFormState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -192,6 +271,12 @@ impl ListState {
             f_a: use_signal(String::new),
             f_b: use_signal(String::new),
         }
+    }
+}
+
+impl Default for ListState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -403,6 +488,12 @@ impl PokemonEditorState {
     }
 }
 
+impl Default for PokemonEditorState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl std::fmt::Debug for PokemonEditorState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("PokemonEditorState").finish()
@@ -459,6 +550,12 @@ impl ItemEditorState {
             saving: use_signal(|| false),
             err: use_signal(|| None),
         }
+    }
+}
+
+impl Default for ItemEditorState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -562,6 +659,12 @@ impl MapEditorState {
     }
 }
 
+impl Default for MapEditorState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl std::fmt::Debug for MapEditorState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("MapEditorState").finish()
@@ -600,6 +703,9 @@ pub struct SkillEditorState {
     pub species_names: ReactiveSignal<std::collections::BTreeMap<u64, String>>,
     /// 战斗引擎 2.0 效果模板 ID（0 = 不绑定）。
     pub effect_id: ReactiveSignal<String>,
+    /// 「附加效果模板」下拉的数据源（Dioxus `use_resource(list_all_effect_data)`）：
+    /// None = 尚未加载 / 加载中。
+    pub effect_templates: ReactiveSignal<Option<Result<Vec<serde_json::Value>, String>>>,
     pub saving: ReactiveSignal<bool>,
     pub err: ReactiveSignal<Option<String>>,
 }
@@ -622,9 +728,16 @@ impl SkillEditorState {
             species_searching: use_signal(|| false),
             species_names: use_signal(std::collections::BTreeMap::new),
             effect_id: use_signal(|| "0".to_string()),
+            effect_templates: use_signal(|| None),
             saving: use_signal(|| false),
             err: use_signal(|| None),
         }
+    }
+}
+
+impl Default for SkillEditorState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -669,6 +782,12 @@ impl EvolutionEditorState {
             saving: use_signal(|| false),
             err: use_signal(|| None),
         }
+    }
+}
+
+impl Default for EvolutionEditorState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -729,44 +848,54 @@ impl GrantPokeDraft {
 
 #[derive(Clone)]
 pub struct GrantState {
-    pub open: ReactiveSignal<bool>,
-    /// pokemon / item
-    pub mode: ReactiveSignal<String>,
-    /// 被发放的用户 UID（从用户行按钮带上来的）
+    /// 「给予物品」向导是否打开（Dioxus `show_grant_item`）。
+    pub show_item: ReactiveSignal<bool>,
+    /// 「给予宠物」向导是否打开（Dioxus `show_grant_pokemon`）。
+    pub show_pokemon: ReactiveSignal<bool>,
+    /// 被发放的用户 UID（从用户下钻弹窗带上来的）
     pub owner_uid: ReactiveSignal<u64>,
-    /// 1 = 选择类型，2 = 配置
+    /// 0 = 搜索选择类型，1 = 配置（Dioxus `step`）。
     pub step: ReactiveSignal<u8>,
-    // 第一步：搜索
-    pub query: ReactiveSignal<String>,
-    pub results: ReactiveSignal<Vec<(u64, String)>>,
-    pub searching: ReactiveSignal<bool>,
     pub picked_id: ReactiveSignal<Option<u64>>,
     pub picked_name: ReactiveSignal<String>,
+    // SearchBox 的本地状态（Dioxus 里是组件内的 use_signal）
+    pub search_focused: ReactiveSignal<bool>,
+    pub search_value: ReactiveSignal<String>,
+    pub debounce_counter: ReactiveSignal<u32>,
+    /// 下拉的 (left, top, min-width)。
+    pub dropdown_pos: ReactiveSignal<(i32, i32, u32)>,
+    pub results: ReactiveSignal<Vec<(u64, String)>>,
+    pub searching: ReactiveSignal<bool>,
     // 第二步（宠物）
     pub poke: ReactiveSignal<GrantPokeDraft>,
     // 第二步（物品）
     pub item_count: ReactiveSignal<String>,
-    pub saving: ReactiveSignal<bool>,
-    pub err: ReactiveSignal<Option<String>>,
 }
 
 impl GrantState {
     pub fn new() -> Self {
         Self {
-            open: use_signal(|| false),
-            mode: use_signal(|| "pokemon".to_string()),
+            show_item: use_signal(|| false),
+            show_pokemon: use_signal(|| false),
             owner_uid: use_signal(|| 0u64),
-            step: use_signal(|| 1u8),
-            query: use_signal(String::new),
-            results: use_signal(Vec::new),
-            searching: use_signal(|| false),
+            step: use_signal(|| 0u8),
             picked_id: use_signal(|| None),
             picked_name: use_signal(String::new),
+            search_focused: use_signal(|| false),
+            search_value: use_signal(String::new),
+            debounce_counter: use_signal(|| 0u32),
+            dropdown_pos: use_signal(|| (0i32, 0i32, 0u32)),
+            results: use_signal(Vec::new),
+            searching: use_signal(|| false),
             poke: use_signal(GrantPokeDraft::blank),
             item_count: use_signal(|| "1".to_string()),
-            saving: use_signal(|| false),
-            err: use_signal(|| None),
         }
+    }
+}
+
+impl Default for GrantState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -807,6 +936,12 @@ impl DeleteState {
     }
 }
 
+impl Default for DeleteState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl std::fmt::Debug for DeleteState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DeleteState").finish()
@@ -819,19 +954,34 @@ impl std::fmt::Debug for DeleteState {
 /// `hooks` 必须是非空数组（触发时机），`params` 必须是含 `code` 键的对象
 /// （核心效果码）——两者都以 JSON 文本框承载，校验交给服务端的
 /// `build_effect_declaration`，前端只拦 JSON 解析失败与空 code。
+/// 效果模板编辑器状态（对齐 Dioxus `EffectEditor` 的草稿）。
+///
+/// 参数按模板类型建模：`stages_boost`（能力阶级变化）与 `status_inflict`
+/// （附加异常状态）两种可编辑，其余原样保留为 `unsupported_json`。
+/// 数字输入框另有文本信号（`*_input`）：输入过程中间态（空串、超范围）
+/// 要能留在框里并让保存按钮禁用，而不是被解析失败的旧值顶回去。
 #[derive(Clone)]
 pub struct EffectEditorState {
     pub open: ReactiveSignal<bool>,
+    /// None = 新增。
     pub editing_id: ReactiveSignal<Option<u64>>,
     pub code: ReactiveSignal<String>,
     /// move / ability / item / weather / field / status
     pub kind: ReactiveSignal<String>,
-    pub hooks_json: ReactiveSignal<String>,
-    pub params_json: ReactiveSignal<String>,
+    pub hooks: ReactiveSignal<Vec<String>>,
+    /// stages_boost / status_inflict / unsupported
+    pub params_kind: ReactiveSignal<String>,
+    pub stat: ReactiveSignal<String>,
+    pub stages_input: ReactiveSignal<String>,
+    pub target: ReactiveSignal<String>,
+    pub status: ReactiveSignal<String>,
+    pub chance_input: ReactiveSignal<String>,
+    /// 未支持模板的原始 JSON（提交时原样带回）。
+    pub unsupported_json: ReactiveSignal<String>,
     pub description: ReactiveSignal<String>,
-    pub version: ReactiveSignal<String>,
-    pub saving: ReactiveSignal<bool>,
-    pub err: ReactiveSignal<Option<String>>,
+    pub version_input: ReactiveSignal<String>,
+    /// 保存失败的原因（`effect-error`）。
+    pub error: ReactiveSignal<Option<String>>,
 }
 
 impl EffectEditorState {
@@ -841,13 +991,24 @@ impl EffectEditorState {
             editing_id: use_signal(|| None),
             code: use_signal(String::new),
             kind: use_signal(|| "move".to_string()),
-            hooks_json: use_signal(|| "[]".to_string()),
-            params_json: use_signal(|| "{\n  \"code\": \"\"\n}".to_string()),
+            hooks: use_signal(|| vec!["on_after_move".to_string()]),
+            params_kind: use_signal(|| "stages_boost".to_string()),
+            stat: use_signal(|| "atk".to_string()),
+            stages_input: use_signal(|| "1".to_string()),
+            target: use_signal(|| "self".to_string()),
+            status: use_signal(|| "burn".to_string()),
+            chance_input: use_signal(|| "100".to_string()),
+            unsupported_json: use_signal(|| "null".to_string()),
             description: use_signal(String::new),
-            version: use_signal(|| "1".to_string()),
-            saving: use_signal(|| false),
-            err: use_signal(|| None),
+            version_input: use_signal(|| "1".to_string()),
+            error: use_signal(|| None),
         }
+    }
+}
+
+impl Default for EffectEditorState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -857,163 +1018,56 @@ impl std::fmt::Debug for EffectEditorState {
     }
 }
 
-/// 用户宠物实例编辑弹窗状态（切片 16）。
-///
-/// 对应 Dioxus 的 EditPokemonInfoModal / `set::pokemon_info`。owner 固定
-/// 不可改（服务端禁止改持有者），技能列表以 JSON 文本框承载
-/// （`[{type_id, count}]`，服务端逐条校验存在性）。
+/// 效果管理页的页面级状态（Dioxus `EffectDataPage` 里的局部信号）。
 #[derive(Clone)]
-pub struct InstancePmEditorState {
-    pub open: ReactiveSignal<bool>,
-    pub editing_id: ReactiveSignal<Option<u64>>,
-    /// 只读展示：种族 id 与名。
-    pub type_id: ReactiveSignal<u64>,
-    pub owner: ReactiveSignal<u64>,
-    pub name: ReactiveSignal<String>,
-    /// header / bag / store / hospital
-    pub site: ReactiveSignal<String>,
-    /// male / female / unknown
-    pub sex: ReactiveSignal<String>,
-    /// normal / critical / sick1 ... / dead / weak3（服务端标签或 0-22 数字）
-    pub status: ReactiveSignal<String>,
-    pub is_shiny: ReactiveSignal<bool>,
-    pub level: ReactiveSignal<String>,
-    pub experience: ReactiveSignal<String>,
-    pub intimacy: ReactiveSignal<String>,
-    pub using_ball_id: ReactiveSignal<String>,
-    /// 六项个体值（statistic）。
-    pub stat: ReactiveSignal<[String; 6]>,
-    /// 六项努力值（base_points）。
-    pub base: ReactiveSignal<[String; 6]>,
-    /// 四个装备槽（armor_slots_id，0 = 空）。
-    pub armor: ReactiveSignal<[String; 4]>,
-    pub skills_json: ReactiveSignal<String>,
-    pub saving: ReactiveSignal<bool>,
-    pub err: ReactiveSignal<Option<String>>,
+pub struct EffectPageState {
+    /// 页面级错误（`effect-page-error`）。
+    pub error: ReactiveSignal<Option<String>>,
+    /// 正在删除确认的效果（`deleting`）。
+    pub deleting: ReactiveSignal<Option<serde_json::Value>>,
+    /// 删除确认框里的错误（`effect-delete-error`）。
+    pub delete_error: ReactiveSignal<Option<String>>,
+    pub busy: ReactiveSignal<bool>,
 }
 
-impl InstancePmEditorState {
+impl EffectPageState {
     pub fn new() -> Self {
         Self {
-            open: use_signal(|| false),
-            editing_id: use_signal(|| None),
-            type_id: use_signal(|| 0u64),
-            owner: use_signal(|| 0u64),
-            name: use_signal(String::new),
-            site: use_signal(|| "store".to_string()),
-            sex: use_signal(|| "male".to_string()),
-            status: use_signal(|| "normal".to_string()),
-            is_shiny: use_signal(|| false),
-            level: use_signal(|| "1".to_string()),
-            experience: use_signal(|| "0".to_string()),
-            intimacy: use_signal(|| "0".to_string()),
-            using_ball_id: use_signal(|| "1".to_string()),
-            stat: use_signal(|| std::array::from_fn(|_| "0".to_string())),
-            base: use_signal(|| std::array::from_fn(|_| "0".to_string())),
-            armor: use_signal(|| std::array::from_fn(|_| "0".to_string())),
-            skills_json: use_signal(|| "[]".to_string()),
-            saving: use_signal(|| false),
-            err: use_signal(|| None),
+            error: use_signal(|| None),
+            deleting: use_signal(|| None),
+            delete_error: use_signal(|| None),
+            busy: use_signal(|| false),
         }
     }
 }
 
-impl std::fmt::Debug for InstancePmEditorState {
+impl Default for EffectPageState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl std::fmt::Debug for EffectPageState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("InstancePmEditorState").finish()
+        f.debug_struct("EffectPageState").finish()
     }
 }
 
-/// 用户物品实例编辑弹窗状态（切片 16，`set::item_info`）。
-#[derive(Clone)]
-pub struct InstanceItemEditorState {
-    pub open: ReactiveSignal<bool>,
-    pub editing_id: ReactiveSignal<Option<u64>>,
-    pub owner: ReactiveSignal<u64>,
-    pub type_id: ReactiveSignal<String>,
-    pub count: ReactiveSignal<String>,
-    pub saving: ReactiveSignal<bool>,
-    pub err: ReactiveSignal<Option<String>>,
-}
-
-impl InstanceItemEditorState {
-    pub fn new() -> Self {
-        Self {
-            open: use_signal(|| false),
-            editing_id: use_signal(|| None),
-            owner: use_signal(|| 0u64),
-            type_id: use_signal(String::new),
-            count: use_signal(|| "1".to_string()),
-            saving: use_signal(|| false),
-            err: use_signal(|| None),
-        }
-    }
-}
-
-impl std::fmt::Debug for InstanceItemEditorState {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("InstanceItemEditorState").finish()
-    }
-}
-
-/// 用户元数据编辑器状态（切片 17，`set::user_info`）。
+/// 用户下钻弹窗状态（切片 16；对齐 Dioxus `UserDataPage` 的局部信号）。
 ///
-/// 与 Dioxus 的 UserMetaEditor 对应：十个数值字段全部可编辑
-/// （服务端按 isset 逐字段增量更新，金钱为负会被拒绝）。
-/// `insert::user_info` 在 Dioxus 里只有 API 定义、没有 UI 调用点
-/// （死路径），这里同样只通过通用 set_entity 提供编辑路径。
-#[derive(Clone)]
-pub struct UserMetaState {
-    pub money: ReactiveSignal<String>,
-    pub experience: ReactiveSignal<String>,
-    pub strength: ReactiveSignal<String>,
-    pub win_count: ReactiveSignal<String>,
-    pub lose_count: ReactiveSignal<String>,
-    pub total_battles: ReactiveSignal<String>,
-    pub str_value: ReactiveSignal<String>,
-    pub boxnum: ReactiveSignal<String>,
-    pub allure: ReactiveSignal<String>,
-    pub capture: ReactiveSignal<String>,
-    pub saving: ReactiveSignal<bool>,
-    pub err: ReactiveSignal<Option<String>>,
-}
-
-impl UserMetaState {
-    pub fn new() -> Self {
-        Self {
-            money: use_signal(|| "0".to_string()),
-            experience: use_signal(|| "0".to_string()),
-            strength: use_signal(|| "1".to_string()),
-            win_count: use_signal(|| "0".to_string()),
-            lose_count: use_signal(|| "0".to_string()),
-            total_battles: use_signal(|| "0".to_string()),
-            str_value: use_signal(|| "0".to_string()),
-            boxnum: use_signal(|| "1".to_string()),
-            allure: use_signal(|| "0".to_string()),
-            capture: use_signal(|| "0".to_string()),
-            saving: use_signal(|| false),
-            err: use_signal(|| None),
-        }
-    }
-}
-
-impl std::fmt::Debug for UserMetaState {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("UserMetaState").finish()
-    }
-}
-
-/// 用户下钻弹窗状态（切片 16）：某用户的宠物/物品实例管理。
-///
-/// 打开时拉两份实例列表（`list::pokemon_info` / `list::item_info` 带 uid）
-/// 与两份类型目录（种族名 / 物品名+类型，Dioxus 同样预载目录用于展示与
-/// 物品 tab 过滤；目录只拉一次缓存复用）。
+/// 打开某用户的附属数据时：`uid` 是当前用户，`generation` 是这一轮请求的
+/// 代号——关掉弹窗或换人都会让代号递增，旧请求回来时对不上就整包丢弃，
+/// 不会把新用户的数据覆盖掉；`owns_busy` 记着全局忙状态是不是这一轮自己
+/// 拉起的（是的话关弹窗就顺手放掉，哪怕是请求还挂着）。
 #[derive(Clone)]
 pub struct UserDrillState {
-    pub open: ReactiveSignal<bool>,
-    pub uid: ReactiveSignal<u64>,
-    pub loading: ReactiveSignal<bool>,
-    pub err: ReactiveSignal<Option<String>>,
+    /// 当前打开的用户（Dioxus `selected_user`）；None = 弹窗关着。
+    pub uid: ReactiveSignal<Option<u64>>,
+    pub generation: ReactiveSignal<u64>,
+    pub owns_busy: ReactiveSignal<bool>,
+    /// 用户元数据编辑器的草稿（打开时取用户表那一行；保存成功后按返回值更新）。
+    pub user_draft: ReactiveSignal<Option<serde_json::Value>>,
+    pub meta_err: ReactiveSignal<Option<String>>,
     pub pm_rows: ReactiveSignal<Vec<serde_json::Value>>,
     pub item_rows: ReactiveSignal<Vec<serde_json::Value>>,
     /// (id, name) 种族目录。
@@ -1021,46 +1075,55 @@ pub struct UserDrillState {
     /// (id, name, tag_kind) 物品目录——tab 过滤按 tag。
     pub item_catalog: ReactiveSignal<Vec<(u64, String, String)>>,
     pub catalog_loaded: ReactiveSignal<bool>,
+    /// 目录请求在途（页面每次重挂都会问一次「要不要预载」，用它挡重入）。
+    pub catalog_loading: ReactiveSignal<bool>,
     /// all / bag / store
     pub pm_tab: ReactiveSignal<String>,
     /// all / drug / ball / evolution / enhance / armor / special
     pub item_tab: ReactiveSignal<String>,
-    /// 实例删除确认：pm 或 item。
-    pub del_open: ReactiveSignal<bool>,
-    pub del_kind: ReactiveSignal<String>,
-    pub del_id: ReactiveSignal<Option<u64>>,
-    pub del_label: ReactiveSignal<String>,
-    pub del_busy: ReactiveSignal<bool>,
-    pub del_err: ReactiveSignal<Option<String>>,
-    pub pm_editor: InstancePmEditorState,
-    pub item_editor: InstanceItemEditorState,
-    pub meta: UserMetaState,
+    /// 宠物实例编辑器的草稿（`pokemon_editor_data`）。
+    pub pm_draft: ReactiveSignal<Option<serde_json::Value>>,
+    pub pm_err: ReactiveSignal<Option<String>>,
+    /// 物品实例编辑器的草稿（`item_editor_data`）。
+    pub item_draft: ReactiveSignal<Option<serde_json::Value>>,
+    pub item_err: ReactiveSignal<Option<String>>,
+    /// 放生确认（`release_pokemon_data`）。
+    pub release_pm: ReactiveSignal<Option<serde_json::Value>>,
+    /// 删除物品确认（`delete_item_data`）与要删的数量。
+    pub delete_item: ReactiveSignal<Option<serde_json::Value>>,
+    pub delete_count: ReactiveSignal<String>,
 }
 
 impl UserDrillState {
     pub fn new() -> Self {
         Self {
-            open: use_signal(|| false),
-            uid: use_signal(|| 0u64),
-            loading: use_signal(|| false),
-            err: use_signal(|| None),
+            uid: use_signal(|| None),
+            generation: use_signal(|| 0u64),
+            owns_busy: use_signal(|| false),
+            user_draft: use_signal(|| None),
+            meta_err: use_signal(|| None),
             pm_rows: use_signal(Vec::new),
             item_rows: use_signal(Vec::new),
             pm_catalog: use_signal(Vec::new),
             item_catalog: use_signal(Vec::new),
             catalog_loaded: use_signal(|| false),
+            catalog_loading: use_signal(|| false),
             pm_tab: use_signal(|| "all".to_string()),
             item_tab: use_signal(|| "all".to_string()),
-            del_open: use_signal(|| false),
-            del_kind: use_signal(String::new),
-            del_id: use_signal(|| None),
-            del_label: use_signal(String::new),
-            del_busy: use_signal(|| false),
-            del_err: use_signal(|| None),
-            pm_editor: InstancePmEditorState::new(),
-            item_editor: InstanceItemEditorState::new(),
-            meta: UserMetaState::new(),
+            pm_draft: use_signal(|| None),
+            pm_err: use_signal(|| None),
+            item_draft: use_signal(|| None),
+            item_err: use_signal(|| None),
+            release_pm: use_signal(|| None),
+            delete_item: use_signal(|| None),
+            delete_count: use_signal(String::new),
         }
+    }
+}
+
+impl Default for UserDrillState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -1146,6 +1209,10 @@ pub struct RowMenu {
 pub struct AppState {
     pub component_id: std::cell::Cell<u32>,
     pub route: ReactiveSignal<AdminRoute>,
+    /// 全局忙标志（Dioxus `ADMIN_BUSY`）：任一请求进行中为真——壳据此铺
+    /// `.admin-fullscreen-overlay` 并禁用导航。与 Dioxus 版一样是布尔而非
+    /// 计数：谁置的真由谁复位，用户下钻那一套另有 `owns_busy` 记归属。
+    pub busy: ReactiveSignal<bool>,
     pub shell: ShellState,
     pub row_menu: ReactiveSignal<Option<RowMenu>>,
     /// 当前打开的下拉（hikari Select）：是哪一个字段 + 触发钮的视口矩形。
@@ -1168,6 +1235,7 @@ pub struct AppState {
     pub config_form: ConfigFormState,
     pub delete: DeleteState,
     pub effect_editor: EffectEditorState,
+    pub effect_page: EffectPageState,
     pub drill: UserDrillState,
 }
 
@@ -1176,6 +1244,7 @@ impl AppState {
         Self {
             component_id: std::cell::Cell::new(0),
             route: use_signal(|| AdminRoute::GlobalConfig),
+            busy: use_signal(|| false),
             shell: ShellState::new(boot),
             row_menu: use_signal(|| None),
             select_ui: use_signal(|| None),
@@ -1196,8 +1265,18 @@ impl AppState {
             config_form: ConfigFormState::new(),
             delete: DeleteState::new(),
             effect_editor: EffectEditorState::new(),
+            effect_page: EffectPageState::new(),
             drill: UserDrillState::new(),
         }
+    }
+}
+
+impl AppState {
+    /// 置全局忙标志并请求重挂（Dioxus `set_busy`）。
+    pub fn set_busy(&self, busy: bool) {
+        self.busy.inner().set(busy);
+        #[cfg(target_family = "wasm")]
+        crate::request_remount();
     }
 }
 

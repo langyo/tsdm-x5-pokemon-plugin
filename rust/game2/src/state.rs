@@ -85,6 +85,9 @@ pub struct UserProfile {
     pub strength_level: u32,
     pub wins: u32,
     pub losses: u32,
+    /// 战斗中的 NPC / 野怪 ID（服务端在战斗期间保持 > 0，结束后清零）：
+    /// 旧版 `USER_STATE.is_in_battle()` 与启动时自动恢复战斗的依据。
+    pub npcid: u64,
 }
 
 /// 背包物品（与 rust/utils/src/types/api_user.rs InventoryItem 字段一致）。
@@ -162,6 +165,10 @@ pub struct InventoryState {
     pub quality_result: ReactiveSignal<Option<QualityRerollResult>>,
     /// 目标列表加载失败的提示只弹一次（旧版 `pokemon_list_error_shown`）。
     pub list_error_shown: ReactiveSignal<bool>,
+    /// 可用目标列表的请求序号（旧版 use_resource.restart() 丢掉旧结果）：换了一件
+    /// 物品或关了弹窗，上一件物品的晚到响应不采纳。计数器都是 `Rc<Cell>`：
+    /// AppState 按值克隆给各组件，裸 `Cell` 会随克隆各抄一份、互相看不见。
+    pub usable_request: std::rc::Rc<std::cell::Cell<u64>>,
 }
 
 /// use_item 带回的目标宠物更新（旧版 `PokemonUpdate`）。
@@ -213,7 +220,14 @@ impl InventoryState {
             usable_pokemon: use_signal(|| None),
             quality_result: use_signal(|| None),
             list_error_shown: use_signal(|| false),
+            usable_request: std::rc::Rc::new(std::cell::Cell::new(0)),
         }
+    }
+}
+
+impl Default for InventoryState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -257,6 +271,12 @@ impl ShopState {
             total_pages: use_signal(|| 1usize),
             buying: use_signal(|| false),
         }
+    }
+}
+
+impl Default for ShopState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -442,10 +462,14 @@ pub struct CenterState {
     pub component_id: std::cell::Cell<u32>,
     /// None = 首次加载中；Some(Err) = 失败。
     pub pokemons: ReactiveSignal<Option<Result<Vec<PokemonBasic>, String>>>,
-    /// 是否处于战斗（npcid > 0）：战斗中首位宠物只能「脱战并治疗」。
-    pub in_battle: ReactiveSignal<bool>,
     /// 治疗请求进行中（互斥守卫）。
     pub healing: ReactiveSignal<bool>,
+    /// 列表请求序号（旧版 `request_id`）：只采纳最新一次请求的响应，
+    /// 晚到的旧响应不能盖掉较新的列表。
+    pub list_request: std::rc::Rc<std::cell::Cell<u64>>,
+    /// 列表请求进行中（旧版 `loading`）：个人中心与宠物中心据此显示加载态，
+    /// 个人中心的标签页正文随之卸载、列表到了再挂载。
+    pub list_loading: ReactiveSignal<bool>,
 }
 
 impl CenterState {
@@ -453,9 +477,16 @@ impl CenterState {
         Self {
             component_id: std::cell::Cell::new(0),
             pokemons: use_signal(|| None),
-            in_battle: use_signal(|| false),
             healing: use_signal(|| false),
+            list_request: std::rc::Rc::new(std::cell::Cell::new(0)),
+            list_loading: use_signal(|| false),
         }
+    }
+}
+
+impl Default for CenterState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -651,8 +682,7 @@ pub struct MyPokemonState {
     // ---- 技能标签页 ----
     pub learn_modal_open: ReactiveSignal<bool>,
     /// None = 加载中；Some(Err) = 失败。(可学习, 等级不足)
-    pub learnable:
-        ReactiveSignal<Option<Result<(Vec<LearnableSkill>, Vec<LearnableSkill>), String>>>,
+    pub learnable: ReactiveSignal<Option<Result<LearnableSplit, String>>>,
     /// 学习/遗忘进行中（互斥守卫）。
     pub skill_loading: ReactiveSignal<bool>,
 
@@ -672,6 +702,17 @@ pub struct MyPokemonState {
     pub evolving: ReactiveSignal<bool>,
     /// 上次进化失败的原因，显示在进化弹窗里（旧版 `evolve_error`；不用提示条）。
     pub evo_error: ReactiveSignal<Option<String>>,
+
+    // ---- 标签页正文的「挂载」与请求序号 ----
+    /// 当前正文对应的挂载键 (列表请求序号, 宠物 ID, 标签页)。旧版正文是按宠物 ID
+    /// 取 key 的子组件：列表每重载一次（loading 时整块卸载）、换宠物、换标签页
+    /// 都重新挂载，各自的 use_resource 首次求值；渲染时发现键变了就按新挂载处理。
+    pub content_mounted: std::rc::Rc<std::cell::Cell<Option<(u64, u64, MyPokemonTab)>>>,
+    /// 详情 / 装备 / 可学习技能的请求序号：挂载或重试时递增，晚到的旧响应丢弃
+    /// （旧版靠组件卸载丢掉旧资源的结果）。
+    pub detail_request: std::rc::Rc<std::cell::Cell<u64>>,
+    pub equip_request: std::rc::Rc<std::cell::Cell<u64>>,
+    pub learn_request: std::rc::Rc<std::cell::Cell<u64>>,
 }
 
 /// 进化路径节点（evolution_path 载荷）。
@@ -735,7 +776,17 @@ impl MyPokemonState {
             evo_check: use_signal(|| None),
             evolving: use_signal(|| false),
             evo_error: use_signal(|| None),
+            content_mounted: std::rc::Rc::new(std::cell::Cell::new(None)),
+            detail_request: std::rc::Rc::new(std::cell::Cell::new(0)),
+            equip_request: std::rc::Rc::new(std::cell::Cell::new(0)),
+            learn_request: std::rc::Rc::new(std::cell::Cell::new(0)),
         }
+    }
+}
+
+impl Default for MyPokemonState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -792,20 +843,68 @@ impl StorageState {
     }
 }
 
+impl Default for StorageState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl std::fmt::Debug for StorageState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("StorageState").finish()
     }
 }
 
-/// 待确认的战斗动作（重试用；与 Dioxus 版 PendingBattleAction 对应，
-/// 幂等键在提交时生成）。
-#[derive(Clone)]
-pub struct PendingBattleAction {
-    pub action: String,
+/// 战斗写操作的请求体（与 Dioxus 版 `BattleMutationRequest` 同形）：
+/// 幂等键 + 乐观锁 + 动作字段平铺。重试必须原样重发（同一 request_id，
+/// 服务端按它回放回执）。
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct BattleMutationRequest {
+    pub request_id: String,
     pub engine_battle_id: u64,
     pub expected_revision: u64,
+    #[serde(flatten)]
     pub fields: serde_json::Value,
+}
+
+/// 待确认的战斗动作（重试用；与 Dioxus 版 `PendingBattleAction` 同形，
+/// 跨刷新存进 sessionStorage）。
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PendingBattleAction {
+    pub action: String,
+    pub request: BattleMutationRequest,
+}
+
+impl PendingBattleAction {
+    /// 从当前场景取乐观锁快照。开战（`start`）没有场景，两个锁字段都是 0。
+    pub fn new(
+        action: &str,
+        scene: Option<&crate::battle_types::BattleScene>,
+        fields: serde_json::Value,
+    ) -> Self {
+        Self {
+            action: action.to_string(),
+            request: BattleMutationRequest {
+                request_id: new_request_id(),
+                engine_battle_id: scene.map(|s| s.engine_battle_id).unwrap_or(0),
+                expected_revision: scene.map(|s| s.revision).unwrap_or(0),
+                fields,
+            },
+        }
+    }
+}
+
+/// 幂等请求 ID：服务端要求 16-64 位 [A-Za-z0-9_-]。不引入 uuid 依赖——
+/// 时间戳（纳秒）+ 计数器已满足唯一性与字符集。
+pub fn new_request_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("g2{ts:x}{n:06x}")
 }
 
 /// 战斗/冒险页持久状态。
@@ -823,6 +922,9 @@ pub struct BattleState {
     /// 上次操作结果未确认（网络不确定失败）→ 连接错误弹窗。
     pub conn_error: ReactiveSignal<Option<String>>,
     pub pending: ReactiveSignal<Option<PendingBattleAction>>,
+    /// 本轮挂载已初始化（对齐 Dioxus 版组件挂载时按 pending 推导的初始
+    /// 连接错误文案）；整树重挂架构里只在首次进入时跑一次。
+    pub entered: ReactiveSignal<bool>,
     /// 地图列表。
     pub maps: ReactiveSignal<Option<Result<Vec<crate::battle_types::MapInfo>, String>>>,
     pub selected_region: ReactiveSignal<Option<String>>,
@@ -855,6 +957,9 @@ pub struct BattleState {
 /// 道具 / 精灵球卡的标识：`(是否精灵球, 列表下标)`。
 pub type ItemCardKey = (bool, usize);
 
+/// 可学习技能：(可学习, 等级不足)。
+pub type LearnableSplit = (Vec<LearnableSkill>, Vec<LearnableSkill>);
+
 impl BattleState {
     pub fn new() -> Self {
         Self {
@@ -863,6 +968,7 @@ impl BattleState {
             loading: use_signal(|| false),
             conn_error: use_signal(|| None),
             pending: use_signal(|| None),
+            entered: use_signal(|| false),
             maps: use_signal(|| None),
             selected_region: use_signal(|| None),
             selected_map: use_signal(|| None),
@@ -878,6 +984,12 @@ impl BattleState {
             item_details: use_signal(|| None),
             player_hover: use_signal(|| false),
         }
+    }
+}
+
+impl Default for BattleState {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

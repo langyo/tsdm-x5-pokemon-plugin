@@ -1,0 +1,35 @@
+// Dioxus 后台片段（crate::dx 复刻件）的样式。
+//
+// dx.rs 把 Dioxus 后台「验收脚本会摸到」的片段按原 markup 复刻（按钮、输入框、
+// 表格、吐司、表单字段、搜索框、弹窗、确认框、步骤条、发放向导……），这些类
+// 的样式直接复用 Dioxus 后台的 SCSS partial——它们把作用域硬编码为 `#main`，
+// 后台的挂载点是 `#app`，所以由构建脚本编译后把 `#main` 改写成 `#app`，
+// 输出 plugin/wasm2/admin-dx.css（见 build_tairitsu_admin.py 的 compile_dx_css）。
+//
+// 只收 dx 复刻件用到的 partial。Dioxus 壳自己的布局（layout/shell、layout/page、
+// data/list、base/responsive …）不收：后台的壳是 hikari 的 AdminShell。
+// base/animations 只有 @keyframes（转圈 / 淡入 / 脉冲），吐司与加载态都要用。
+//
+// 这些 partial `@use` 的 styles-core/ 是维护机上的本地共享变量目录（见仓库根
+// .gitignore），CI 上不存在——所以 admin-dx.css 在维护机上编译并提交，CI 的
+// 构建脚本在目录缺失时沿用已提交的产物。
+@use '../../admin/styles/base/animations';
+@use '../../admin/styles/base/buttons';
+@use '../../admin/styles/base/inputs';
+@use '../../admin/styles/data/table';
+@use '../../admin/styles/effects/admin-tag';
+@use '../../admin/styles/effects/pokemon-kind-tag';
+@use '../../admin/styles/effects/pokemon-stat';
+@use '../../admin/styles/feedback/loading';
+@use '../../admin/styles/feedback/notice';
+@use '../../admin/styles/feedback/toast';
+@use '../../admin/styles/form/form-field';
+@use '../../admin/styles/form/form-editor';
+@use '../../admin/styles/form/search-box';
+@use '../../admin/styles/layout/card';
+@use '../../admin/styles/layout/section';
+@use '../../admin/styles/modal/action-modal';
+@use '../../admin/styles/modal/confirm-dialog';
+@use '../../admin/styles/navigation/icon-button';
+@use '../../admin/styles/navigation/step-indicator';
+@use '../../admin/styles/pages/grant-form';

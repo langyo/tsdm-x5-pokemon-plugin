@@ -13,17 +13,17 @@
 #[cfg(target_family = "wasm")]
 use anyhow::Result;
 #[cfg(target_family = "wasm")]
-use tairitsu_web::WitPlatform;
-#[cfg(target_family = "wasm")]
-use tairitsu_web::wit_platform::WitElement;
+use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::html_input_element::{
+    get_checked, get_value,
+};
 #[cfg(target_family = "wasm")]
 use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::node::get_child_nodes;
 #[cfg(target_family = "wasm")]
 use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::node_list::item;
 #[cfg(target_family = "wasm")]
-use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::html_input_element::{
-    get_checked, get_value,
-};
+use tairitsu_web::wit_platform::WitElement;
+#[cfg(target_family = "wasm")]
+use tairitsu_web::WitPlatform;
 // option 的实时选中态：getSelected 供表单用例逐项读回（selected 属性落在
 // 实时状态那条路由上游 html-option-element glue 提供）。
 #[cfg(target_family = "wasm")]
@@ -94,7 +94,7 @@ pub struct CapState {
 type Done = Box<dyn FnOnce(CapStatus, String)>;
 
 #[cfg(target_family = "wasm")]
-pub fn new_state(component_id: usize) -> CapState {
+pub fn new_state(_component_id: usize) -> CapState {
     CapState {
         results: tairitsu_hooks::use_signal(Vec::new),
         evt_counters: tairitsu_hooks::use_signal(Vec::new),
@@ -256,11 +256,7 @@ const FORM_MODEL_PICK: &str = "c";
 
 #[cfg(target_family = "wasm")]
 fn form_test_index(state: &CapState) -> Option<usize> {
-    state
-        .results
-        .get()
-        .iter()
-        .position(|r| r.group == "form")
+    state.results.get().iter().position(|r| r.group == "form")
 }
 
 /// 「重置为模型值」：模型回初值并重挂。补丁要等下一帧才落地，所以读回
@@ -284,20 +280,18 @@ fn form_probe_reset(state: &CapState) {
 fn form_probe_verify(state: &CapState) {
     let live = |id: &str| {
         get_element_by_id(0, id)
-            .map(|handle| get_value(handle))
+            .map(get_value)
             .unwrap_or_else(|| "<元素缺失>".to_string())
     };
     let text = live("cap-form-text");
     let area = live("cap-form-area");
     let pick = live("cap-form-select");
-    let checked = get_element_by_id(0, "cap-form-check").map(|handle| get_checked(handle));
+    let checked = get_element_by_id(0, "cap-form-check").map(get_checked);
     // 第二个下拉框：整值与逐项选中态都要回到模型。元素缺失记为 None，
     // 不折成 false——否则「元素不在」会被当成「本来就不该选中」而蒙混过关。
     let selected: Vec<Option<bool>> = ["a", "b", "c"]
         .iter()
-        .map(|key| {
-            get_element_by_id(0, &format!("cap-form-opt-{key}")).map(|handle| get_selected(handle))
-        })
+        .map(|key| get_element_by_id(0, &format!("cap-form-opt-{key}")).map(get_selected))
         .collect();
     let expected = [Some(false), Some(false), Some(true)];
     let ok = text == FORM_MODEL_TEXT
@@ -372,13 +366,13 @@ fn finish_check(state: &CapState) {
     let pending = v.iter().filter(|r| r.status == CapStatus::Pending).count();
     if let Some(app) = get_element_by_id(0, "app") {
         use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::element::set_attribute;
-        let _ = set_attribute(
+        set_attribute(
             app,
             "data-pm-cap-summary",
             &format!("{p}/{f}/{s}/{}", pending),
         );
         if pending == 0 {
-            let _ = set_attribute(app, "data-pm-cap-done", "1");
+            set_attribute(app, "data-pm-cap-done", "1");
         }
     }
 }
@@ -411,7 +405,9 @@ fn idb_chain(state: &CapState, done: Done) {
 #[cfg(target_family = "wasm")]
 fn idb_put(state: &CapState, db: u64, done: Done) {
     use tairitsu_vdom::platform::IdbOps;
-    let Ok(platform) = WitPlatform::new() else { return };
+    let Ok(platform) = WitPlatform::new() else {
+        return;
+    };
     let st = state.clone();
     platform.idb_put(
         db,
@@ -428,7 +424,9 @@ fn idb_put(state: &CapState, db: u64, done: Done) {
 #[cfg(target_family = "wasm")]
 fn idb_get(state: &CapState, db: u64, done: Done) {
     use tairitsu_vdom::platform::IdbOps;
-    let Ok(platform) = WitPlatform::new() else { return };
+    let Ok(platform) = WitPlatform::new() else {
+        return;
+    };
     let st = state.clone();
     platform.idb_get(
         db,
@@ -445,7 +443,9 @@ fn idb_get(state: &CapState, db: u64, done: Done) {
 #[cfg(target_family = "wasm")]
 fn idb_delete(state: &CapState, db: u64, done: Done) {
     use tairitsu_vdom::platform::IdbOps;
-    let Ok(platform) = WitPlatform::new() else { return };
+    let Ok(platform) = WitPlatform::new() else {
+        return;
+    };
     let st = state.clone();
     platform.idb_delete(
         db,
@@ -459,9 +459,11 @@ fn idb_delete(state: &CapState, db: u64, done: Done) {
 }
 
 #[cfg(target_family = "wasm")]
-fn idb_clear(state: &CapState, db: u64, done: Done) {
+fn idb_clear(_state: &CapState, db: u64, done: Done) {
     use tairitsu_vdom::platform::IdbOps;
-    let Ok(platform) = WitPlatform::new() else { return };
+    let Ok(platform) = WitPlatform::new() else {
+        return;
+    };
     platform.idb_clear(
         db,
         "kv",
@@ -475,8 +477,8 @@ fn idb_clear(state: &CapState, db: u64, done: Done) {
 #[cfg(target_family = "wasm")]
 fn run_test(state: &CapState, idx: usize, done: Done) {
     use tairitsu_vdom::platform::{
-        CanvasOps, ClipboardOps, ContentEditableOps, DomOps, FileOps, GeoOps, IdbOps,
-        LayoutOps, MediaOps, MediaQueryOps, ObserverOps, QueryOps, ScrollOps, TimerOps,
+        CanvasOps, ClipboardOps, ContentEditableOps, DomOps, GeoOps, LayoutOps, MediaOps,
+        MediaQueryOps, ObserverOps, QueryOps, ScrollOps, TimerOps,
     };
     let platform = match WitPlatform::new() {
         Ok(p) => p,
@@ -508,7 +510,10 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
             if got.as_deref() == Some("42") && parent.is_some() {
                 done(CapStatus::Pass, "attr 往返 + 父节点 + 移除".into());
             } else {
-                done(CapStatus::Fail, format!("got={got:?} parent={:?}", parent.is_some()));
+                done(
+                    CapStatus::Fail,
+                    format!("got={got:?} parent={:?}", parent.is_some()),
+                );
             }
         }
         1 => {
@@ -550,20 +555,26 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
             platform.set_inner_html(&d, "<b>hi</b><i>ok</i>".to_string());
             let got = platform.get_inner_html(&d);
             if got.contains("<b>") && got.contains("<i>") {
-                done(CapStatus::Pass, format!("{got}"));
+                done(CapStatus::Pass, got.to_string());
             } else {
                 done(CapStatus::Fail, format!("roundtrip={got}"));
             }
         }
         5 => {
             let d = scratch();
-            platform.set_inner_html(&d, "<span class='cap-q'>1</span><span class='cap-q'>2</span>".to_string());
+            platform.set_inner_html(
+                &d,
+                "<span class='cap-q'>1</span><span class='cap-q'>2</span>".to_string(),
+            );
             let one = platform.query_selector(".cap-q");
             let all = platform.query_selector_all(".cap-q");
             if one.is_some() && all.len() == 2 {
                 done(CapStatus::Pass, format!("all={}", all.len()));
             } else {
-                done(CapStatus::Fail, format!("one={} all={}", one.is_some(), all.len()));
+                done(
+                    CapStatus::Fail,
+                    format!("one={} all={}", one.is_some(), all.len()),
+                );
             }
         }
         6 => {
@@ -575,7 +586,9 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
             let kids = get_child_nodes(d.as_raw());
             let count = tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::node_list::get_length(kids);
             let first_tag = item(kids, 0)
-                .map(|h| tairitsu_web::wit_platform::get_tag_name(&platform, &WitElement::from_raw(h)))
+                .map(|h| {
+                    tairitsu_web::wit_platform::get_tag_name(&platform, &WitElement::from_raw(h))
+                })
                 .unwrap_or_default();
             if count == 2 && first_tag.eq_ignore_ascii_case("em") {
                 done(CapStatus::Pass, "insertBefore 置首 + childNodes=2".into());
@@ -600,9 +613,10 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
         9 => {
             let r = platform.get_element_rect_by_id("cap-anchor");
             match r {
-                Some(rect) if rect.width > 0.0 && rect.height > 0.0 => {
-                    done(CapStatus::Pass, format!("{}x{}", rect.width as i32, rect.height as i32))
-                }
+                Some(rect) if rect.width > 0.0 && rect.height > 0.0 => done(
+                    CapStatus::Pass,
+                    format!("{}x{}", rect.width as i32, rect.height as i32),
+                ),
                 Some(rect) => done(CapStatus::Fail, format!("rect={rect:?}")),
                 None => done(CapStatus::Fail, "rectById=None".into()),
             }
@@ -636,7 +650,10 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
                 }),
                 50,
             );
-            done(CapStatus::Pass, "setTimeout 回调注册成功（守护路径复用同机制）".into());
+            done(
+                CapStatus::Pass,
+                "setTimeout 回调注册成功（守护路径复用同机制）".into(),
+            );
         }
         13 => {
             // 计数闭包只计数；清除动作放在检查定时器里（无重入）。
@@ -655,10 +672,12 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
                 p2.set_timeout(
                     Box::new(move || {
                         // 先停表再判定（外部 clear，与回调无关）。
-                        let cleared = WitPlatform::new().map(|p3| {
-                            use tairitsu_vdom::platform::TimerOps;
-                            p3.clear_interval(id);
-                        }).is_ok();
+                        let cleared = WitPlatform::new()
+                            .map(|p3| {
+                                use tairitsu_vdom::platform::TimerOps;
+                                p3.clear_interval(id);
+                            })
+                            .is_ok();
                         let c = n2.get();
                         let _ = &st2;
                         if cleared && c >= 2 {
@@ -706,7 +725,7 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
             }
         }
         // ---- evt（CDP 派发；此处只挂监听 + 计数）----
-        16 | 17 | 18 | 19 => {
+        16..=19 => {
             let evt_name = match idx {
                 16 => "click",
                 17 => "keydown",
@@ -740,7 +759,10 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
                     }),
                 );
                 platform.remove_event_listener(&el, "click");
-                done(CapStatus::Pass, "已挂后立即移除（CDP 派发两次验证计数=0）".into());
+                done(
+                    CapStatus::Pass,
+                    "已挂后立即移除（CDP 派发两次验证计数=0）".into(),
+                );
             } else {
                 done(CapStatus::Fail, "触发元素未渲染".into());
             }
@@ -750,7 +772,7 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
             tairitsu_web::fetch_text(
                 "plugin.php?id=pokemon:game",
                 Box::new(|r| match r {
-                    Ok(t) if t.len() > 0 => done(CapStatus::Pass, format!("{} 字节", t.len())),
+                    Ok(t) if !t.is_empty() => done(CapStatus::Pass, format!("{} 字节", t.len())),
                     Ok(_) => done(CapStatus::Fail, "空响应".into()),
                     Err(e) => done(CapStatus::Fail, e),
                 }),
@@ -761,7 +783,10 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
                 "http://127.0.0.1:1/nope",
                 Box::new(|r| match r {
                     Err(_) => done(CapStatus::Pass, "网络失败→Err".into()),
-                    Ok(t) => done(CapStatus::Fail, format!("意外 Ok: {}…", t.chars().take(30).collect::<String>())),
+                    Ok(t) => done(
+                        CapStatus::Fail,
+                        format!("意外 Ok: {}…", t.chars().take(30).collect::<String>()),
+                    ),
                 }),
             );
         }
@@ -812,7 +837,10 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
             if ok {
                 done(CapStatus::Pass, "copy 返回 true".into());
             } else {
-                done(CapStatus::Skip, "headless 剪贴板被拒（execCommand false）".into());
+                done(
+                    CapStatus::Skip,
+                    "headless 剪贴板被拒（execCommand false）".into(),
+                );
             }
         }
         26 => match platform.read_clipboard() {
@@ -840,7 +868,10 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
                 p2.set_timeout(
                     Box::new(move || {
                         if let Some(f) = l2.borrow_mut().take() {
-                            f(CapStatus::Skip, "headless 剪贴板权限挂起（2.5s 无回调）".into());
+                            f(
+                                CapStatus::Skip,
+                                "headless 剪贴板权限挂起（2.5s 无回调）".into(),
+                            );
                         }
                     }),
                     2500,
@@ -1001,7 +1032,10 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
             if after.contains("capprobe-probe") && restored == base {
                 done(CapStatus::Pass, format!("{after} → 还原 {restored}"));
             } else {
-                done(CapStatus::Fail, format!("after={after} restored={restored} base={base}"));
+                done(
+                    CapStatus::Fail,
+                    format!("after={after} restored={restored} base={base}"),
+                );
             }
         }
         // ---- canvas ----
@@ -1023,10 +1057,18 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
             }
         }
         37 => {
-            let matrix = vec![vec![true, false, true], vec![false, true, false], vec![true, false, true]];
-            let ok = platform.draw_qrcode_on_canvas_by_id("cap-qr", &matrix, 3, "#000000", "#ffffff");
+            let matrix = vec![
+                vec![true, false, true],
+                vec![false, true, false],
+                vec![true, false, true],
+            ];
+            let ok =
+                platform.draw_qrcode_on_canvas_by_id("cap-qr", &matrix, 3, "#000000", "#ffffff");
             if ok {
-                done(CapStatus::Pass, "qrcode 绘制返回 true（像素由 CDP 读回）".into());
+                done(
+                    CapStatus::Pass,
+                    "qrcode 绘制返回 true（像素由 CDP 读回）".into(),
+                );
             } else {
                 done(CapStatus::Fail, "返回 false".into());
             }
@@ -1054,7 +1096,10 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
             }
         }
         41 => {
-            done(CapStatus::Skip, "测试环境无视频源；video_play 等需要 <video> 元素与媒体流".into());
+            done(
+                CapStatus::Skip,
+                "测试环境无视频源；video_play 等需要 <video> 元素与媒体流".into(),
+            );
         }
         // ---- geo / fs ----
         42 => {
@@ -1082,7 +1127,10 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
                     let l2 = latch.clone();
                     Box::new(move |e| {
                         if let Some(f) = l2.borrow_mut().take() {
-                            f(CapStatus::Pass, format!("error 回调到达（headless 预期）：{}", e.message));
+                            f(
+                                CapStatus::Pass,
+                                format!("error 回调到达（headless 预期）：{}", e.message),
+                            );
                         }
                     })
                 },
@@ -1109,7 +1157,10 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
                         400,
                     );
                 }
-                done(CapStatus::Skip, "已发起并退出（headless 全屏结果不可观测，fire 即通）".into());
+                done(
+                    CapStatus::Skip,
+                    "已发起并退出（headless 全屏结果不可观测，fire 即通）".into(),
+                );
             } else {
                 done(CapStatus::Fail, "无锚元素".into());
             }
@@ -1119,12 +1170,9 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
             use tairitsu_web::batch_ops::BatchOps;
             let d = scratch();
             let d2 = platform.create_element("p");
-            let mut b = BatchOps::new();
-            b.add_style(d.clone(), "margin", "1px");
-            b.add_attrs(
-                d.clone(),
-                vec![("data-cap-b1".to_string(), "1".to_string())],
-            );
+            let b = BatchOps::new();
+            b.add_style(d, "margin", "1px");
+            b.add_attrs(d, vec![("data-cap-b1".to_string(), "1".to_string())]);
             b.add_removal(d2);
             let n = b.apply();
             let got = platform.get_attribute(&d, "data-cap-b1");
@@ -1166,7 +1214,10 @@ fn run_test(state: &CapState, idx: usize, done: Done) {
         }
         // stopPropagation 用例：触发结构与处理器都在 render_page 的 vnode 里
         // （原生 onclick），这里只需声明「等外部点击」，结论看详情栏计数。
-        48 => done(CapStatus::Pass, "等点击：btn 应 +1、box 应 +1、overlay 应不变".into()),
+        48 => done(
+            CapStatus::Pass,
+            "等点击：btn 应 +1、box 应 +1、overlay 应不变".into(),
+        ),
         // 表单控件用例：结构与处理器都在 render_page 的 vnode 里；结论由
         // 「重置为模型值」在读回实时值之后给出，在那之前保持待定。
         49 => done(
@@ -1186,9 +1237,18 @@ fn render_page(state: &CapState) -> tairitsu_vdom::VNode {
     use tairitsu_macros::rsx;
     let results = state.results.get();
     let counters = state.evt_counters.get();
-    let pass = results.iter().filter(|r| r.status == CapStatus::Pass).count();
-    let fail = results.iter().filter(|r| r.status == CapStatus::Fail).count();
-    let skip = results.iter().filter(|r| r.status == CapStatus::Skip).count();
+    let pass = results
+        .iter()
+        .filter(|r| r.status == CapStatus::Pass)
+        .count();
+    let fail = results
+        .iter()
+        .filter(|r| r.status == CapStatus::Fail)
+        .count();
+    let skip = results
+        .iter()
+        .filter(|r| r.status == CapStatus::Skip)
+        .count();
     let total = results.len();
     let summary = format!("{pass} pass / {fail} fail / {skip} skip / 共 {total}");
 
@@ -1349,7 +1409,7 @@ fn form_probe(state: &CapState) -> tairitsu_vdom::VNode {
                 value: text,
                 oninput: move |_event: tairitsu_vdom::InputEvent| {
                     // 模型跟着输入走：整值从 DOM 读（事件只带本次插入的片段）。
-                    if let Some(typed) = get_element_by_id(0, "cap-form-text").map(|handle| get_value(handle)) {
+                    if let Some(typed) = get_element_by_id(0, "cap-form-text").map(get_value) {
                         type_state.form_text.inner().set(typed);
                     }
                     request_remount();
@@ -1376,7 +1436,7 @@ fn form_probe(state: &CapState) -> tairitsu_vdom::VNode {
                     // 模型跟着用户走。没有这一手它就不是受控的：重置把模型设回
                     // 原值时新旧虚拟节点相同、不出补丁，页面停在用户的选择上——
                     // 那是 diff 的本意，不是平台的问题，但会让用例测不到它想测的。
-                    if let Some(picked) = get_element_by_id(0, "cap-form-select").map(|handle| get_value(handle)) {
+                    if let Some(picked) = get_element_by_id(0, "cap-form-select").map(get_value) {
                         pick_state.form_pick.inner().set(picked);
                     }
                     request_remount();
@@ -1391,7 +1451,7 @@ fn form_probe(state: &CapState) -> tairitsu_vdom::VNode {
                 "data-test-cap": "form-select-opt",
                 onchange: move |_event: tairitsu_vdom::ChangeEvent| {
                     // 模型跟着用户走：整值从 DOM 读。
-                    if let Some(picked) = get_element_by_id(0, "cap-form-select-opt").map(|handle| get_value(handle)) {
+                    if let Some(picked) = get_element_by_id(0, "cap-form-select-opt").map(get_value) {
                         opt_state.form_pick_opt.inner().set(picked);
                     }
                     request_remount();
@@ -1429,11 +1489,11 @@ fn run_app() -> Result<()> {
         let msg = format!("[capprobe] PANIC: {info}");
         if let Some(app) = get_element_by_id(0, "app") {
             use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::element::set_attribute;
-            let _ = set_attribute(app, "data-panic", &msg);
+            set_attribute(app, "data-panic", &msg);
         }
     }));
 
-    let component_id = tairitsu_vdom::use_component(|| tairitsu_vdom::VNode::empty());
+    let component_id = tairitsu_vdom::use_component(tairitsu_vdom::VNode::empty);
     let state = tairitsu_vdom::runtime::with_component(component_id, || new_state(component_id));
     ROOT_COMPONENT.with(|id| id.set(component_id));
 
@@ -1469,7 +1529,7 @@ fn run_app() -> Result<()> {
     let children_handle = get_child_nodes(app_handle);
     let vnode_root_handle = item(children_handle, 0).expect("rendered vnode root not found");
     let root_element = WitElement::from_raw(vnode_root_handle);
-    tairitsu_web::init_runtime(root_element.clone());
+    tairitsu_web::init_runtime(root_element);
     tairitsu_vdom::runtime::store_initial_vnode(component_id, vnode);
 
     // 自动开跑：下一帧起顺序执行（给首帧渲染让路）。
@@ -1492,7 +1552,7 @@ pub extern "C" fn run() {
     if let Err(err) = run_app() {
         if let Some(app) = get_element_by_id(0, "app") {
             use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::element::set_attribute;
-            let _ = set_attribute(app, "data-panic", &format!("{err:?}"));
+            set_attribute(app, "data-panic", &format!("{err:?}"));
         }
     }
 }

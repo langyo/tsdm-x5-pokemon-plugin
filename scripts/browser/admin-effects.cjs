@@ -2,7 +2,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {chromium, expect: baseExpect} = require('@playwright/test');
-const {startFixture} = require('./fixture.cjs');
+const {startFixture, bundle} = require('./fixture.cjs');
+const {waitForApp} = require('./bundle.cjs');
 
 const expect = baseExpect.configure({timeout: 10000});
 
@@ -20,6 +21,7 @@ async function run() {
     page = await context.newPage();
     page.on('pageerror', error => errors.push(String(error)));
     await page.goto(fixture.url);
+    await waitForApp(page, bundle);
     await expect(page.getByRole('button', {name: '全局配置', exact: true})).toBeVisible();
     await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
     console.log('PASS: compiled admin WASM starts in Chromium');
@@ -89,6 +91,7 @@ async function run() {
     assert.equal(fixture.state.skills[0].effect_id, 1);
     // Reload the entire application: the binding must survive API deserialization.
     await page.reload();
+    await waitForApp(page, bundle);
     await page.getByRole('button', {name: '技能数据', exact: true}).click();
     await page.getByTestId('skill-edit-1').click();
     await expect(page.getByTestId('skill-effect-id')).toHaveValue('1');

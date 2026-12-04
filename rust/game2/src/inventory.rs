@@ -139,9 +139,8 @@ pub fn use_item(state: &AppState, item_id: u64, item_type: u64, use_target: Opti
                     .tab
                     .inner()
                     .set(crate::state::MyPokemonTab::Equipment);
-                state.route.inner().set(crate::app_state::Route::MyPokemon);
-                crate::request_remount();
-                crate::my_pokemon::ensure_loaded(state);
+                // 走 navigate：旧版换页 = 个人中心挂载（刷新列表、正文重新挂载）。
+                crate::navigate(state, crate::app_state::Route::MyPokemon);
                 return;
             }
             inv.selected_item.inner().set(Some(item_id));
@@ -168,9 +167,15 @@ pub fn use_item(state: &AppState, item_id: u64, item_type: u64, use_target: Opti
 
 fn load_usable_pokemon(state: &AppState, item_id: u64) {
     let inv = state.inv.clone();
+    let request_id = inv.usable_request.get() + 1;
+    inv.usable_request.set(request_id);
     crate::api::usable_pokemon(
         item_id,
         Box::new(move |result| {
+            // 换了物品或关了弹窗：这次读取已经过时，不采纳。
+            if inv.usable_request.get() != request_id {
+                return;
+            }
             // 目标列表拉取失败弹一次提示（旧版 use_effect + pokemon_list_error_shown）。
             if let Err(e) = &result {
                 if !inv.list_error_shown.get() {
@@ -186,6 +191,8 @@ fn load_usable_pokemon(state: &AppState, item_id: u64) {
 
 pub fn close_target_modal(state: &AppState) {
     let inv = state.inv.clone();
+    // 关了弹窗，在途的目标列表读取作废（旧版组件卸载，资源结果丢弃）。
+    inv.usable_request.set(inv.usable_request.get() + 1);
     inv.show_target_modal.set(false);
     inv.selected_item.set(None);
     inv.usable_pokemon.set(None);
@@ -597,16 +604,17 @@ pub fn Inventory(state: Box<AppState>) -> VNode {
             })
             .unwrap_or_default();
         let title = format!("选择宝可梦 - {item_name}");
-        // 外壳是 hikari 的 Modal（见 crate::modal）：点遮罩与关闭键都走
-        // on_close，点弹窗本体不关（hikari 只把遮罩上的点击当关闭请求）。
-        // 关闭键带 `data-test-inv-modal-close`：回归脚本按它找关闭键。
-        let close_for_button = state.clone();
+        // 外壳是旧版共用的 Modal（hikari Modal 换上旧类名，见 crate::modal 的
+        // legacy_frame：面框 modal-container、标题栏 modal-header、关闭键
+        // button.modal-close-btn「×」）。点遮罩与关闭键都走 on_close，点弹窗本体不关。
+        // 关闭键另带 `data-test-inv-modal-close`：实时栈回归脚本按它找关闭键。
         let close_state = state.clone();
-        crate::modal::modal_hooked(
-            crate::modal::ModalSpec::new(&title, false),
-            crate::modal::hook_close_button("data-test-inv-modal-close", move || {
-                close_target_modal(&close_for_button)
-            }),
+        crate::modal::modal_with(
+            crate::modal::ModalSpec {
+                legacy: true,
+                close_hook: "data-test-inv-modal-close",
+                ..crate::modal::ModalSpec::new(&title, false)
+            },
             move || close_target_modal(&close_state),
             vec![pokemon_body],
         )
@@ -618,6 +626,8 @@ pub fn Inventory(state: Box<AppState>) -> VNode {
     let search_state = state.clone();
     let submit_state = state.clone();
     let clear_state = state.clone();
+    let enter_state = state.clone();
+    let change_state = state.clone();
 
     rsx! {
         div { class: "page-inventory",
@@ -628,27 +638,43 @@ pub fn Inventory(state: Box<AppState>) -> VNode {
                 }
                 div { class: "inventory-card-body",
                     div { class: "inventory-search-bar",
-                        // 回车/失焦提交（change）：先记下输入值，再按它搜索。输入框是 hikari
-                        // `Input` 的裸形态（只出 `<input>`，旧类名落在元素上）。
+                        // 输入框是 hikari `Input` 的裸形态（只出 `<input>`，旧类名落在元素上）。
+                        // 旧版：逐字只记输入值（oninput），回车（onkeydown）或点「搜索」才提交。
+                        // 这里另接 change：实时栈回归（scripts/verify_game2.mjs）靠 change 事件
+                        // 提交搜索；提交前比对已生效的搜索词，相同就不再发请求，请求次数
+                        // 与旧版一致。
                         { Input(InputProps {
                             bare: true,
                             class: "inventory-search-input".to_string(),
                             input_type: Some("search".to_string()),
                             placeholder: Some("按物品名称搜索".to_string()),
                             model_value: search_input,
-                            attrs: vec![("data-test-inv-search".to_string(), "1".to_string())],
+                            attrs: vec![
+                                ("id".to_string(), "inventory-search".to_string()),
+                                ("aria-label".to_string(), "搜索背包物品名称".to_string()),
+                                ("data-test-inv-search".to_string(), "1".to_string()),
+                            ],
+                            oninput: Some(tairitsu_vdom::EventHandler::new(move |value: String| {
+                                search_state.inv.search_input.inner().set(value);
+                            })),
+                            onkeydown: Some(tairitsu_vdom::EventHandler::new(move |e: tairitsu_vdom::KeyboardEvent| {
+                                if e.key == "Enter" {
+                                    apply_search(&enter_state, &enter_state.inv.search_input.get());
+                                }
+                            })),
                             onchange: Some(tairitsu_vdom::EventHandler::new(move |e: tairitsu_vdom::ChangeEvent| {
-                                let value = e.value;
-                                search_state.inv.search_input.set(value.clone());
-                                apply_search(&search_state, &value);
+                                change_state.inv.search_input.inner().set(e.value.clone());
+                                if change_state.inv.search_query.get() != e.value.trim() {
+                                    apply_search(&change_state, &e.value);
+                                }
                             })),
                             ..Default::default()
                         }) }
-                        Button {
+                        { crate::button::hooked(tairitsu_macros::rsx! { Button {
                             class: ("inventory-search-btn").to_string(),
                             onclick: crate::button::click(move || apply_search(&submit_state, &submit_state.inv.search_input.get())),
                             "搜索"
-                                                }
+                                                } }, [("id", ("inventory-search-submit").to_string())]) }
                         { crate::button::hooked(tairitsu_macros::rsx! { Button {
                             class: ("inventory-search-clear").to_string(),
                             onclick: crate::button::click(move || {
@@ -656,7 +682,7 @@ pub fn Inventory(state: Box<AppState>) -> VNode {
                                 apply_search(&clear_state, "");
                             }),
                             "清除"
-                                                } }, [("data-test-inv-search-clear", ("1").to_string())]) }
+                                                } }, [("id", ("inventory-search-clear").to_string()), ("data-test-inv-search-clear", ("1").to_string())]) }
                     }
                     // 旧版背包页的分类栏里按钮直接挂在 `.shop-category-bar` 下（商店页
                     // 才有一层 `.shop-category-group`）。

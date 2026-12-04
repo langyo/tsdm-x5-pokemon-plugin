@@ -31,7 +31,6 @@ export type * as WasiCliTerminalStderr0212 from './interfaces/wasi-cli-terminal-
 export type * as WasiCliTerminalStdin0212 from './interfaces/wasi-cli-terminal-stdin.js'; // import wasi:cli/terminal-stdin@0.2.12
 export type * as WasiCliTerminalStdout0212 from './interfaces/wasi-cli-terminal-stdout.js'; // import wasi:cli/terminal-stdout@0.2.12
 export type * as WasiClocksMonotonicClock0212 from './interfaces/wasi-clocks-monotonic-clock.js'; // import wasi:clocks/monotonic-clock@0.2.12
-export type * as WasiClocksWallClock0212 from './interfaces/wasi-clocks-wall-clock.js'; // import wasi:clocks/wall-clock@0.2.12
 export type * as WasiIoError0212 from './interfaces/wasi-io-error.js'; // import wasi:io/error@0.2.12
 export type * as WasiIoPoll0212 from './interfaces/wasi-io-poll.js'; // import wasi:io/poll@0.2.12
 export type * as WasiIoStreams0212 from './interfaces/wasi-io-streams.js'; // import wasi:io/streams@0.2.12
@@ -51,15 +50,15 @@ export * as geolocationCallbacks from './interfaces/tairitsu-browser-full-geoloc
 export * as idbCallbacks from './interfaces/tairitsu-browser-full-idb-callbacks.js'; // export tairitsu-browser:full/idb-callbacks@0.2.0
 export * as fileReaderCallbacks from './interfaces/tairitsu-browser-full-file-reader-callbacks.js'; // export tairitsu-browser:full/file-reader-callbacks@0.2.0
 export * as webSocketCallbacks from './interfaces/tairitsu-browser-full-web-socket-callbacks.js'; // export tairitsu-browser:full/web-socket-callbacks@0.2.0
+export * as types from './interfaces/tairitsu-style-types.js'; // export tairitsu:style/types
+export * as builder from './interfaces/tairitsu-style-builder.js'; // export tairitsu:style/builder
+export * as utility from './interfaces/tairitsu-style-utility.js'; // export tairitsu:style/utility
+export * as classes from './interfaces/tairitsu-style-classes.js'; // export tairitsu:style/classes
 export * as version from './interfaces/tairitsu-hooks-version.js'; // export tairitsu:hooks/version
 export * as stateMachine from './interfaces/tairitsu-hooks-state-machine.js'; // export tairitsu:hooks/state-machine
 export * as animationTypes from './interfaces/tairitsu-hooks-animation-types.js'; // export tairitsu:hooks/animation-types
 export * as animationBuilder from './interfaces/tairitsu-hooks-animation-builder.js'; // export tairitsu:hooks/animation-builder
 export * as asyncResource from './interfaces/tairitsu-hooks-async-resource.js'; // export tairitsu:hooks/async-resource
-export * as types from './interfaces/tairitsu-style-types.js'; // export tairitsu:style/types
-export * as builder from './interfaces/tairitsu-style-builder.js'; // export tairitsu:style/builder
-export * as utility from './interfaces/tairitsu-style-utility.js'; // export tairitsu:style/utility
-export * as classes from './interfaces/tairitsu-style-classes.js'; // export tairitsu:style/classes
 export * as svg from './interfaces/tairitsu-vdom-svg.js'; // export tairitsu:vdom/svg
 export * as portalTypes from './interfaces/tairitsu-vdom-portal-types.js'; // export tairitsu:vdom/portal-types
 /** Permanently stop this instance and dispose guest-owned host resources. */

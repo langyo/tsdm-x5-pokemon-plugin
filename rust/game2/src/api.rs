@@ -6,11 +6,23 @@
 //! state 里的展示类型（wire 类型带 serde derive，state 类型保持纯净）。
 //!
 //! WASI 侧没有 async/await（fetch 是回调桥），调用方在回调里 set 信号。
+//!
+//! 两套请求核心：一般端点走 `request`（`fetch-promise`，只解信封；按旧版口径
+//! 可带 15 秒超时，见 [`Timeout`]）；战斗端点走 `http_request`（带状态码与
+//! 15 秒期限，见 `storage.rs` 的桥）。
 
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::state::{ItemEffect, ShopItem, ShopPet};
+
+/// 回调通用形状：成功带 T，失败带错误文案（不走 `Envelope` 的接口用它）。
+pub type VecDone<T> = Box<dyn FnOnce(Result<T, String>)>;
+/// 进行中的回调格：取走后置 None，保证只跑一次。
+type DoneCell<T> =
+    std::rc::Rc<std::cell::RefCell<Option<Box<dyn FnOnce(Result<Envelope<T>, String>)>>>>;
+/// 背包各分类件数 `(type_id, count)`。
+pub type BagCounts = Vec<(u64, i64)>;
 
 // ---- wire 类型（与 rust/utils/src/types/api_shop.rs 字段一致） ----
 
@@ -137,33 +149,147 @@ struct Envelope<T> {
     data: Option<T>,
     #[serde(default = "none_option")]
     error: Option<String>,
+    /// PHP `api_error` 把 HTTP 状态同时写进 `code`：fetch 桥不可用、状态码
+    /// 丢失时退而读它。
+    #[serde(default)]
+    code: Option<u16>,
 }
 
+/// 旧版两条超时口径。读走「battle_timeout」（文案「连接超时…」）；写走
+/// 「player_mutation」，它把超时改写成「请求超时…」。没包超时的端点（旧版
+/// reqwest 默认不超时）传 None。
+#[derive(Clone, Copy)]
+pub enum Timeout {
+    Read,
+    Write,
+}
+
+/// 读请求超时的文案（旧版 battle_timeout）。
+pub const TIMEOUT_READ: &str = "连接超时，请重试确认结果";
+/// 写请求超时的文案（旧版 player_mutation）。
+pub const TIMEOUT_WRITE: &str = "请求超时，操作结果尚未确认。请先检查最新资料，避免重复操作。";
+
+/// 发请求并解出信封里的 data（旧版 parse_envelope）。不超时。
 fn request<T: DeserializeOwned + 'static>(
     endpoint: &str,
     action_and_query: &str,
     body: Option<String>,
     on_done: Box<dyn FnOnce(Result<T, String>)>,
 ) {
+    request_timed(endpoint, action_and_query, body, None, on_done)
+}
+
+/// 同 request，按旧版的口径带超时。
+fn request_timed<T: DeserializeOwned + 'static>(
+    endpoint: &str,
+    action_and_query: &str,
+    body: Option<String>,
+    timeout: Option<Timeout>,
+    on_done: Box<dyn FnOnce(Result<T, String>)>,
+) {
+    send(
+        endpoint,
+        action_and_query,
+        body,
+        timeout,
+        Box::new(move |result| {
+            on_done(
+                result
+                    .and_then(Envelope::into_result)
+                    .and_then(|data| data.ok_or_else(|| "响应缺少 data".to_string())),
+            )
+        }),
+    );
+}
+
+/// 只校验信封 success、不看 data 的写操作（旧版 post_unit /
+/// post_empty_unit：改名、遗忘、放生、设为首位、移动——服务端对它们回
+/// success:true, data:null）。
+fn request_unit(
+    endpoint: &str,
+    action_and_query: &str,
+    body: Option<String>,
+    timeout: Option<Timeout>,
+    on_done: Box<dyn FnOnce(Result<(), String>)>,
+) {
+    send::<serde_json::Value>(
+        endpoint,
+        action_and_query,
+        body,
+        timeout,
+        Box::new(move |result| on_done(result.and_then(Envelope::into_result).map(|_| ()))),
+    );
+}
+
+/// 请求核心：发 fetch，把信封交给回调。带超时的请求另起一个定时器，谁先到
+/// 谁交卷（done 槽只取一次），晚到的一方静默丢弃——超时后到的响应不能再
+/// 改状态。
+fn send<T: DeserializeOwned + 'static>(
+    endpoint: &str,
+    action_and_query: &str,
+    body: Option<String>,
+    timeout: Option<Timeout>,
+    on_done: Box<dyn FnOnce(Result<Envelope<T>, String>)>,
+) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use tairitsu_vdom::platform::TimerOps;
+
     let url =
         format!("/plugin.php?id=pokemon:pokemon&endpoint={endpoint}&action={action_and_query}");
     let options = match &body {
         Some(payload) => serde_json::json!({ "method": "POST", "body": payload }).to_string(),
         None => r#"{"method":"GET"}"#.to_string(),
     };
+    let done: DoneCell<T> = Rc::new(RefCell::new(Some(on_done)));
+    if let Some(kind) = timeout {
+        let message = match kind {
+            Timeout::Read => TIMEOUT_READ,
+            Timeout::Write => TIMEOUT_WRITE,
+        }
+        .to_string();
+        let slot = Rc::clone(&done);
+        if let Ok(platform) = tairitsu_web::WitPlatform::new() {
+            platform.set_timeout(
+                Box::new(move || {
+                    let Some(callback) = slot.borrow_mut().take() else {
+                        return;
+                    };
+                    callback(Err(message));
+                }),
+                BATTLE_TIMEOUT_MS,
+            );
+        }
+    }
+    let slot = Rc::clone(&done);
     tairitsu_web::fetch_text_with_options(
         &url,
         &options,
-        Box::new(move |resp| match resp {
-            Ok(text) => match parse_envelope(&text) {
-                Ok(v) => on_done(Ok(v)),
-                Err(e) => on_done(Err(e)),
-            },
-            Err(e) => on_done(Err(format!("网络错误: {e}"))),
+        Box::new(move |resp| {
+            let Some(callback) = slot.borrow_mut().take() else {
+                return;
+            };
+            callback(match resp {
+                Ok(text) => serde_json::from_str::<Envelope<T>>(&text)
+                    .map_err(|e| format!("响应解析失败: {e}")),
+                Err(e) => Err(format!("网络错误: {e}")),
+            });
         }),
     );
 }
 
+impl<T> Envelope<T> {
+    /// 旧版 `parse_envelope` 的判定：success 为假给出服务端的 error，否则
+    /// 给出 data（可能为 None）。
+    fn into_result(self) -> Result<Option<T>, String> {
+        if !self.success {
+            return Err(self.error.unwrap_or_else(|| "未知错误".to_string()));
+        }
+        Ok(self.data)
+    }
+}
+
+/// 旧版 `parse_envelope`：按信封解出 data（战斗端点拿到正文后用）。
 fn parse_envelope<T: DeserializeOwned>(body: &str) -> Result<T, String> {
     let env: Envelope<T> = serde_json::from_str(body).map_err(|e| format!("响应解析失败: {e}"))?;
     if !env.success {
@@ -201,10 +327,11 @@ pub fn shop_items(
     } else {
         format!("&keyword={}", encode_query_component(keyword))
     };
-    request(
+    request_timed(
         "shop",
         &format!("list&page={page}{type_param}{keyword_param}"),
         None,
+        Some(Timeout::Read),
         Box::new(move |result: Result<ShopListDto, String>| {
             on_done(result.map(|dto| {
                 ShopList {
@@ -239,10 +366,11 @@ pub fn shop_pets(page: u32, keyword: &str, on_done: Box<dyn FnOnce(Result<ShopPe
     } else {
         format!("&keyword={}", encode_query_component(keyword))
     };
-    request(
+    request_timed(
         "shop",
         &format!("pets&page={page}{keyword_param}"),
         None,
+        Some(Timeout::Read),
         Box::new(move |result: Result<ShopPetListDto, String>| {
             on_done(result.map(|dto| {
                 ShopPetList {
@@ -277,10 +405,11 @@ pub fn buy_item(item_id: u64, on_done: Box<dyn FnOnce(Result<BuyOutcome, String>
         quantity: 1,
     })
     .unwrap_or_default();
-    request(
+    request_timed(
         "shop",
         "buy",
         Some(body),
+        Some(Timeout::Write),
         Box::new(|result: Result<BuyItemDto, String>| {
             on_done(result.map(|dto| BuyOutcome {
                 remaining_money: dto.remaining_money,
@@ -292,10 +421,11 @@ pub fn buy_item(item_id: u64, on_done: Box<dyn FnOnce(Result<BuyOutcome, String>
 
 pub fn buy_pet(pokemon_type_id: u64, on_done: Box<dyn FnOnce(Result<BuyOutcome, String>)>) {
     let body = serde_json::to_string(&BuyPetRequest { pokemon_type_id }).unwrap_or_default();
-    request(
+    request_timed(
         "shop",
         "buy_pet",
         Some(body),
+        Some(Timeout::Write),
         Box::new(|result: Result<BuyPetDto, String>| {
             on_done(result.map(|dto| BuyOutcome {
                 remaining_money: dto.remaining_money,
@@ -433,10 +563,11 @@ pub fn online_players(on_done: Box<dyn FnOnce(Result<OnlineList, String>)>) {
 }
 
 pub fn initialize_player(on_done: Box<dyn FnOnce(Result<InitializeOutcome, String>)>) {
-    request(
+    request_timed(
         "user",
         "initialize",
         Some(String::new()),
+        Some(Timeout::Write),
         Box::new(|result: Result<InitializeDto, String>| {
             on_done(result.map(|dto| InitializeOutcome {
                 success: dto.success,
@@ -468,15 +599,19 @@ struct ProfileDto {
     wins: u32,
     #[serde(default)]
     losses: u32,
+    /// 战斗中的 NPC / 野怪 ID（battle 期间 > 0，结束后清零）。
+    #[serde(default)]
+    npcid: u64,
 }
 
 /// 拉取用户资料并判定欢迎页条件（对齐 Dioxus 版 Layout：
 /// is_new_player 或 total_pokemons==0 → Welcome，否则 Home）。
 pub fn profile(on_done: Box<dyn FnOnce(Result<crate::state::UserProfile, String>)>) {
-    request(
+    request_timed(
         "user",
         "profile",
         None,
+        Some(Timeout::Read),
         Box::new(|result: Result<ProfileDto, String>| {
             on_done(result.map(|dto| crate::state::UserProfile {
                 needs_welcome: dto.is_new_player || dto.total_pokemons.unwrap_or(0) == 0,
@@ -487,6 +622,7 @@ pub fn profile(on_done: Box<dyn FnOnce(Result<crate::state::UserProfile, String>
                 strength_level: dto.strength_level,
                 wins: dto.wins,
                 losses: dto.losses,
+                npcid: dto.npcid,
             }))
         }),
     );
@@ -494,7 +630,7 @@ pub fn profile(on_done: Box<dyn FnOnce(Result<crate::state::UserProfile, String>
 
 /// 背包各分类的件数 `(type_id, count)`（侧栏背包迷你卡用，对齐 Dioxus 版
 /// `get_inventory_stats`）。
-pub fn inventory_stats(on_done: Box<dyn FnOnce(Result<Vec<(u64, i64)>, String>)>) {
+pub fn inventory_stats(on_done: VecDone<BagCounts>) {
     #[derive(Deserialize)]
     struct CategoryDto {
         #[serde(default)]
@@ -640,11 +776,8 @@ pub fn inventory(
     on_done: Box<dyn FnOnce(Result<InventoryList, String>)>,
 ) {
     let category = item_type.map(|t| format!("&type={t}")).unwrap_or_default();
-    let search_param = if search.is_empty() {
-        String::new()
-    } else {
-        format!("&search={}", encode_query_component(search))
-    };
+    // 旧版 get_user_inventory_search 恒带 search（空串也带）。
+    let search_param = format!("&search={}", encode_query_component(search));
     request(
         "user",
         &format!("inventory&page={page}{category}{search_param}"),
@@ -843,10 +976,11 @@ pub struct HealOutcome {
 }
 
 pub fn pokemon_list(on_done: Box<dyn FnOnce(Result<Vec<crate::state::PokemonBasic>, String>)>) {
-    request(
+    request_timed(
         "pokemon",
         "list",
         None,
+        Some(Timeout::Read),
         Box::new(|result: Result<PokemonListDto, String>| {
             on_done(result.map(|dto| {
                 dto.pokemons
@@ -909,10 +1043,12 @@ pub fn heal_pokemon(
     on_done: Box<dyn FnOnce(Result<HealOutcome, String>)>,
 ) {
     let action = if flee { "heal_and_flee" } else { "heal" };
-    request(
+    request_timed(
         "user",
         &format!("{action}&pokemon_id={pokemon_id}"),
-        None,
+        // 旧版 post_empty：无请求体的 POST。
+        Some(String::new()),
+        Some(Timeout::Write),
         Box::new(|result: Result<HealDto, String>| {
             on_done(result.map(|dto| HealOutcome {
                 cost: dto.cost,
@@ -1069,11 +1205,13 @@ pub fn pokemon_detail(
 /// 改名：POST `{id, name}`（服务端限 20 字节，前端限 14 字）。
 pub fn rename_pokemon(pokemon_id: u64, name: &str, on_done: Box<dyn FnOnce(Result<(), String>)>) {
     let body = serde_json::json!({ "id": pokemon_id, "name": name }).to_string();
-    request(
+    // 旧版 post_unit：只看 success（服务端回 data:null）。
+    request_unit(
         "pokemon",
         "rename",
         Some(body),
-        Box::new(move |result: Result<serde_json::Value, String>| on_done(result.map(|_| ()))),
+        Some(Timeout::Write),
+        on_done,
     );
 }
 
@@ -1149,10 +1287,11 @@ pub fn equipment(
     pokemon_id: u64,
     on_done: Box<dyn FnOnce(Result<crate::state::EquipmentData, String>)>,
 ) {
-    request(
+    request_timed(
         "pokemon",
         &format!("equipment&pokemon_id={pokemon_id}"),
         None,
+        Some(Timeout::Read),
         Box::new(|result: Result<EquipmentResponseDto, String>| {
             on_done(result.map(|dto| {
                 let mut slots: Vec<crate::state::EquipmentSlotData> = dto
@@ -1195,10 +1334,11 @@ pub fn equip_item(
         "slot_index": slot_index,
     })
     .to_string();
-    request(
+    request_timed(
         "pokemon",
         "equip_item",
         Some(body),
+        Some(Timeout::Write),
         Box::new(move |result: Result<serde_json::Value, String>| on_done(result.map(|_| ()))),
     );
 }
@@ -1210,10 +1350,11 @@ pub fn unequip_item(
 ) {
     let body =
         serde_json::json!({ "pokemon_id": pokemon_id, "slot_index": slot_index }).to_string();
-    request(
+    request_timed(
         "pokemon",
         "unequip_item",
         Some(body),
+        Some(Timeout::Write),
         Box::new(move |result: Result<serde_json::Value, String>| on_done(result.map(|_| ()))),
     );
 }
@@ -1267,24 +1408,12 @@ fn map_learnable(d: LearnableSkillDto) -> crate::state::LearnableSkill {
 }
 
 /// 可学习技能列表：返回 (可学习, 等级不足)。
-pub fn learnable_skills(
-    pokemon_id: u64,
-    on_done: Box<
-        dyn FnOnce(
-            Result<
-                (
-                    Vec<crate::state::LearnableSkill>,
-                    Vec<crate::state::LearnableSkill>,
-                ),
-                String,
-            >,
-        ),
-    >,
-) {
-    request(
+pub fn learnable_skills(pokemon_id: u64, on_done: VecDone<crate::state::LearnableSplit>) {
+    request_timed(
         "pokemon",
         &format!("learnable_skills&pokemon_id={pokemon_id}"),
         None,
+        Some(Timeout::Read),
         Box::new(|result: Result<LearnableResponseDto, String>| {
             on_done(result.map(|dto| {
                 (
@@ -1301,21 +1430,24 @@ pub fn learnable_skills(
 
 pub fn learn_skill(pokemon_id: u64, skill_id: u64, on_done: Box<dyn FnOnce(Result<(), String>)>) {
     let body = serde_json::json!({ "pokemon_id": pokemon_id, "skill_id": skill_id }).to_string();
-    request(
+    request_timed(
         "pokemon",
         "learn_skill",
         Some(body),
+        Some(Timeout::Write),
         Box::new(move |result: Result<serde_json::Value, String>| on_done(result.map(|_| ()))),
     );
 }
 
 pub fn forget_skill(pokemon_id: u64, skill_id: u64, on_done: Box<dyn FnOnce(Result<(), String>)>) {
     let body = serde_json::json!({ "pokemon_id": pokemon_id, "skill_id": skill_id }).to_string();
-    request(
+    // 旧版 post_unit：只看 success（服务端回 data:null）。
+    request_unit(
         "pokemon",
         "forget_skill",
         Some(body),
-        Box::new(move |result: Result<serde_json::Value, String>| on_done(result.map(|_| ()))),
+        Some(Timeout::Write),
+        on_done,
     );
 }
 
@@ -1494,21 +1626,18 @@ pub fn evolve(pet_id: u64, to_id: u64, on_done: Box<dyn FnOnce(Result<String, St
 /// 放生：POST `{id}`。
 pub fn release_pokemon(pokemon_id: u64, on_done: Box<dyn FnOnce(Result<(), String>)>) {
     let body = serde_json::json!({ "id": pokemon_id }).to_string();
-    request(
-        "pokemon",
-        "release",
-        Some(body),
-        Box::new(move |result: Result<serde_json::Value, String>| on_done(result.map(|_| ()))),
-    );
+    request_unit("pokemon", "release", Some(body), None, on_done);
 }
 
 /// 设为首位。
 pub fn set_first_pokemon(pokemon_id: u64, on_done: Box<dyn FnOnce(Result<(), String>)>) {
-    request(
+    // 旧版 post_empty_unit：无请求体的 POST，只看 success。
+    request_unit(
         "pokemon",
         &format!("set_first&pokemon_id={pokemon_id}"),
+        Some(String::new()),
         None,
-        Box::new(move |result: Result<serde_json::Value, String>| on_done(result.map(|_| ()))),
+        on_done,
     );
 }
 
@@ -1518,11 +1647,13 @@ pub fn move_pokemon_to_site(
     site: u8,
     on_done: Box<dyn FnOnce(Result<(), String>)>,
 ) {
-    request(
+    // 旧版 post_empty_unit：无请求体的 POST，只看 success。
+    request_unit(
         "pokemon",
         &format!("move_pokemon&pokemon_id={pokemon_id}&site={site}"),
+        Some(String::new()),
         None,
-        Box::new(move |result: Result<serde_json::Value, String>| on_done(result.map(|_| ()))),
+        on_done,
     );
 }
 
@@ -1530,39 +1661,117 @@ pub fn move_pokemon_to_site(
 // 战斗（adventure + battle）
 // ===========================================================================
 
-/// 幂等请求 ID：服务端要求 16-64 位 [A-Za-z0-9_-]。
-/// 不引入 uuid 依赖——时间戳(纳秒)+计数器已满足唯一性。
-pub fn battle_request_id() -> String {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let ts = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
-    format!("g2{ts:x}{n:06x}")
+/// 旧版 `battle_timeout` 的期限（毫秒）：战斗端点与带 [`Timeout`] 的一般端点
+/// 都按它判超时。
+pub const BATTLE_TIMEOUT_MS: i32 = 15_000;
+
+/// 一次 HTTP 响应：状态码 + 正文。`status` 为 None 表示桥不可用、走了
+/// `fetch-promise`（状态码丢失）且信封里也没有 `code`。
+#[derive(Debug, Clone)]
+pub struct HttpResponse {
+    pub status: Option<u16>,
+    pub body: String,
 }
 
-/// 战斗动作载荷（request_id + 乐观锁 + 动作字段，flatten 合并）。
-pub fn battle_action_body(
-    engine_battle_id: u64,
-    expected_revision: u64,
-    fields: serde_json::Value,
-) -> String {
-    let mut map = serde_json::json!({
-        "request_id": battle_request_id(),
-        "engine_battle_id": engine_battle_id,
-        "expected_revision": expected_revision,
-    });
-    if let (Some(base), Some(extra)) = (map.as_object_mut(), fields.as_object()) {
-        for (k, v) in extra {
-            base.insert(k.clone(), v.clone());
+/// 传输层失败：网络断开、超时、响应不成形。
+#[derive(Debug, Clone, PartialEq)]
+pub enum HttpError {
+    Network(String),
+    Timeout,
+    Malformed(String),
+}
+
+impl std::fmt::Display for HttpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HttpError::Network(message) => write!(f, "网络错误: {message}"),
+            // 旧版 battle_timeout 超时文案
+            HttpError::Timeout => f.write_str("连接超时，请重试确认结果"),
+            HttpError::Malformed(message) => f.write_str(message),
         }
     }
-    map.to_string()
+}
+
+/// 战斗端点的请求核心：带状态码、15 秒期限（旧版 `battle_timeout`）。
+///
+/// 状态码经 `storage::fetch_with_status`（内联脚本桥）拿到；桥不可用时退回
+/// `fetch-promise`，状态码改读信封里的 `code`（PHP `api_error` 把 HTTP 状态
+/// 同时写进 `code`），再没有就是 None。
+pub fn http_request(
+    endpoint: &str,
+    action_and_query: &str,
+    body: Option<&str>,
+    on_done: Box<dyn FnOnce(Result<HttpResponse, HttpError>)>,
+) {
+    let url =
+        format!("/plugin.php?id=pokemon:pokemon&endpoint={endpoint}&action={action_and_query}");
+    let options = match body {
+        Some(payload) => serde_json::json!({ "method": "POST", "body": payload }).to_string(),
+        None => r#"{"method":"GET"}"#.to_string(),
+    };
+    if crate::storage::available() {
+        crate::storage::fetch_with_status(&url, &options, on_done);
+        return;
+    }
+    tairitsu_web::fetch_text_with_options(
+        &url,
+        &options,
+        Box::new(move |resp| {
+            on_done(match resp {
+                Ok(text) => {
+                    let status = serde_json::from_str::<Envelope<serde_json::Value>>(&text)
+                        .ok()
+                        .and_then(|env| env.code);
+                    Ok(HttpResponse { status, body: text })
+                }
+                Err(e) => Err(HttpError::Network(e)),
+            })
+        }),
+    );
+}
+
+/// 非 2xx 时的错误文案（旧版 `send_ok`）：优先取信封里的 `error` 字段，
+/// 解析不出就回退为带状态码与正文预览的 HTTP 错误。
+fn http_error(status: u16, body: &str) -> String {
+    if let Ok(env) = serde_json::from_str::<Envelope<serde_json::Value>>(body) {
+        if let Some(error) = env.error {
+            return error;
+        }
+    }
+    format!(
+        "HTTP error {}: {}",
+        status,
+        body.chars().take(200).collect::<String>()
+    )
+}
+
+/// 战斗相关的读（恢复 / 地图 / 道具 / 精灵球 / 战报）：带状态码与期限的 GET，
+/// 非 2xx 折成信封 error，其余按信封解包 data。
+fn battle_get<T: DeserializeOwned + 'static>(
+    endpoint: &str,
+    action_and_query: &str,
+    on_done: Box<dyn FnOnce(Result<T, String>)>,
+) {
+    http_request(
+        endpoint,
+        action_and_query,
+        None,
+        Box::new(|result| {
+            on_done(result.map_err(|e| e.to_string()).and_then(|resp| {
+                if let Some(status) = resp.status.filter(|s| !(200..300).contains(s)) {
+                    return Err(http_error(status, &resp.body));
+                }
+                parse_envelope(&resp.body)
+            }))
+        }),
+    );
 }
 
 /// 战斗动作结果：新场景或 PP 恢复道具的技能选择。
+#[derive(Clone)]
+// 两个变体只在动作回调里各构造一次、立刻被匹配掉，装 Box 省下的栈空间不值得
+// 多一次分配与解引用。
+#[allow(clippy::large_enum_variant)]
 pub enum BattleMutation {
     Scene(crate::battle_types::BattleScene),
     Selection(crate::battle_types::SkillSelection),
@@ -1580,51 +1789,112 @@ fn parse_battle_mutation(v: serde_json::Value) -> Result<BattleMutation, String>
     }
 }
 
-/// 恢复当前战斗：Ok(None) = 没有进行中的战斗（服务端 404）。
-pub fn recover_battle(
+/// 恢复当前战斗：Ok(None) = 没有进行中的战斗。
+///
+/// 与 Dioxus 版 `recover_current_battle` 同一套判定：按 HTTP 状态码 404 折成
+/// None（不看错误文案——PHP 回 'No active battle'，测试夹具回中文）；其余
+/// 非 2xx 取信封 error；连接失败是「无法连接服务器」。
+pub fn recover_current_battle(
     on_done: Box<dyn FnOnce(Result<Option<crate::battle_types::BattleScene>, String>)>,
 ) {
-    request(
+    http_request(
         "battle",
         "recover",
         None,
-        Box::new(|result: Result<serde_json::Value, String>| {
-            on_done(
-                result
-                    .map(|v| {
-                        // 「无进行中的战斗」时服务端回 404 错误信封——那是正常态，
-                        // 与 data:null 一样折叠为 None（Dioxus 版按 status()==404 判定）。
-                        if v.is_null() {
-                            None
-                        } else {
-                            serde_json::from_value::<crate::battle_types::BattleScene>(v).ok()
-                        }
-                    })
-                    .or_else(|e| {
-                        if e.to_lowercase().contains("no active battle") {
-                            Ok(None)
-                        } else {
-                            Err(e)
-                        }
-                    }),
-            )
+        Box::new(|result| {
+            let outcome = match result {
+                Err(HttpError::Network(_)) => Err("无法连接服务器".to_string()),
+                Err(e) => Err(e.to_string()),
+                Ok(resp) => {
+                    if resp.status == Some(404) {
+                        Ok(None)
+                    } else if let Some(status) = resp.status.filter(|s| !(200..300).contains(s)) {
+                        Err(http_error(status, &resp.body))
+                    } else {
+                        parse_envelope::<crate::battle_types::BattleScene>(&resp.body).map(Some)
+                    }
+                }
+            };
+            on_done(outcome)
         }),
     );
 }
 
+/// 战斗动作失败。`uncertain` 为真表示网络断线、超时或响应不完整——服务端
+/// 可能已执行，必须保留原 request_id 供重试确认；否则是服务端明确拒绝
+/// （状态冲突、参数错误），清掉待确认动作即可。
+#[derive(Debug, Clone, PartialEq)]
+pub struct BattleActionError {
+    pub message: String,
+    pub uncertain: bool,
+}
+
+impl std::fmt::Display for BattleActionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
 /// 执行战斗动作（start/turn/flee/capture/use_item/use_item_on_skill/
-/// switch_pokemon/replace_pokemon）。
+/// switch_pokemon/replace_pokemon），按状态码分流（旧版
+/// `perform_battle_action`）：
+/// - 传输失败 / 超时 / 401 / 403 / 响应不成形 / 5xx → uncertain；
+/// - `success:false` 或 4xx → 信封 error（缺省「战斗状态已改变，请重新同步。」）；
+/// - 其余按 data 解析，解不出 → uncertain（「服务器返回的战斗资料不完整。」）。
 pub fn perform_battle_action(
-    action: &str,
-    body: String,
-    on_done: Box<dyn FnOnce(Result<BattleMutation, String>)>,
+    pending: &crate::state::PendingBattleAction,
+    on_done: Box<dyn FnOnce(Result<BattleMutation, BattleActionError>)>,
 ) {
-    request(
+    let body = serde_json::to_string(&pending.request).unwrap_or_default();
+    let uncertain = |message: String| BattleActionError {
+        message,
+        uncertain: true,
+    };
+    http_request(
         "battle",
-        action,
-        Some(body),
-        Box::new(|result: Result<serde_json::Value, String>| {
-            on_done(result.and_then(parse_battle_mutation))
+        &pending.action,
+        Some(&body),
+        Box::new(move |result| {
+            let (status, text) = match result {
+                Ok(resp) => (resp.status, resp.body),
+                Err(HttpError::Network(_)) => {
+                    return on_done(Err(uncertain("连接中断，操作结果尚未确认。".to_string())));
+                }
+                Err(HttpError::Timeout) => {
+                    return on_done(Err(uncertain("连接超时，请重试确认结果".to_string())));
+                }
+                Err(HttpError::Malformed(message)) => return on_done(Err(uncertain(message))),
+            };
+            if matches!(status, Some(401) | Some(403)) {
+                return on_done(Err(uncertain(
+                    "登录或验证已过期，请重新登录并刷新页面，再重试确认原操作结果。".to_string(),
+                )));
+            }
+            let envelope: Envelope<serde_json::Value> = match serde_json::from_str(&text) {
+                Ok(envelope) => envelope,
+                Err(_) => {
+                    return on_done(Err(uncertain(
+                        "服务器响应不完整，操作结果尚未确认。".to_string(),
+                    )));
+                }
+            };
+            if status.is_some_and(|s| s >= 500) {
+                return on_done(Err(uncertain(
+                    "服务器暂时无法回应，操作结果尚未确认。".to_string(),
+                )));
+            }
+            if !envelope.success || status.is_some_and(|s| s >= 400) {
+                return on_done(Err(BattleActionError {
+                    message: envelope
+                        .error
+                        .unwrap_or_else(|| "战斗状态已改变，请重新同步。".to_string()),
+                    uncertain: false,
+                }));
+            }
+            match parse_battle_mutation(envelope.data.unwrap_or(serde_json::Value::Null)) {
+                Ok(mutation) => on_done(Ok(mutation)),
+                Err(_) => on_done(Err(uncertain("服务器返回的战斗资料不完整。".to_string()))),
+            }
         }),
     );
 }
@@ -1636,10 +1906,9 @@ struct MapsResponseDto {
 }
 
 pub fn get_maps(on_done: Box<dyn FnOnce(Result<Vec<crate::battle_types::MapInfo>, String>)>) {
-    request(
+    battle_get(
         "battle",
         "maps",
-        None,
         Box::new(|result: Result<MapsResponseDto, String>| on_done(result.map(|dto| dto.maps))),
     );
 }
@@ -1653,10 +1922,9 @@ struct BattleItemsDto {
 pub fn get_battle_items(
     on_done: Box<dyn FnOnce(Result<Vec<crate::battle_types::BattleItem>, String>)>,
 ) {
-    request(
+    battle_get(
         "battle",
         "get_battle_items",
-        None,
         Box::new(|result: Result<BattleItemsDto, String>| on_done(result.map(|dto| dto.items))),
     );
 }
@@ -1666,10 +1934,9 @@ pub type BattleBallsResult = Result<Vec<crate::state::InventoryItem>, String>;
 
 /// 战斗精灵球：背包接口 type=2 的第一页（id 为物品类型 ID）。
 pub fn get_battle_balls(on_done: Box<dyn FnOnce(BattleBallsResult)>) {
-    request(
+    battle_get(
         "user",
         "inventory&page=1&type=2",
-        None,
         Box::new(|result: Result<InventoryDto, String>| {
             on_done(result.map(|dto| {
                 dto.items
@@ -1695,10 +1962,9 @@ pub fn get_battle_balls(on_done: Box<dyn FnOnce(BattleBallsResult)>) {
 pub type BattleLogResult = Result<crate::battle_types::BattleLogResponse, String>;
 
 pub fn get_battle_log(battle_id: u64, on_done: Box<dyn FnOnce(BattleLogResult)>) {
-    request(
+    battle_get(
         "battle",
         &format!("battle_log&battle_id={battle_id}"),
-        None,
         Box::new(|result: Result<crate::battle_types::BattleLogResponse, String>| on_done(result)),
     );
 }
@@ -1715,20 +1981,22 @@ pub struct BadgeStatus {
 
 /// 刷新帖子侧栏徽章；`hide=true` 清空徽章数据（隐藏宠物）。
 pub fn refresh_forum_badge(hide: bool, on_done: Box<dyn FnOnce(Result<BadgeStatus, String>)>) {
-    request(
+    request_timed(
         "user",
         "refresh_badge",
         Some(serde_json::json!({ "hide": hide }).to_string()),
+        Some(Timeout::Write),
         Box::new(|result: Result<BadgeStatus, String>| on_done(result)),
     );
 }
 
 /// 查询徽章当前是否隐藏。
 pub fn badge_status(on_done: Box<dyn FnOnce(Result<BadgeStatus, String>)>) {
-    request(
+    request_timed(
         "user",
         "badge_status",
         None,
+        Some(Timeout::Read),
         Box::new(|result: Result<BadgeStatus, String>| on_done(result)),
     );
 }

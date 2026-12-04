@@ -247,3 +247,89 @@ jobs:
           name: game-browser-failure
           path: scripts/browser/artifacts/
           retention-days: 7
+
+  tairitsu:
+    name: tairitsu components (wasm32-wasip2) lint, build, smoke and Dioxus parity suites
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+
+      # game2 / admin2 / capprobe are excluded from the root workspace: they
+      # only build for wasm32-wasip2 as WASM components (see Cargo.toml).
+      - uses: dtolnay/rust-toolchain@1.99.0
+        with:
+          targets: wasm32-wasip2
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/game2/target
+            rust/admin2/target
+            rust/capprobe/target
+          key: ${{ runner.os }}-cargo-wasip2-${{ hashFiles('rust/game2/Cargo.lock', 'rust/admin2/Cargo.lock', 'rust/capprobe/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-wasip2-
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: scripts/browser/package-lock.json
+
+      # The build scripts compile the hikari sheets and the admin skin with the
+      # sass CLI; jco comes through npx.
+      - name: Install the sass CLI
+        run: npm install -g sass
+
+      # The three component crates are excluded from the root workspace, so the
+      # rust job's `cargo fmt --all` never sees them.
+      - name: rustfmt the component crates
+        run: |
+          cargo fmt --manifest-path rust/game2/Cargo.toml -- --check
+          cargo fmt --manifest-path rust/admin2/Cargo.toml -- --check
+          cargo fmt --manifest-path rust/capprobe/Cargo.toml -- --check
+
+      # Same for clippy: `just lint` covers the root workspace only.
+      - name: clippy the component crates for wasm32-wasip2
+        run: |
+          cargo clippy --manifest-path rust/game2/Cargo.toml --target wasm32-wasip2 -- -D warnings
+          cargo clippy --manifest-path rust/admin2/Cargo.toml --target wasm32-wasip2 -- -D warnings
+          cargo clippy --manifest-path rust/capprobe/Cargo.toml --target wasm32-wasip2 -- -D warnings
+
+      # The vendored glue and wasi shim in plugin/wasm2/ are tracked, so the
+      # build scripts re-assemble the shims and boot files around them.
+      # styles-core/ (the shared SCSS variables) is maintainer-only, so the
+      # build keeps the committed admin-dx.css instead of recompiling it.
+      - name: Build the three tairitsu components and assemble plugin/wasm2
+        run: |
+          python scripts/publish/build_tairitsu_poc.py --skip-vendor
+          python scripts/publish/build_tairitsu_admin.py --skip-vendor
+          python scripts/publish/build_tairitsu_cap.py --skip-vendor
+
+      - name: Install Chromium
+        working-directory: scripts/browser
+        run: |
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+
+      - name: Boot the freshly built game component in Chromium
+        working-directory: scripts/browser
+        run: node tairitsu-smoke.cjs
+
+      # The same assertions the Dioxus bundles must pass, run against the
+      # freshly built tairitsu bundles: the parity the cutover relies on.
+      - name: Run the Dioxus regression suites against the tairitsu bundles
+        working-directory: scripts/browser
+        run: npm run test:tairitsu
+
+      - name: Save smoke and parity diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: tairitsu-browser-failure
+          path: scripts/browser/artifacts/
+          if-no-files-found: ignore

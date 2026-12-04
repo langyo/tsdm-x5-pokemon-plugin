@@ -81,6 +81,7 @@ $pm_title = '宠物插件后台 - ' . $_G['setting']['bbname'];
 </script>
 <link rel="stylesheet" href="<?php echo $wasm2_path; ?>/admin-hikari.css?v=<?php echo $build_id; ?>">
 <link rel="stylesheet" href="<?php echo $wasm2_path; ?>/admin.css?v=<?php echo $build_id; ?>">
+<link rel="stylesheet" href="<?php echo $wasm2_path; ?>/admin-dx.css?v=<?php echo $build_id; ?>">
 </head>
 <body>
 <div id="app" data-booting<?php echo $pm_attrs; ?>>

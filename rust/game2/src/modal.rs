@@ -37,6 +37,15 @@ pub struct ModalSpec<'a> {
     /// 它是 `modal-body` 里面的一个 div，自己的内边距规则落在这一层，见
     /// [`modal_with`]。
     pub body_class: &'static str,
+    /// 旧版外壳的类名与关闭键（见 [`legacy_frame`]）：面框带 `modal-container`、
+    /// 标题栏带 `modal-header`，关闭键是「×」字形的 `button.modal-close-btn`。
+    /// 回归脚本按旧版的类名与可访问名「×」找它们（如战斗道具详情弹窗）。
+    pub legacy: bool,
+    /// 落在正文那一层 `div.{body_class}` 上的回归钩子（`data-testid`）；空串不出。
+    pub body_testid: &'static str,
+    /// 旧版外壳的关闭键上再带一个回归钩子（`legacy` 下才有自带关闭键可改）。
+    /// 回归脚本要按 `data-test-*` 找关闭键又要把旧类名留给别的脚本时用；空串不出。
+    pub close_hook: &'static str,
 }
 
 impl<'a> ModalSpec<'a> {
@@ -47,8 +56,58 @@ impl<'a> ModalSpec<'a> {
             closable: true,
             header_actions: None,
             body_class: "",
+            legacy: false,
+            body_testid: "",
+            close_hook: "",
         }
     }
+}
+
+/// 把 hikari `Modal` 的外壳标成旧版的类名与关闭键（`ModalSpec::legacy`）。
+///
+/// hikari 自带的关闭键是图标 + `aria-label`（可访问名「关闭」）；旧版是
+/// `button.modal-close-btn` 的「×」字形。这里就地把那枚键改成旧版的样子：
+/// 去掉 `aria-label`、子节点换成文字「×」、类名补上 `modal-close-btn`
+/// （game.css 的旧规则给样式，与皮肤里 `.hk-modal-close` 那组数值相同）。
+/// 面框与标题栏分别补上 `modal-container` / `modal-header`（game.css 里这两条
+/// 规则的数值与皮肤一致，叠上去不改观感）。遮罩不动：旧版 `.modal-overlay`
+/// 带的 `z-index: 1000` 会盖住面框。
+fn legacy_frame(mut node: VNode, close_hook: &str) -> VNode {
+    fn walk(node: &mut VNode, close_hook: &str) {
+        match node {
+            VNode::Element(el) => {
+                let classes = el.class.to_string();
+                if el.tag == "button" && classes.contains("hk-modal-close") {
+                    el.attributes.remove("aria-label");
+                    if !classes.contains("modal-close-btn") {
+                        el.class.static_classes.push_str(" modal-close-btn");
+                    }
+                    if !close_hook.is_empty() {
+                        el.attributes
+                            .insert(close_hook.to_string(), "1".to_string());
+                    }
+                    el.children = vec![VNode::Text(tairitsu_vdom::VText {
+                        text: "×".to_string(),
+                    })];
+                } else if classes.contains("hk-modal-header")
+                    && !classes.split_whitespace().any(|c| c == "modal-header")
+                {
+                    el.class.static_classes.push_str(" modal-header");
+                }
+                for child in el.children.iter_mut() {
+                    walk(child, close_hook);
+                }
+            }
+            VNode::Fragment(children) => {
+                for child in children.iter_mut() {
+                    walk(child, close_hook);
+                }
+            }
+            _ => {}
+        }
+    }
+    walk(&mut node, close_hook);
+    node
 }
 
 /// 旧版共用外壳 `Modal` / `ModalLg` 的入口。
@@ -71,30 +130,59 @@ pub fn modal(title: &str, large: bool, on_close: Rc<dyn Fn()>, body: Vec<VNode>)
 /// `--hk-pad: 0px`），内边距由这两层给。
 pub fn modal_with(spec: ModalSpec<'_>, on_close: impl Fn() + 'static, body: Vec<VNode>) -> VNode {
     let close = Rc::new(on_close);
-    let children = if spec.body_class.is_empty() {
-        rsx! {
-            div { class: "modal-body game-modal-body custom-scrollbar", ..body }
+    let with_testid = |mut node: VNode| {
+        if !spec.body_testid.is_empty() {
+            node = crate::button::with_attrs(node, |el| {
+                el.attributes
+                    .insert("data-testid".to_string(), spec.body_testid.to_string());
+            });
         }
+        node
+    };
+    // 正文根是元素（div）时钩子落在它上面；调用方给的 body 为空、根是空文本
+    // 节点时 with_attrs 原样返回，钩子不出。
+    let mut children = if spec.body_class.is_empty() {
+        with_testid(rsx! {
+            div { class: "modal-body game-modal-body custom-scrollbar", ..body }
+        })
     } else {
+        let body_node = with_testid(rsx! {
+            div { class: spec.body_class, ..body }
+        });
         rsx! {
-            div { class: "modal-body game-modal-body custom-scrollbar",
-                div { class: spec.body_class, ..body }
-            }
+            div { class: "modal-body game-modal-body custom-scrollbar", ..vec![body_node] }
         }
     };
-    Modal(ModalProps {
+    if spec.body_class.is_empty()
+        && !spec.body_testid.is_empty()
+        && matches!(children, VNode::Text(_))
+    {
+        // 没有正文层可挂：包一层空 div 承载钩子。
+        children = with_testid(rsx! { div { ..vec![children] } });
+    }
+    let content_class = if spec.legacy {
+        "game-modal modal-container"
+    } else {
+        "game-modal"
+    };
+    let modal = Modal(ModalProps {
         open: true,
         title: Some(spec.title.to_string()),
         closable: spec.closable,
         header_actions: spec.header_actions,
         width: if spec.large { WIDTH_LG } else { WIDTH }.to_string(),
-        content_class: "game-modal".to_string(),
+        content_class: content_class.to_string(),
         children,
         on_close: Some(EventHandler::new(
             move |_event: tairitsu_vdom::MouseEvent| close(),
         )),
         ..Default::default()
-    })
+    });
+    if spec.legacy {
+        legacy_frame(modal, spec.close_hook)
+    } else {
+        modal
+    }
 }
 
 /// 关闭键要带回归钩子的弹窗。`close_button` 是调用方用

@@ -681,6 +681,49 @@ mod tests {
     use super::*;
 
     #[test]
+    fn pending_action_round_trips_the_dioxus_session_storage_shape() {
+        use crate::state::PendingBattleAction;
+        let mut scene = BattleScene {
+            engine_battle_id: 37,
+            revision: 3,
+            ..Default::default()
+        };
+        scene.status = BattleStatus::Active;
+        let pending = PendingBattleAction::new(
+            "start",
+            None,
+            serde_json::json!({ "map_id": 1, "boss_pokemon_type_id": 25, "boss_index": 0 }),
+        );
+        // 旧版 sessionStorage 里存的就是这个形状：{action, request:{...字段平铺}}。
+        let value = serde_json::to_value(&pending).unwrap();
+        assert_eq!(value["action"], "start");
+        assert_eq!(value["request"]["engine_battle_id"], 0);
+        assert_eq!(value["request"]["expected_revision"], 0);
+        assert_eq!(value["request"]["map_id"], 1);
+        assert_eq!(value["request"]["boss_index"], 0);
+        assert!(crate::state::new_request_id()
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-'));
+        let restored: PendingBattleAction = serde_json::from_value(value).unwrap();
+        assert_eq!(restored, pending);
+        // 有场景的动作带上乐观锁快照。
+        let turn =
+            PendingBattleAction::new("turn", Some(&scene), serde_json::json!({ "skill_id": 0 }));
+        assert_eq!(turn.request.engine_battle_id, 37);
+        assert_eq!(turn.request.expected_revision, 3);
+        assert_eq!(turn.request.fields, serde_json::json!({ "skill_id": 0 }));
+        // 夹具直接写进存储的那份（old-start-receipt 用例）也要能读回来。
+        let legacy: PendingBattleAction = serde_json::from_value(serde_json::json!({
+            "action": "start",
+            "request": { "request_id": "fixture_start_receipt_37", "engine_battle_id": 0,
+                          "expected_revision": 0, "map_id": 1 }
+        }))
+        .unwrap();
+        assert_eq!(legacy.request.request_id, "fixture_start_receipt_37");
+        assert_eq!(legacy.request.fields, serde_json::json!({ "map_id": 1 }));
+    }
+
+    #[test]
     fn battle_over_falls_back_to_status_for_legacy_payloads() {
         let mut scene = BattleScene {
             status: BattleStatus::Victory,
