@@ -753,6 +753,17 @@ Dioxus 的虚拟 DOM 在同一 tick 内完成 diff，不存在这个窗口。
 推迟补丁应用）才能根治。对本仓库的影响面：只有「输入后同 tick 连点」这一
 形态，真实用户操作（人类点击间隔远大于一帧）不会触发。
 
+**更正（2026-12-05）：根因不是事件派发，是按钮的 disabled 态。** 用
+`#app` 上的 data 属性在浏览器里直接读按钮状态，看到的是：`fill` 之后
+「保存配置」仍是 `disabled: true`——它的条件是 `busy || !initialized || !dirty`
+（与 Dioxus 逐字相同），`fill` 的 input 事件把 draft 改脏后要等**下一帧重渲染**
+按钮才启用，而 `evaluate(b => b.click())` 在同一 tick 执行，点到的是禁用态，
+点击被浏览器丢弃。master 上同样复现（本地 1/4），不是某个 PR 引入的。
+
+修法在用例：三处「连点三次只发一次」前先 `await expect(btn).toBeEnabled()`——
+连点的前提本来就是按钮已启用，这不削弱断言。修后 8/8 通过。真实的同 tick
+点击丢失（#187）仍可能是独立问题，但它不在这个用例的路径上。
+
 #### 地区切换的「飞入飞出」：元素身份只看 tag（2026-12-04，用户实测发现）
 
 用户录屏：野外冒险页在「世界地图 ↔ 地区」之间切换时，旧内容散架飞出、新内容
@@ -803,6 +814,46 @@ rsx 把 `type` 退化成了 tag 名，所以「不同组件互换必须挂 key�
 - 132 张地图里 112 张的 `pos_x/pos_y` 是默认 50/50，同坐标的「中央地区 / 关都
   / 初代」叠成一堆，下面的点不到。`regions_from_maps` 新增螺旋避让。修后
   14 个标记零重叠、零重名。
+
+#### 逐页视觉对照：游戏侧一致，后台四处真实错位（2026-12-05）
+
+用户要求按「眼见为实」做 1:1 复刻：同一账号、同一时刻，Dioxus（`&ui=v1`）与
+tairitsu 各截一张图，逐页亲眼比对，不凭代码推断。工具是
+`scripts/e2e/.tmp/sweep.cjs` / `sweep_admin.cjs`（登录 → 逐页截图）。
+
+**游戏侧 7 页 × 两种状态（战斗中 / 无战斗）：两版逐像素一致。** 用户录屏里
+怀疑的战斗页四处「错位」（战报按钮在卡片外、我方精灵名 `test`、技能区布局、
+空槽虚线框溢出）经对照**全部是原版设计**，Dioxus 版同样如此；`test` 是数据库里
+那只精灵的昵称。tairitsu 版唯一的可见差异是正向的：Dioxus 版远程精灵图偶发
+加载失败，tairitsu 版有图片兜底。
+
+**后台 8 路由：抓到四处真实错位，全部修复并截图复核。**
+
+| 页面 | 错位 | 根因 | 修法 |
+| --- | --- | --- | --- |
+| 全局配置 | **保存 / 重置栏不可达**（排到表单末尾 3734px 处，页面又不可滚） | `dx.scss` 漏收 `data/list`——dock 的 `position: sticky` 在那里，lane C2 误归为「Dioxus 壳布局」 | 补收 `data/list` + `base/responsive` |
+| 全局配置 | 布尔字段走的是 `admin-field` 组件形状；文本字段不渲染 hint；数字字段无 `min/max` 与「分钟」后缀；12 处 hint 文案被改写 | 复刻时用了编辑器的 `AdminField`，而 Dioxus 配置页用的是 `config-field` | `dx::bool_input` 改为 Dioxus `BoolField` markup；三处分支对齐；12 处文案逐字还原 |
+| 7 张数据表 | 宠物 / 道具 / 地图走的是 hikari `Table`（纯文本单元格：属性不是徽章、六维不是进度条）；**全部 7 张表都没有底部 dock**；筛选面板常驻而非折叠；页头多了刷新 / 新增按钮 | 复刻时选了 hikari 通用表格而非 Dioxus 的 `admin-table` | 三张表迁到 `dx_table_page`；实现 `ListBottomDock` + `FilterCollapsiblePanel`；宠物行复刻 `PokemonRow` / `PokemonStatGrid` |
+| 进化路线 | 6 列（Dioxus 5 列）；来源 / 目标缺 `(#id)`；「规则」列显示空的原始 `condition`，不是「最低等级 Lv.16」 | 未复刻 `evolution_rule_label` | 5 列；名称 `(#id)`；按 `EvolutionLimitType`（untagged，按字段判别）镜像标签函数 |
+
+还有一个**只在数据页出现的高度链问题**：hikari 的 `.s-admin-shell-scroll` 是
+`display: block`，Dioxus 的 `.admin-data-page { flex: 1; min-height: 0 }` 在其中
+没有参照，页面被内容撑到 5787px，dock 跑到视口外。在 `main.scss` 给
+`.s-admin-shell-scroll:has(.admin-data-page)` 补上两层弹性列，表格滚动回到卡片里、
+dock 回到视口底部（`top: 5803 → 872`）。只对含 `.admin-data-page` 的页面生效，
+配置页等整页滚动的页面不受影响。
+
+`layout/_page.scss` 把 `.admin-page-header` 设成 `display: none`——这正是 Dioxus
+的行为（配置页没有 h2）。效果管理页的按钮挂在页头里，像 Dioxus
+`effect_data.rs:25` 一样内联 `style="display:flex"` 显式显示。
+
+**保留的设计差异**（cutover 文档已记录，不是错位）：admin2 是独立全屏页，不嵌
+Discuz 页头页脚；图标是 hikari 的 MDI 填充风格，不是 lucide 描边。
+
+**方法论教训**：这轮之前我多次用「DOM 属性的值」推断「函数是否被调用」，被 diff /
+applier 的中间态误导。视觉复核的正确姿势是**截图 + 把调试信息写到 JS 可直接读
+的位置**（`#app` 的 data 属性），而不是经过 diff 的 vnode 树。上游组件级 type 身份
+的 WIP 调查（见下）就是栽在这里。
 
 #### 框架级发现（可行性证据，均为「可用但需知道」）
 

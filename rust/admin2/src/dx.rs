@@ -306,15 +306,20 @@ pub fn select_with_id(
     }
 }
 
-/// `BoolField`：`button.admin-switch[.is-active]`。
+/// `BoolField`（配置页）：`div.config-field` + `span.field-label` +
+/// 可选 `span.field-hint` + `div.toggle-group`。与 Dioxus 的 markup 逐字相同——
+/// 之前这里走的是 `admin-field`（另一套 AdminField 组件的形状），配置页从没用过它。
 pub fn bool_input(
     label: &str,
     value: bool,
     true_label: &str,
     false_label: &str,
+    hint: &str,
     disabled: bool,
     on_change: impl Fn(bool) + 'static,
 ) -> VNode {
+    let label = label.to_string();
+    let hint = hint.to_string();
     let true_class = if value {
         "toggle-btn is-active".to_string()
     } else {
@@ -348,7 +353,15 @@ pub fn bool_input(
             }
         }
     };
-    field(label, None, control)
+    rsx! {
+        div { class: "config-field",
+            span { class: "field-label", "{label}" }
+            if !hint.is_empty() {
+                span { class: "field-hint", "{hint}" }
+            }
+            ..vec![control]
+        }
+    }
 }
 
 /// `FormSection`。

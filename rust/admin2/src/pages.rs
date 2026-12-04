@@ -207,7 +207,8 @@ fn load_more_list(state: &AppState, spec: crate::state::EntitySpec, ls: &crate::
     );
 }
 
-/// 应用筛选：任一输入非空即发 filter；全空回到全量列表。
+/// 应用筛选（Dioxus `apply_*_filters`）：只有「已启用且值非空」的字段参与，
+/// operator 用面板里选中的（没改过用 EntitySpec 的默认）；一个都没有回到全量列表。
 fn apply_list_filters(
     spec: crate::state::EntitySpec,
     state: &AppState,
@@ -220,31 +221,51 @@ fn apply_list_filters(
     let name = ls.f_name.get().trim().to_string();
     let a = ls.f_a.get().trim().to_string();
     let b = ls.f_b.get().trim().to_string();
-    if id.is_empty() && name.is_empty() && a.is_empty() && b.is_empty() {
+    let use_id = ls.filter_enabled(0) && !id.is_empty();
+    let use_name = ls.filter_enabled(1) && !name.is_empty();
+    let use_a = ls.filter_enabled(2) && !a.is_empty();
+    let use_b = ls.filter_enabled(3) && !b.is_empty();
+    if !use_id && !use_name && !use_a && !use_b {
         ls.loaded.inner().set(None);
         crate::request_remount();
         reload_list(state, spec, ls);
         return;
     }
+    let operator = |slot: usize, default: &'static str| -> String {
+        ls.filter_operator(slot)
+            .unwrap_or_else(|| default.to_string())
+    };
     let mut packages: Vec<serde_json::Value> = Vec::new();
-    if !id.is_empty() {
-        packages.push(crate::api::filter_package(spec.id_tag, "equal", &id));
+    if use_id {
+        packages.push(crate::api::filter_package(
+            spec.id_tag,
+            &operator(0, "equal"),
+            &id,
+        ));
     }
-    if !name.is_empty() {
+    if use_name {
         packages.push(crate::api::filter_package(
             spec.name_tag,
-            spec.name_operator,
+            &operator(1, spec.name_operator),
             &name,
         ));
     }
-    if !a.is_empty() {
+    if use_a {
         if let Some(sa) = spec.a {
-            packages.push(crate::api::filter_package(sa.tag, sa.operator, &a));
+            packages.push(crate::api::filter_package(
+                sa.tag,
+                &operator(2, sa.operator),
+                &a,
+            ));
         }
     }
-    if !b.is_empty() {
+    if use_b {
         if let Some(sb) = spec.b {
-            packages.push(crate::api::filter_package(sb.tag, sb.operator, &b));
+            packages.push(crate::api::filter_package(
+                sb.tag,
+                &operator(3, sb.operator),
+                &b,
+            ));
         }
     }
     let ls2 = ls.clone();
@@ -278,7 +299,8 @@ fn apply_list_filters(
     );
 }
 
-/// 重置筛选：清输入并回全量列表。
+/// 重置筛选（Dioxus `reset_*_filters`）：清空各字段的值并把开关全部关掉
+/// （operator 保留用户上次的选择），再回全量列表。
 fn reset_list_filters(
     spec: crate::state::EntitySpec,
     state: &AppState,
@@ -288,6 +310,7 @@ fn reset_list_filters(
     ls.f_name.inner().set(String::new());
     ls.f_a.inner().set(String::new());
     ls.f_b.inner().set(String::new());
+    ls.f_on.inner().set([false; 4]);
     ls.loaded.inner().set(None);
     crate::request_remount();
     reload_list(state, spec, ls);
@@ -630,7 +653,7 @@ fn row_id(item: &serde_json::Value) -> String {
     json_u64(item, "id").to_string()
 }
 
-/// 「编辑 / 删除」两个行操作（六张数据表共用）。
+/// 「编辑 / 删除」两个行操作（行操作菜单的内容，按页键路由）。
 fn edit_delete(
     st: &AppState,
     page: &'static str,
@@ -654,8 +677,9 @@ fn edit_delete(
 
 /// 某张表某一行的操作（行操作菜单的内容）。`route` 决定是哪张表。
 ///
-/// 用户 / 进化 / 技能 / 效果四张表对齐 Dioxus 版：行自己可点击、操作在行内，
-/// 不走行操作菜单（见 `dx_table_page`）。
+/// 六张数据表现在都是 Dioxus 版式（见 `list_page::dx_table_page`）：行自己
+/// 可点击、对齐 Dioxus 没有行删除，不再经「管理」列打开这张菜单；菜单与
+/// 壳上的 `row_menu_overlay` 保留给仍走 hikari 表格的页面。
 pub fn route_row_actions(st: &AppState, route: AdminRoute, id: &str) -> Vec<crate::hk::HkAction> {
     match route {
         AdminRoute::PokemonData => edit_delete(st, "pk", id, open_pokemon_edit),
@@ -670,24 +694,31 @@ pub fn row_actions(st: &AppState, id: &str) -> Vec<crate::hk::HkAction> {
     route_row_actions(st, st.route.get(), id)
 }
 
-/// 宠物数据页：行渲染进公共壳（见 `list_page::entity_list_page`）。
+/// 宠物数据页：Dioxus 版式（`table.admin-table--pokemon`，行可点击——点行
+/// 打开编辑器），见 `list_page::dx_table_page`。
 fn pokemon_data_page(st: &AppState) -> VNode {
-    let shape = crate::list_page::TableShape {
-        columns: &["ID", "名称", "属性", "售价", "六维"],
-        key: Box::new(row_id),
-        cells: Box::new(pokemon_cells),
-        actions: Box::new(|st, id| route_row_actions(st, AdminRoute::PokemonData, id)),
+    let shape = crate::list_page::DxTableShape {
+        columns: &["ID", "名称", "属性", "售价", "六维概览"],
+        kind: "pokemon",
+        empty_hint: Some("暂无宠物数据。"),
+        rows: Box::new(|st: &AppState| {
+            st.pokemon
+                .rows
+                .get()
+                .iter()
+                .map(|item| pokemon_row(st, item))
+                .collect::<Vec<VNode>>()
+        }),
     };
     let new_state = st.clone();
     let on_new: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || open_pokemon_new(&new_state));
-    let page = crate::list_page::entity_list_page(
+    let page = crate::list_page::dx_table_page(
         st,
         crate::state::POKEMON_SPEC,
         &st.pokemon,
-        "pk",
-        &shape,
-        "新增宠物",
-        Some(on_new),
+        "pokemon",
+        shape,
+        Some(("新增宠物", on_new)),
     );
     rsx! {
         div {
@@ -696,35 +727,70 @@ fn pokemon_data_page(st: &AppState) -> VNode {
     }
 }
 
-/// 宠物行：ID / 名称（神兽带标记）/ 属性 / 售价 / 六维。
-fn pokemon_cells(item: &serde_json::Value) -> Vec<String> {
-    let id = row_id(item);
+/// 宠物行（Dioxus `PokemonRow`）：`tr.admin-table-row--clickable`（点行 =
+/// 打开编辑器）；ID / 名称 / 属性标签（`div.pokemon-kind-tags`，神兽多一枚
+/// `--legendary`「神兽」）/ 售价（不出售时 `span.admin-text-muted`「不可出售」）/
+/// 六维条。
+fn pokemon_row(st: &AppState, item: &serde_json::Value) -> VNode {
+    let id = json_u64(item, "id");
+    let id_text = id.to_string();
     let name = json_str(item, "name");
-    let kinds: Vec<&str> = item
+    let kind_tags: Vec<String> = item
         .get("kind")
         .and_then(|k| k.as_array())
-        .map(|arr| arr.iter().filter_map(|k| k.as_str()).collect::<Vec<&str>>())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|k| k.as_str())
+                .map(kind_name)
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default();
-    let kind_text = if kinds.is_empty() {
-        "—".to_string()
-    } else {
-        kinds
-            .iter()
-            .map(|k| kind_name(k))
-            .collect::<Vec<_>>()
-            .join("/")
-    };
-    let cost_text = if json_bool(item, "is_selling") {
-        json_u64(item, "cost").to_string()
-    } else {
-        "不可出售".to_string()
-    };
-    let name_text = if json_bool(item, "is_legendary") {
-        format!("{name}（神兽）")
-    } else {
-        name
-    };
+    let legendary = json_bool(item, "is_legendary");
+    let selling = json_bool(item, "is_selling");
+    let cost = json_u64(item, "cost").to_string();
+    let edit_state = st.clone();
+    rsx! {
+        tr {
+            class: "admin-table-row--clickable",
+            onclick: move |_: tairitsu_vdom::MouseEvent| open_pokemon_edit(&edit_state, id),
+            td { "{id_text}" }
+            td { "{name}" }
+            td {
+                div { class: "pokemon-kind-tags",
+                    ..kind_tags
+                        .into_iter()
+                        .map(|tag| {
+                            rsx! {
+                                span { class: "pokemon-kind-tag", "{tag}" }
+                            }
+                        })
+                        .collect::<Vec<VNode>>()
+                    if legendary {
+                        span { class: "pokemon-kind-tag pokemon-kind-tag--legendary", "神兽" }
+                    }
+                }
+            }
+            td {
+                if selling {
+                    "{cost}"
+                } else {
+                    span { class: "admin-text-muted", "不可出售" }
+                }
+            }
+            td {
+                {pokemon_stat_grid(item)}
+            }
+        }
+    }
+}
+
+/// 六维条（Dioxus `PokemonStatGrid`）：`div.pokemon-stat-grid` 里六格
+/// `div.pokemon-stat-item.pokemon-stat-item--{key}`，title「{LABEL}: {value} / 255」，
+/// 填充条宽 `min(v, 255) / 255`。键序 hp / atk / def / spat / spdef / spd。
+fn pokemon_stat_grid(item: &serde_json::Value) -> VNode {
     let stat = item.get("initial_statistic").cloned().unwrap_or_default();
+    // 服务端载荷是 PokemonAttributes 的字段名；别名兜底老载荷。
     let sv = |key: &str, alias: &str| -> u64 {
         stat.get(key)
             .or_else(|| item.get(key))
@@ -736,36 +802,66 @@ fn pokemon_cells(item: &serde_json::Value) -> Vec<String> {
             })
             .unwrap_or(0)
     };
-    let stats_text = format!(
-        "HP {} · 攻 {} · 防 {} · 特攻 {} · 特防 {} · 速 {}",
-        sv("hit_points", "hp"),
-        sv("attack", "atk"),
-        sv("defense", "def"),
-        sv("special_attack", "spatk"),
-        sv("special_defense", "spdef"),
-        sv("speed", "spd"),
-    );
-    vec![id, name_text, kind_text, cost_text, stats_text]
+    let entries: [(&'static str, u64, &'static str); 6] = [
+        ("HP", sv("hit_points", "hp"), "hp"),
+        ("ATK", sv("attack", "atk"), "atk"),
+        ("DEF", sv("defense", "def"), "def"),
+        ("SPA", sv("special_attack", "spatk"), "spat"),
+        ("SPD", sv("special_defense", "spdef"), "spdef"),
+        ("SPE", sv("speed", "spd"), "spd"),
+    ];
+    let cells: Vec<VNode> = entries
+        .into_iter()
+        .map(|(label, value, key)| {
+            let item_class = format!("pokemon-stat-item pokemon-stat-item--{key}");
+            let fill_class = format!("pokemon-stat-item__fill pokemon-stat-item__fill--{key}");
+            let title = format!("{label}: {value} / 255");
+            let style = format!("width: {:.2}%", (value.min(255) as f32 / 255.0) * 100.0);
+            rsx! {
+                div {
+                    class: item_class.as_str(),
+                    title: title.as_str(),
+                    span { class: "pokemon-stat-item__label", "{label}" }
+                    div { class: "pokemon-stat-item__track",
+                        div {
+                            class: fill_class.as_str(),
+                            style: style.as_str(),
+                        }
+                    }
+                }
+            }
+        })
+        .collect();
+    rsx! {
+        div { class: "pokemon-stat-grid", ..cells }
+    }
 }
 
-/// 物品数据页：行渲染进公共壳。
+/// 道具数据页：Dioxus 版式（`table.admin-table--item`，行可点击——点行打开
+/// 编辑器），见 `list_page::dx_table_page`。
 fn item_data_page(st: &AppState) -> VNode {
-    let shape = crate::list_page::TableShape {
+    let shape = crate::list_page::DxTableShape {
         columns: &["ID", "名称", "类型", "价格", "出售", "描述"],
-        key: Box::new(row_id),
-        cells: Box::new(item_cells),
-        actions: Box::new(|st, id| route_row_actions(st, AdminRoute::ItemData, id)),
+        kind: "item",
+        empty_hint: Some("暂无道具数据。"),
+        rows: Box::new(|st: &AppState| {
+            st.item
+                .rows
+                .get()
+                .iter()
+                .map(|item| item_row(st, item))
+                .collect::<Vec<VNode>>()
+        }),
     };
     let new_state = st.clone();
     let on_new: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || open_item_new(&new_state));
-    let page = crate::list_page::entity_list_page(
+    let page = crate::list_page::dx_table_page(
         st,
         crate::state::ITEM_SPEC,
         &st.item,
-        "it",
-        &shape,
-        "新增道具",
-        Some(on_new),
+        "item",
+        shape,
+        Some(("新增道具", on_new)),
     );
     rsx! {
         div {
@@ -774,39 +870,72 @@ fn item_data_page(st: &AppState) -> VNode {
     }
 }
 
-/// 物品行：ID / 名称 / 类型标签 / 价格 / 可出售 / 描述。
-fn item_cells(item: &serde_json::Value) -> Vec<String> {
-    let id = row_id(item);
+/// 道具行（Dioxus `ItemRow`）：`tr.admin-table-row--clickable`（点行 = 打开
+/// 编辑器）；ID / 名称 / 类型标签 / 价格 / 是否出售 / 描述。
+fn item_row(st: &AppState, item: &serde_json::Value) -> VNode {
+    let id = json_u64(item, "id");
+    let id_text = id.to_string();
     let name = json_str(item, "name");
-    // tag: {"drug":null} / {"ball":5} / {"evolution":3} / {"armor":…} / {"special":"…"}
-    let tag_label = item
-        .get("tag")
-        .and_then(|t| t.as_object())
-        .and_then(|obj| obj.keys().next())
-        .map(|k| match k.as_str() {
-            "drug" => "药品".to_string(),
-            "ball" => "宠物球".to_string(),
-            "evolution" => "升级素材".to_string(),
-            "enhance" => "强化道具".to_string(),
-            "armor" => "装备".to_string(),
-            "special" => "特殊物品".to_string(),
-            other => other.to_string(),
-        })
-        .unwrap_or_else(|| "—".to_string());
+    let tag_label = item_tag_label(item.get("tag").unwrap_or(&serde_json::Value::Null));
     let price = json_u64(item, "price").to_string();
     let selling = if json_bool(item, "is_selling") {
         "是"
     } else {
         "否"
     };
-    let desc = json_str(item, "description");
-    let desc_short = if desc.chars().count() > 16 {
-        let cut: String = desc.chars().take(16).collect();
-        format!("{cut}…")
-    } else {
-        desc
+    let description = json_str(item, "description");
+    let edit_state = st.clone();
+    rsx! {
+        tr {
+            class: "admin-table-row--clickable",
+            onclick: move |_: tairitsu_vdom::MouseEvent| open_item_edit(&edit_state, id),
+            td { "{id_text}" }
+            td { "{name}" }
+            td { "{tag_label}" }
+            td { "{price}" }
+            td { "{selling}" }
+            td { "{description}" }
+        }
+    }
+}
+
+/// 道具类型的展示文案（Dioxus `item_tag_label`）。载荷是外部标记的枚举：
+/// 单元变体是裸字符串（`"drug"`），带值的变体是单键对象（`{"ball":5}`、
+/// `{"armor":"head"}`、`{"special":"…"}`）；装备部位按 Dioxus 的 Display 译成中文。
+fn item_tag_label(tag: &serde_json::Value) -> String {
+    let (key, value): (String, Option<&serde_json::Value>) = match tag.as_object() {
+        Some(obj) => match obj.iter().next() {
+            Some((key, value)) => (key.clone(), Some(value)),
+            None => return String::new(),
+        },
+        None => match tag.as_str() {
+            Some(key) => (key.to_string(), None),
+            None => return String::new(),
+        },
     };
-    vec![id, name, tag_label, price, selling.to_string(), desc_short]
+    let text = match value {
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(serde_json::Value::Number(n)) => n.to_string(),
+        _ => String::new(),
+    };
+    match key.as_str() {
+        "drug" => "药品".to_string(),
+        "ball" => format!("宠物球 #{text}"),
+        "evolution" => format!("升级素材 #{text}"),
+        "enhance" => "强化道具".to_string(),
+        "armor" => {
+            let site = match text.as_str() {
+                "head" => "头部",
+                "necklace" => "饰品",
+                "weapon" => "武器",
+                "armor" => "衣服",
+                other => other,
+            };
+            format!("装备 {site}")
+        }
+        "special" => format!("特殊物品 {text}"),
+        other => other.to_string(),
+    }
 }
 
 /// 地形单字符 → 中文名（载荷 area_type 为 "l"/"g"/… 单字符）。
@@ -831,24 +960,40 @@ fn area_name(code: &str) -> &'static str {
     }
 }
 
-/// 地图数据页：行渲染进公共壳。
+/// 地图设定页：Dioxus 版式（`table.admin-table--map`，行可点击——点行打开
+/// 编辑器），见 `list_page::dx_table_page`。
 fn map_data_page(st: &AppState) -> VNode {
-    let shape = crate::list_page::TableShape {
-        columns: &["ID", "名称", "地形", "状态", "等级范围", "模式", "品质门槛"],
-        key: Box::new(row_id),
-        cells: Box::new(map_cells),
-        actions: Box::new(|st, id| route_row_actions(st, AdminRoute::MapData, id)),
+    let shape = crate::list_page::DxTableShape {
+        columns: &[
+            "ID",
+            "名称",
+            "地形类型",
+            "启用",
+            "最低等级",
+            "最高等级",
+            "品质门槛",
+            "经验",
+        ],
+        kind: "map",
+        empty_hint: Some("暂无地图数据。"),
+        rows: Box::new(|st: &AppState| {
+            st.map
+                .rows
+                .get()
+                .iter()
+                .map(|item| map_row(st, item))
+                .collect::<Vec<VNode>>()
+        }),
     };
     let new_state = st.clone();
     let on_new: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || open_map_new(&new_state));
-    let page = crate::list_page::entity_list_page(
+    let page = crate::list_page::dx_table_page(
         st,
         crate::state::MAP_SPEC,
         &st.map,
-        "mp",
-        &shape,
-        "新增地图",
-        Some(on_new),
+        "map",
+        shape,
+        Some(("新增地图", on_new)),
     );
     rsx! {
         div {
@@ -857,41 +1002,61 @@ fn map_data_page(st: &AppState) -> VNode {
     }
 }
 
-/// 地图行：ID / 名称 / 地形 / 状态 / 等级范围 / 模式 / 品质门槛。
-fn map_cells(item: &serde_json::Value) -> Vec<String> {
-    let id = row_id(item);
+/// 地图行（Dioxus `MapRow`）：`tr.admin-table-row--clickable`（点行 = 打开
+/// 编辑器）；ID / 名称 / 地形 / 是否启用 / 最低等级 / 最高等级 / 品质门槛
+/// （`{档位}+`，0 为「—」）/ 经验（boss 模式没有经验，记 0）。
+fn map_row(st: &AppState, item: &serde_json::Value) -> VNode {
+    let id = json_u64(item, "id");
+    let id_text = id.to_string();
     let name = json_str(item, "name");
     let area = area_name(&json_str(item, "area_type")).to_string();
-    let enabled_text = if json_bool(item, "is_enabled") {
-        "启用"
+    let enabled = if json_bool(item, "is_enabled") {
+        "是"
     } else {
-        "停用"
+        "否"
     };
-    let min_lv = json_u64(item, "min_level");
-    let max_lv = json_u64(item, "max_level");
-    let range_text = format!("Lv.{min_lv} ~ Lv.{max_lv}");
+    let min_level = json_u64(item, "min_level").to_string();
+    let max_level = json_u64(item, "max_level").to_string();
     let min_quality = json_u64(item, "min_quality");
-    let quality_text = if min_quality > 0 {
-        min_quality.to_string()
+    let quality = if min_quality > 0 {
+        format!("{}+", quality_grade(min_quality as u8))
     } else {
         "—".to_string()
     };
-    // mode 是扁平字符串："wild"/"boss"/"hybrid"
-    let mode_label = match json_str(item, "mode").as_str() {
-        "wild" => "野生".to_string(),
-        "boss" => "Boss".to_string(),
-        "hybrid" => "混合".to_string(),
-        _ => "？".to_string(),
-    };
-    vec![
-        id,
-        name,
-        area,
-        enabled_text.to_string(),
-        range_text,
-        mode_label,
-        quality_text,
-    ]
+    // mode 是扁平字符串 "wild" / "boss" / "hybrid"；Dioxus 的
+    // MapMode::get_experience 对 boss 模式给 None → 0。
+    let experience = if json_str(item, "mode") == "boss" {
+        0
+    } else {
+        json_u64(item, "experience")
+    }
+    .to_string();
+    let edit_state = st.clone();
+    rsx! {
+        tr {
+            class: "admin-table-row--clickable",
+            onclick: move |_: tairitsu_vdom::MouseEvent| open_map_edit(&edit_state, id),
+            td { "{id_text}" }
+            td { "{name}" }
+            td { "{area}" }
+            td { "{enabled}" }
+            td { "{min_level}" }
+            td { "{max_level}" }
+            td { "{quality}" }
+            td { "{experience}" }
+        }
+    }
+}
+
+/// 品质档位 → 名称（`_utils::functions::quality_grade`：1-8 = E..SS+，9 =
+/// UnKnow；0 或越界为空串）。活动地图的「品质门槛」列用。
+fn quality_grade(rank: u8) -> &'static str {
+    const GRADES: [&str; 8] = ["E", "D", "C", "B", "A", "S", "SS", "SS+"];
+    match rank {
+        9 => "UnKnow",
+        1..=8 => GRADES[(rank - 1) as usize],
+        _ => "",
+    }
 }
 
 /// 用户数据页：Dioxus 版式（可点击的用户行 + 下钻弹窗），见 `user_data.rs`。
@@ -902,7 +1067,7 @@ fn user_data_page(st: &AppState) -> VNode {
 /// 进化链数据页：Dioxus 版式，行可点击（点行 = 打开编辑器）。
 fn evolution_data_page(st: &AppState) -> VNode {
     let shape = crate::list_page::DxTableShape {
-        columns: &["ID", "进化来源", "进化目标", "条件", "道具", "优先级"],
+        columns: &["ID", "来源", "目标", "规则", "优先级"],
         kind: "evolution",
         empty_hint: None,
         rows: Box::new(|st: &AppState| {
@@ -951,35 +1116,85 @@ fn evolution_data_page(st: &AppState) -> VNode {
     }
 }
 
-/// 进化链行：ID / 来源 / 目标 / 条件 / 道具 / 优先级。
+/// 进化链行：ID / 来源 / 目标 / 规则 / 优先级（Dioxus `EvolutionRow`）。
+///
+/// 来源 / 目标是「名称 (#id)」，名字为空时只剩 `#id`；规则列是
+/// `evolution_rule_label` 把 `condition` 翻译成的一句话，与 Dioxus 版逐字相同。
 fn evolution_cells(item: &serde_json::Value) -> Vec<String> {
     let id = row_id(item);
-    // 历史数据存在 from_id/to_id 为 0 的孤儿行，名字为空——显示占位符。
-    let source = {
-        let s = json_str(item, "source_name");
-        if s.is_empty() {
-            format!("（未知 #{}）", json_u64(item, "source_id"))
-        } else {
-            s
-        }
-    };
-    let target = {
-        let s = json_str(item, "target_name");
-        if s.is_empty() {
-            format!("（未知 #{}）", json_u64(item, "target_id"))
-        } else {
-            s
-        }
-    };
-    let condition = json_str(item, "condition");
-    let priority = json_u64(item, "priority").to_string();
-    let item_name = json_str(item, "item_name");
-    let item_hint = if item_name.is_empty() {
-        "—".to_string()
+    let source_id = json_u64(item, "source_id");
+    let target_id = json_u64(item, "target_id");
+    let source_name = json_str(item, "source_name");
+    let target_name = json_str(item, "target_name");
+    let source = if source_name.is_empty() {
+        format!("#{source_id}")
     } else {
-        item_name
+        format!("{source_name} (#{source_id})")
     };
-    vec![id, source, target, condition, item_hint, priority]
+    let target = if target_name.is_empty() {
+        format!("#{target_id}")
+    } else {
+        format!("{target_name} (#{target_id})")
+    };
+    let rule = evolution_rule_label(item.get("condition"));
+    let priority = json_u64(item, "priority").to_string();
+    vec![id, source, target, rule, priority]
+}
+
+/// Dioxus `evolution_rule_label` 的镜像：按 `EvolutionLimitType`（untagged，
+/// 按字段名判别）的形状把条件翻成一句话。文案与 Dioxus 版逐字相同。
+fn evolution_rule_label(condition: Option<&serde_json::Value>) -> String {
+    let Some(c) = condition else {
+        return String::new();
+    };
+    let obj = c.as_object();
+    let get = |k: &str| obj.and_then(|o| o.get(k));
+    if let Some(v) = get("min_level").and_then(serde_json::Value::as_u64) {
+        return format!("最低等级 Lv.{v}");
+    }
+    if let Some(v) = get("use_item").and_then(serde_json::Value::as_u64) {
+        let name = get("item_name")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("");
+        return if name.is_empty() {
+            format!("使用道具 #{v}")
+        } else {
+            format!("使用道具: {name}")
+        };
+    }
+    if let Some(v) = get("min_intimacy").and_then(serde_json::Value::as_u64) {
+        return format!("亲密度达到 {v}");
+    }
+    if let Some(v) = get("compare_attack_and_defense").and_then(serde_json::Value::as_str) {
+        return match v {
+            "equal" => "攻击和防御相等",
+            "greater" => "攻击大于防御",
+            "less" => "攻击小于防御",
+            _ => "",
+        }
+        .to_string();
+    }
+    if let Some(v) = get("random").and_then(serde_json::Value::as_f64) {
+        return format!("随机概率 {:.0}%", v * 100.0);
+    }
+    // PokemonSex 以 snake_case 序列化（male / female / unknown）。
+    if let Some(v) = get("sex").and_then(serde_json::Value::as_str) {
+        return match v {
+            "male" => "雄性",
+            "female" => "雌性",
+            _ => "未知性别",
+        }
+        .to_string();
+    }
+    if let Some(v) = get("is_bag_have_chairs").and_then(serde_json::Value::as_bool) {
+        return if v {
+            "背包有空位"
+        } else {
+            "背包没有空位"
+        }
+        .to_string();
+    }
+    String::new()
 }
 
 /// 技能数据页：Dioxus 版式（行可点击；名称是一个 `skill-edit-{id}` 按钮）。
@@ -4350,34 +4565,35 @@ enum CfgKind {
 /// 悄悄丢掉；按实际键读写避开了这个问题）。
 const CONFIG_FIELDS: &[(&str, &str, CfgKind, &str)] = &[
     ("", "基础设定", CfgKind::Section("基础设定"), ""),
-    ("is_open", "是否开放", CfgKind::Bool, "插件全局开关"),
+    ("is_open", "是否开放", CfgKind::Bool, "控制插件全局开关。"),
     ("ann_title", "页眉公告标题", CfgKind::Text, ""),
-    ("ann_url", "页眉公告链接", CfgKind::Text, "https://..."),
+    // 第四项是 hint；placeholder 由 config_placeholder 单独给（Dioxus 同：hint 为空）。
+    ("ann_url", "页眉公告链接", CfgKind::Text, ""),
     ("", "亲密度设定", CfgKind::Section("亲密度设定"), ""),
     (
         "intimacy_increase_per_hour",
         "每小时亲密度增加量",
         CfgKind::Num,
-        "0 时随机增加 1-10",
+        "设置为 0 时随机增加 1-10，会影响 PK 状态及部分进化。",
     ),
     (
         "intimacy_increase_per_earn_xp",
         "每次获得经验亲密度增加量",
         CfgKind::Num,
-        "关闭宠物蛋模式时也不应设置为 0",
+        "关闭宠物蛋模式时也不应设置为 0。",
     ),
     (
         "intimacy_increase_multiple",
         "亲密度增加倍率",
         CfgKind::Num,
-        "填 0 时宠物蛋无法正常孵化",
+        "若填 0，宠物蛋无法通过正常孵化。",
     ),
     ("", "治疗设定", CfgKind::Section("治疗设定"), ""),
     (
         "revive_time",
         "宠物复活所需时间",
         CfgKind::Num,
-        "单位：分钟",
+        "单位：分钟。",
     ),
     ("medical_price", "宠物单次治疗费用", CfgKind::Num, ""),
     (
@@ -4398,27 +4614,27 @@ const CONFIG_FIELDS: &[(&str, &str, CfgKind, &str)] = &[
         "pve_catch_xp_multiple",
         "捕捉经验倍率",
         CfgKind::Num,
-        "填 0 采用地图经验倍数设置",
+        "填 0 采用地图经验倍数设置。",
     ),
     (
         "pve_catch_level",
         "可捕捉等级",
         CfgKind::Num,
-        "填 0 采用各宠物自己的设置",
+        "填 0 采用各个宠物自己的设置。",
     ),
     ("", "PVE 设定", CfgKind::Section("PVE 设定"), ""),
     (
         "is_enable_earn_xp_on_pve",
         "是否开放战斗获得经验",
         CfgKind::Bool,
-        "关闭后无法获得战斗经验",
+        "关闭后无法获得战斗经验。",
     ),
     ("drop_money_on_pve", "是否掉落金钱", CfgKind::Bool, ""),
     (
         "drop_money_config_by_global",
         "金钱掉落配置来源",
         CfgKind::Bool,
-        "否则以宠物各自设置为准",
+        "",
     ),
     (
         "drop_money_percent_min_on_pve",
@@ -4436,13 +4652,13 @@ const CONFIG_FIELDS: &[(&str, &str, CfgKind, &str)] = &[
         "drop_money_level_gap",
         "等级差距上限",
         CfgKind::Num,
-        "高出超过此级数不掉落宠物币；0 = 不限制",
+        "宠物比野怪高出超过此等级数时不掉落宠物币（经验照常获得）。填 0 表示不限制。",
     ),
     (
         "drop_money_daily_limit",
         "每日宠物币上限",
         CfgKind::Num,
-        "0 = 不限制",
+        "每名玩家每天（站点时区）在 PVE 战斗中最多获得的宠物币，超出部分不发放。填 0 表示不限制。",
     ),
     ("", "PVP 设定", CfgKind::Section("PVP 设定"), ""),
     ("is_enable_pvp", "是否开放 PVP", CfgKind::Bool, ""),
@@ -4467,7 +4683,7 @@ const CONFIG_FIELDS: &[(&str, &str, CfgKind, &str)] = &[
         "is_enable_multiple_eggs",
         "是否允许持有多个宠物蛋",
         CfgKind::Bool,
-        "仅对免费领取有效",
+        "仅对免费领取有效。",
     ),
     ("egg_price", "宠物蛋购买费用", CfgKind::Num, ""),
     (
@@ -4688,6 +4904,14 @@ fn config_bool_labels(key: &str) -> (&'static str, &'static str) {
     }
 }
 
+/// 数字字段的后缀（Dioxus `NumberField` 的 `suffix`）：只有复活时间带「分钟」。
+fn config_number_suffix(key: &str) -> &'static str {
+    match key {
+        "revive_time" => "分钟",
+        _ => "",
+    }
+}
+
 /// 配置页文本字段的占位文字（Dioxus `TextField` 的 placeholder；浏览器回归
 /// 按 `getByPlaceholder('输入公告标题')` 找公告标题）。
 fn config_placeholder(key: &str) -> &'static str {
@@ -4755,6 +4979,7 @@ fn config_form_sections(st: &AppState) -> Vec<VNode> {
                     on,
                     true_label,
                     false_label,
+                    hint,
                     false,
                     move |next| {
                         set_config_field(
@@ -4772,17 +4997,24 @@ fn config_form_sections(st: &AppState) -> Vec<VNode> {
                 let field_state = st.clone();
                 let field_key = k.clone();
                 let control: VNode = if is_num {
+                    // Dioxus NumberField：min/max 取 u64 边界，可带后缀（「分钟」）。
+                    let suffix = config_number_suffix(key);
                     rsx! {
                         div { class: "field-input-row",
                             input {
                                 class: "admin-input",
                                 "type": "number",
+                                min: "0",
+                                max: "18446744073709551615",
                                 value: value.as_str(),
                                 oninput: move |event: tairitsu_vdom::InputEvent| {
                                     if let Ok(num) = event.value.trim().parse::<u64>() {
                                         set_config_field(&field_state, &field_key, &num.to_string(), false);
                                     }
                                 },
+                            }
+                            if !suffix.is_empty() {
+                                span { class: "field-suffix", "{suffix}" }
                             }
                         }
                     }
@@ -4804,15 +5036,12 @@ fn config_form_sections(st: &AppState) -> Vec<VNode> {
                     Some(node) => node,
                     None => VNode::empty(),
                 };
-                let nodes: Vec<VNode> = if is_num {
-                    vec![
-                        rsx! { span { class: "field-label", "{label}" } },
-                        hint_node,
-                        control,
-                    ]
-                } else {
-                    vec![rsx! { span { class: "field-label", "{label}" } }, control]
-                };
+                // Dioxus 的 TextField / NumberField 都渲染非空 hint。
+                let nodes: Vec<VNode> = vec![
+                    rsx! { span { class: "field-label", "{label}" } },
+                    hint_node,
+                    control,
+                ];
                 body.push(rsx! {
                     label { class: "config-field", ..nodes }
                 });

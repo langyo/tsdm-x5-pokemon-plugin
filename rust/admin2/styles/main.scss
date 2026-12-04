@@ -96,6 +96,30 @@ html {
     z-index: 12001;
   }
 
+  // ---- 数据列表页的高度链（Dioxus 版式的 dx_table_page）----
+  // Dioxus 的 .admin-data-page 靠 flex: 1 + min-height: 0 在弹性父级里收敛到
+  // 可用高度，表格卡内部滚动，底部 dock 贴底。hikari 的滚动容器
+  // （.s-admin-shell-scroll）是 display: block，页面直接被内容撑开，dock
+  // 就跑到了 5000px 之下、滚动容器外。这里把滚动容器对数据页的包装层
+  // 变成弹性列并让页面填满：表格滚动回到卡片里，dock 回到视口底部。
+  // 只对含 .admin-data-page 的页面生效，配置页等整页滚动的页面不受影响。
+  .s-admin-shell-scroll:has(.admin-data-page) {
+    display: flex;
+    flex-direction: column;
+    > * {
+      display: flex;
+      flex-direction: column;
+      flex: 1 1 auto;
+      min-height: 0;
+      > * {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+      }
+    }
+  }
+
   // ---- 列表页（hikari AdminTablePage）的宿主侧补充 ----
   // 筛选区与「加载更多」：hikari 的表格页把这两块的排布留给宿主。
   .adm-filter {
