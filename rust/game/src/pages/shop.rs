@@ -433,6 +433,12 @@ fn ShopItemTile(item: _utils::types::api_shop::ShopItem, mut buying: Signal<bool
                     tooltip_pos.set(shop_tooltip_position(c.x, c.y, ITEM_TOOLTIP_H));
                     show_tooltip.set(true);
                 },
+                // 提示跟鼠标走：mouseenter 只在进入瞬间发一次，快速划入时
+                // 提示会钉在进入点、留在瓦片外侧（两版实测皆有）。
+                onmousemove: move |evt| {
+                    let c = evt.data().client_coordinates();
+                    tooltip_pos.set(shop_tooltip_position(c.x, c.y, ITEM_TOOLTIP_H));
+                },
                 onmouseleave: move |_| show_tooltip.set(false),
                 div { class: "shop-tile-icon",
                     img {
@@ -591,6 +597,11 @@ fn ShopPetTile(pet: _utils::types::api_shop::ShopPet, mut buying: Signal<bool>) 
                     let c = evt.data().client_coordinates();
                     tooltip_pos.set(shop_tooltip_position(c.x, c.y, PET_TOOLTIP_H));
                     show_tooltip.set(true);
+                },
+                // 同商品瓦片：提示跟鼠标走。
+                onmousemove: move |evt| {
+                    let c = evt.data().client_coordinates();
+                    tooltip_pos.set(shop_tooltip_position(c.x, c.y, PET_TOOLTIP_H));
                 },
                 onmouseleave: move |_| show_tooltip.set(false),
                 div { class: "shop-tile-icon",

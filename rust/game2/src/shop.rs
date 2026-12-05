@@ -649,11 +649,16 @@ fn ItemTile(state: Box<ShopState>, app: Box<AppState>, item: ShopItem) -> VNode 
     let item_id = item.id;
     // 处理器闭包要求 'static：各持一份状态句柄。
     let (click_state, leave_state) = (state.clone(), state);
-    let (enter_app, leave_app, click_app) = (app.clone(), app.clone(), app);
+    let (enter_app, move_app, leave_app, click_app) = (app.clone(), app.clone(), app.clone(), app);
+    // 两个事件处理器各持一份正文闭包（Rc 不是 Copy）。
+    let (tip_content, move_tip_content) = (Rc::clone(&tip_content), Rc::clone(&tip_content));
     rsx! {
         div {
             class: "shop-tile",
             onclick: move |_| buy_item_by_id(&click_state, &click_app, item_id),
+            // 提示跟鼠标走：mouseenter 只在进入瞬间发一次，若只按它定位，
+            // 快速划入时提示会钉在进入点（鼠标已走到瓦片另一头，提示还留在
+            // 瓦片外侧——实测两版皆有）。mousemove 每帧刷新落点。
             onmouseenter: move |e: tairitsu_vdom::MouseEvent| {
                 tooltip_enter(
                     &enter_app,
@@ -661,6 +666,15 @@ fn ItemTile(state: Box<ShopState>, app: Box<AppState>, item: ShopItem) -> VNode 
                     e.client_x,
                     e.client_y,
                     Rc::clone(&tip_content),
+                )
+            },
+            onmousemove: move |e: tairitsu_vdom::MouseEvent| {
+                tooltip_enter(
+                    &move_app,
+                    ITEM_TOOLTIP_H,
+                    e.client_x,
+                    e.client_y,
+                    Rc::clone(&move_tip_content),
                 )
             },
             onmouseleave: move |_| tooltip_leave(&leave_app),
@@ -773,7 +787,9 @@ fn PetTile(state: Box<ShopState>, app: Box<AppState>, pet: ShopPet) -> VNode {
     let pet_id = pet.id;
     // 处理器闭包要求 'static：各持一份状态句柄。
     let (click_state, leave_state) = (state.clone(), state);
-    let (enter_app, leave_app, click_app) = (app.clone(), app.clone(), app);
+    let (enter_app, move_app, leave_app, click_app) = (app.clone(), app.clone(), app.clone(), app);
+    // 两个事件处理器各持一份正文闭包（Rc 不是 Copy）。
+    let (tip_content, move_tip_content) = (Rc::clone(&tip_content), Rc::clone(&tip_content));
 
     rsx! {
         div {
@@ -786,6 +802,16 @@ fn PetTile(state: Box<ShopState>, app: Box<AppState>, pet: ShopPet) -> VNode {
                     e.client_x,
                     e.client_y,
                     Rc::clone(&tip_content),
+                )
+            },
+            // 同商品瓦片：提示跟鼠标走，不钉在进入点。
+            onmousemove: move |e: tairitsu_vdom::MouseEvent| {
+                tooltip_enter(
+                    &move_app,
+                    PET_TOOLTIP_H,
+                    e.client_x,
+                    e.client_y,
+                    Rc::clone(&move_tip_content),
                 )
             },
             onmouseleave: move |_| tooltip_leave(&leave_app),
