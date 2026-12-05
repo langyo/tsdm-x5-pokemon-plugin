@@ -907,6 +907,44 @@ applier 把 DOM 节点换对了，但 `init_runtime` 的 `root_ref` 仍指向**�
 确认 patch 解析到哪个 checkout**（`grep Cargo.lock` 的 `source =`），以及**每次
 改完看截图 / 看 DOM，不凭代码推断**。
 
+#### 后台图标：MDI 填充字形全部换成 lucide 描边（2026-12-05，用户要求「一个 emoji 都不要留」）
+
+用户指出 tairitsu 版后台「纳入了过多的 emoji」。核对后澄清了本质：那些不是 emoji
+字面量，是 hikari `Icon` 组件渲染的 **MDI 填充式字形**——`Cog` / `Book` / `Chat` 在
+16px 下看着像 ⚙️ / 📖 / 🤖。Dioxus 版用的是 **lucide 描边**（`<i data-lucide>` 由
+`plugin/wasm/lucide.min.js` 的 `createIcons` 运行时替换成 SVG），两套风格不一致。
+
+hikari 没有内置 lucide 集（`icons` 包只有 `mdi_minimal`），而 tairitsu 后端没有 JS
+运行时跑 `createIcons`——所以做法同 game2 的 `svg_lucide`：**内联 SVG**。路径数据
+直接从插件自带的 `lucide.min.js` 提取（`scripts/e2e/.tmp/lucide_gen.cjs`），与
+Dioxus 版注入的字节一致。新增 `rust/admin2/src/lucide.rs`：`LucideIcon` 枚举 +
+`lucide()` 渲染（`data-lucide` 属性 + stroke-width 2 / round），前 13 个就是 Dioxus
+`IconName` 的原名。
+
+**改动范围**（`MdiIcon` 在 admin2 里 17 处 / 12 个字形，一个不留）：
+
+| 位置 | 原 MDI | 现 lucide |
+| --- | --- | --- |
+| 侧栏 8 条路由 | `Cog/Chat/Package/ViewDashboard/Layers/SourceBranch/LightningBolt/ArrowExpandHorizontal`（经 hikari `nav_sidebar_icon`） | **无图标**——Dioxus `layout.rs:40-48` 的侧栏是纯文字按钮 |
+| 账号菜单 4 行 | `ArrowExpandHorizontal/Home/Book/ArrowRight` | `external-link / house / book-open / log-out` |
+| dock（列表页 ×3、配置页 ×2） | `Plus/Loading/Magnify/SwapHorizontal/Check` | `plus / rotate-ccw / search / rotate-ccw / save` |
+| 弹窗关闭、Toast 复制/关闭 | `Close/ContentCopy` | `x / copy` |
+| 行操作菜单「编辑」 | `Pencil` | `square-pen` |
+| 用户页展开/收起 | `Loading/Plus` | `rotate-ccw / plus` |
+
+`dx::icon` / `dx::icon_button` / `hk::HkAction::icon` 的参数类型从 `MdiIcon` 改为
+`LucideIcon`，17 处调用点只需换枚举名；admin2 里 `MdiIcon` / `IconProps` /
+`nav_sidebar_icon` 的引用归零。
+
+**验证（眼见为实）**：逐路由打开后台，DOM 里 **所有 SVG 都带 `data-lucide`，
+`svg:not([data-lucide])` 为空，MDI 计数 0**；截图确认侧栏纯文字、账号菜单四个细线
+图标、dock 的 + / ↻ / 🔍 描边。左上角的头像是 `<img>` 用户头像（fallback 首字母），
+是用户内容不是图标，保留。
+
+一个顺带的发现：Dioxus 版的 `layout.rs` 里**没有账号菜单、没有头像**——那一整块
+（返回论坛 / 宠物中心 / 旧版后台 / 退出登录）是 hikari `AdminHeader` 带来的。它有功能
+价值，所以保留并换图标，而不是删掉。
+
 #### 框架级发现（可行性证据，均为「可用但需知道」）
 
 1. **渲染期写信号会让页面静默死循环**：`Signal::set` → `notify_signal` →

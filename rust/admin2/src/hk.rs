@@ -16,10 +16,10 @@
 
 use std::rc::Rc;
 
+use crate::lucide::LucideIcon;
 use hikari_components::feedback::popover::{
     popover_position_style, PopoverAnchorRect, PopoverPlacement,
 };
-use hikari_components::prelude::{Icon, IconProps, MdiIcon};
 use hikari_components::{
     Alert, AlertProps, AlertVariant, Button, ButtonProps, ButtonSize, ButtonVariant, FormField,
     FormFieldProps, Input, InputProps, PageHeader, PageHeaderProps, SectionCard, SectionCardProps,
@@ -38,7 +38,7 @@ pub struct HkAction {
     pub label: String,
     pub variant: ButtonVariant,
     pub disabled: bool,
-    pub icon: Option<MdiIcon>,
+    pub icon: Option<LucideIcon>,
     pub run: Rc<dyn Fn()>,
 }
 
@@ -58,7 +58,7 @@ impl HkAction {
         self
     }
 
-    pub fn icon(mut self, icon: MdiIcon) -> Self {
+    pub fn icon(mut self, icon: LucideIcon) -> Self {
         self.icon = Some(icon);
         self
     }
@@ -211,11 +211,7 @@ pub fn anchored_menu(anchor: MenuAnchor, actions: Vec<HkAction>, class: &str) ->
                 rsx! {
                     span {
                         class: "hk-menu-item-icon",
-                        {Icon(IconProps {
-                            icon,
-                            size: 16,
-                            ..Default::default()
-                        })}
+                        {crate::lucide::lucide(icon, 16, "")}
                     }
                 }
             });

@@ -1,6 +1,5 @@
 //! 后台页面：壳（侧边导航 + 忙指示 + Toast）与全局配置页。
 
-use hikari_components::prelude::MdiIcon;
 use hikari_components::{
     ButtonSize, ButtonVariant, ConfirmDialog, ConfirmDialogProps, ConfirmVariant,
 };
@@ -8,6 +7,7 @@ use tairitsu_macros::{component, rsx};
 use tairitsu_vdom::{EventHandler, VNode};
 
 use crate::app_state::AppState;
+use crate::lucide::LucideIcon;
 use crate::state::{AdminRoute, ToastKind};
 
 /// 首次进入装载当前页数据。
@@ -595,7 +595,7 @@ fn global_config_page(st: &AppState) -> VNode {
             }
             div { class: "admin-list-bottom-dock__actions",
                 {crate::dx::icon_button(
-                    MdiIcon::SwapHorizontal,
+                    LucideIcon::RotateCcw,
                     "恢复已保存版本",
                     busy || !initialized || !dirty,
                     crate::dx::IconBtnSize::Default,
@@ -603,7 +603,7 @@ fn global_config_page(st: &AppState) -> VNode {
                     move || reset_config(&reset_state),
                 )}
                 {crate::dx::icon_button(
-                    MdiIcon::Check,
+                    LucideIcon::Save,
                     "保存配置",
                     busy || !initialized || !dirty,
                     crate::dx::IconBtnSize::Default,
@@ -668,7 +668,7 @@ fn edit_delete(
         crate::hk::HkAction::new("编辑", ButtonVariant::Secondary, move || {
             open_edit(&edit_state, edit_id)
         })
-        .icon(MdiIcon::Pencil),
+        .icon(LucideIcon::SquarePen),
         crate::hk::HkAction::new("删除", ButtonVariant::Danger, move || {
             open_delete_confirm(&del_state, page, del_id)
         }),

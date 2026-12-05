@@ -11,9 +11,10 @@
 
 use std::rc::Rc;
 
-use hikari_components::prelude::{Icon, IconProps, MdiIcon};
 use tairitsu_macros::rsx;
 use tairitsu_vdom::VNode;
+
+use crate::lucide::LucideIcon;
 
 use crate::state::{AdminToast, ToastKind};
 
@@ -21,14 +22,9 @@ use crate::state::{AdminToast, ToastKind};
 // 基础控件
 // ---------------------------------------------------------------------------
 
-/// hikari `Icon`，按 Dioxus 的尺寸与类名挂上（图标本身是 hikari 的）。
-pub fn icon(icon: MdiIcon, size: u32, class: &str) -> VNode {
-    Icon(IconProps {
-        icon,
-        size,
-        class: class.to_string(),
-        ..Default::default()
-    })
+/// 一个 lucide 描边图标，按 Dioxus 的尺寸与类名挂上（见 `crate::lucide`）。
+pub fn icon(icon: LucideIcon, size: u32, class: &str) -> VNode {
+    crate::lucide::lucide(icon, size, class)
 }
 
 /// `button.admin-btn`（可带 `admin-btn--primary` / `--danger` / `--small`
@@ -70,7 +66,7 @@ pub enum IconBtnSize {
 /// Dioxus `IconButton`：`title` 与 `aria-label` 都是提示文案，验收脚本按
 /// 这个无障碍名找按钮（「新增地图」「给予物品」「保存配置」……）。
 pub fn icon_button(
-    icon: MdiIcon,
+    icon: LucideIcon,
     tooltip: &str,
     disabled: bool,
     size: IconBtnSize,
@@ -97,12 +93,7 @@ pub fn icon_button(
             "aria-label": tooltip.as_str(),
             disabled: disabled,
             onclick: move |_: tairitsu_vdom::MouseEvent| run(),
-            {Icon(IconProps {
-                icon,
-                size: 16,
-                class: "admin-icon admin-config-bottom-bar__icon".to_string(),
-                ..Default::default()
-            })}
+            {crate::lucide::lucide(icon, 16, "admin-icon admin-config-bottom-bar__icon")}
         }
     }
 }
@@ -438,7 +429,7 @@ pub fn action_modal(title: &str, wide: bool, on_close: Rc<dyn Fn()>, body: VNode
                         class: "admin-action-modal__close-btn",
                         "aria-label": "关闭",
                         onclick: move |_: tairitsu_vdom::MouseEvent| close_x(),
-                        {icon(MdiIcon::Close, 16, "admin-icon")}
+                        {icon(LucideIcon::X, 16, "admin-icon")}
                     }
                 }
                 div { class: "admin-action-modal__body", ..vec![body] }
@@ -610,7 +601,7 @@ fn toast_item(toast: AdminToast) -> VNode {
                         event.stop_propagation();
                         copy_to_clipboard(&message_for_copy);
                     },
-                    {icon(MdiIcon::ContentCopy, 14, "admin-icon admin-icon--sm")}
+                    {icon(LucideIcon::Copy, 14, "admin-icon admin-icon--sm")}
                 }
             }
             button {
@@ -620,7 +611,7 @@ fn toast_item(toast: AdminToast) -> VNode {
                     event.stop_propagation();
                     crate::state::hide_toast(id);
                 },
-                {icon(MdiIcon::Close, 14, "admin-icon admin-icon--sm")}
+                {icon(LucideIcon::X, 14, "admin-icon admin-icon--sm")}
             }
         }
     }

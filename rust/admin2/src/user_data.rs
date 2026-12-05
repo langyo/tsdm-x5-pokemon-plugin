@@ -16,13 +16,13 @@
 
 use std::rc::Rc;
 
-use hikari_components::prelude::MdiIcon;
 use serde_json::{json, Value};
 use tairitsu_macros::rsx;
 use tairitsu_vdom::{VNode, VText};
 
 use crate::app_state::AppState;
 use crate::dx::{self, IconBtnSize};
+use crate::lucide::LucideIcon;
 use crate::state::{GrantPokeDraft, ToastKind, USER_SPEC};
 
 // ---------------------------------------------------------------------------
@@ -1155,7 +1155,7 @@ fn pokemon_section(st: &AppState, uid: u64) -> VNode {
             )}
             div { class: "admin-modal-actions",
                 {dx::icon_button(
-                    MdiIcon::Loading,
+                    LucideIcon::RotateCcw,
                     "刷新宠物列表",
                     busy,
                     IconBtnSize::ExtraSmall,
@@ -1163,7 +1163,7 @@ fn pokemon_section(st: &AppState, uid: u64) -> VNode {
                     move || load_related(&refresh_state, uid, RelatedLoad::Pokemon),
                 )}
                 {dx::icon_button(
-                    MdiIcon::Plus,
+                    LucideIcon::Plus,
                     "给予宠物",
                     busy,
                     IconBtnSize::ExtraSmall,
@@ -1263,7 +1263,7 @@ fn item_section(st: &AppState, uid: u64) -> VNode {
             )}
             div { class: "admin-modal-actions",
                 {dx::icon_button(
-                    MdiIcon::Loading,
+                    LucideIcon::RotateCcw,
                     "刷新物品列表",
                     busy,
                     IconBtnSize::ExtraSmall,
@@ -1271,7 +1271,7 @@ fn item_section(st: &AppState, uid: u64) -> VNode {
                     move || load_related(&refresh_state, uid, RelatedLoad::Items),
                 )}
                 {dx::icon_button(
-                    MdiIcon::Plus,
+                    LucideIcon::Plus,
                     "给予物品",
                     busy,
                     IconBtnSize::ExtraSmall,
