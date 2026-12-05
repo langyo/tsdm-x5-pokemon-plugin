@@ -22,14 +22,16 @@
 //! 菜单挪到抽屉底部的 `user_panel`——与 shittim-chest 的两张脸一致。
 
 // rsx! 的子节点位置上，VNode 要走 `..vec![node]` 展开，函数调用式组件
-// （`{Icon(IconProps { .. })}`）要带花括号；纯标识符裸写会被当成属性。
+// （`{NavItem(NavItemProps { .. })}`）要带花括号；纯标识符裸写会被当成属性。
+// 后台的图标全部是 `crate::lucide` 的描边 SVG（与 Dioxus 版同一份路径数据），
+// 不用 hikari 的 MDI 填充字形。
 
+use crate::lucide::LucideIcon;
 use hikari_components::feedback::popover::PopoverAnchorRect;
-use hikari_components::prelude::{Icon, IconProps, MdiIcon};
 use hikari_components::{
-    admin_header_avatar_initial, nav_sidebar_icon, AdminHeader, AdminHeaderAvatarAction,
-    AdminHeaderGroup, AdminHeaderProps, AdminShell, AdminShellProps, Badge, BadgeProps, BadgeSize,
-    BadgeVariant, NavItem, NavItemProps, StatusBar, StatusBarConnection, StatusBarProps,
+    admin_header_avatar_initial, AdminHeader, AdminHeaderAvatarAction, AdminHeaderGroup,
+    AdminHeaderProps, AdminShell, AdminShellProps, Badge, BadgeProps, BadgeSize, BadgeVariant,
+    NavItem, NavItemProps, StatusBar, StatusBarConnection, StatusBarProps,
 };
 use tairitsu_macros::rsx;
 use tairitsu_vdom::{EventHandler, VNode, VText};
@@ -53,17 +55,18 @@ fn go(url: &str) {
 // 导航
 // ---------------------------------------------------------------------------
 
-/// 侧栏一行 = 一条路由。图标是 hikari `nav_sidebar_icon` 表里的名字键。
-fn nav_rows() -> [(AdminRoute, &'static str); 8] {
+/// 侧栏一行 = 一条路由。Dioxus 版的侧栏是纯文字按钮（`layout.rs` 的
+/// `button { "{label}" }`，没有图标），这里对齐它：不带图标槽。
+fn nav_rows() -> [AdminRoute; 8] {
     [
-        (AdminRoute::GlobalConfig, "settings"),
-        (AdminRoute::PokemonData, "bot"),
-        (AdminRoute::ItemData, "box"),
-        (AdminRoute::MapData, "chart"),
-        (AdminRoute::UserData, "panels"),
-        (AdminRoute::EvolutionData, "link"),
-        (AdminRoute::SkillType, "zap"),
-        (AdminRoute::EffectData, "share"),
+        AdminRoute::GlobalConfig,
+        AdminRoute::PokemonData,
+        AdminRoute::ItemData,
+        AdminRoute::MapData,
+        AdminRoute::UserData,
+        AdminRoute::EvolutionData,
+        AdminRoute::SkillType,
+        AdminRoute::EffectData,
     ]
 }
 
@@ -86,23 +89,14 @@ fn sidebar(state: &AppState) -> VNode {
     let busy = state.busy.get();
     let rows: Vec<VNode> = nav_rows()
         .into_iter()
-        .map(|(route, icon_key)| {
+        .map(|route| {
             let nav_state = state.clone();
             let label = route.title().to_string();
             let row = NavItem(NavItemProps {
                 active: route == current,
                 disabled: busy,
-                icon_slot: Some(
-                    nav_sidebar_icon(icon_key)
-                        .map(|icon| {
-                            Icon(IconProps {
-                                icon,
-                                size: 16,
-                                ..Default::default()
-                            })
-                        })
-                        .unwrap_or_else(VNode::empty),
-                ),
+                // Dioxus 的侧栏没有图标；槽位留空，让标签对齐。
+                icon_slot: None,
                 children: rsx! {
                     span { class: "s-nav-item-content",
                         span { class: "s-nav-item-label", "{label}" }
@@ -141,7 +135,7 @@ fn sidebar(state: &AppState) -> VNode {
 /// （`button.hk-menu-row > span.hk-menu-item-icon + span.hk-menu-label`），
 /// 头像下拉与移动端抽屉共用。
 fn menu_row(
-    icon: MdiIcon,
+    icon: LucideIcon,
     label: &'static str,
     danger: bool,
     on_pick: impl Fn() + 'static,
@@ -157,11 +151,7 @@ fn menu_row(
             },
             span {
                 class: "hk-menu-item-icon",
-                {Icon(IconProps {
-                    icon,
-                    size: 16,
-                    ..Default::default()
-                })}
+                {crate::lucide::lucide(icon, 16, "")}
             }
             span { class: "hk-menu-label", "{label}" }
         }
@@ -186,25 +176,25 @@ fn account_rows(state: &AppState, in_drawer: bool) -> Vec<VNode> {
     let shell = state.shell.clone();
     vec![
         menu_row(
-            MdiIcon::ArrowExpandHorizontal,
+            LucideIcon::ExternalLink,
             "返回论坛",
             false,
             leave(boot.forum_url.clone(), shell.clone()),
         ),
         menu_row(
-            MdiIcon::Home,
+            LucideIcon::House,
             "宠物中心",
             false,
             leave(boot.game_url.clone(), shell.clone()),
         ),
         menu_row(
-            MdiIcon::Book,
+            LucideIcon::BookOpen,
             "旧版后台",
             false,
             leave(boot.legacy_url.clone(), shell.clone()),
         ),
         menu_row(
-            MdiIcon::ArrowRight,
+            LucideIcon::LogOut,
             "退出登录",
             true,
             leave(boot.logout_url.clone(), shell.clone()),

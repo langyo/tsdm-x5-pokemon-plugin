@@ -22,12 +22,12 @@
 
 use std::rc::Rc;
 
-use hikari_components::prelude::MdiIcon;
 use tairitsu_macros::rsx;
 use tairitsu_vdom::VNode;
 
 use crate::app_state::AppState;
 use crate::hk::{self, HkAction};
+use crate::lucide::LucideIcon;
 use crate::pages::{
     apply_list_filters_pub, load_more_list_pub, reload_list_pub, reset_list_filters_pub,
 };
@@ -119,7 +119,7 @@ pub fn list_bottom_dock(props: DockProps) -> VNode {
     if props.show_create {
         if let Some(on_create) = props.on_create {
             actions.push(crate::dx::icon_button(
-                MdiIcon::Plus,
+                LucideIcon::Plus,
                 props.create_title,
                 props.disabled || props.create_disabled,
                 crate::dx::IconBtnSize::Default,
@@ -132,7 +132,7 @@ pub fn list_bottom_dock(props: DockProps) -> VNode {
     actions.push(crate::dx::icon_button(
         // hikari 的图标集没有 RotateCcw；Loading（一段圆弧）是 hikari 自己
         // 代替「重试」的写法（theme/error_boundary.rs）。
-        MdiIcon::Loading,
+        LucideIcon::RotateCcw,
         "重新加载",
         props.disabled || props.reload_disabled,
         crate::dx::IconBtnSize::Default,
@@ -143,7 +143,7 @@ pub fn list_bottom_dock(props: DockProps) -> VNode {
         let active = props.is_filtered.then_some("admin-icon-button--active");
         let on_toggle = props.on_filter_toggle;
         actions.push(crate::dx::icon_button(
-            MdiIcon::Magnify,
+            LucideIcon::Search,
             "筛选",
             props.disabled,
             crate::dx::IconBtnSize::Default,

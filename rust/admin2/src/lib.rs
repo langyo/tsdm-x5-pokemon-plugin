@@ -33,6 +33,8 @@ pub mod hk;
 /// 七张数据列表页共用的页面壳。
 #[cfg(target_family = "wasm")]
 pub mod list_page;
+/// lucide 描边图标（内联 SVG，与 Dioxus 版同一份路径数据）；后台所有图标都走这里。
+pub mod lucide;
 #[cfg(target_family = "wasm")]
 pub mod pages;
 /// hikari 标准件搭的外壳（AdminShell / AdminHeader / NavSidebar / 状态栏 / Toast）。
