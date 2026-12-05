@@ -636,7 +636,18 @@ async function run() {
       const release=app.hold('user/initialize');
       await button.evaluate(node=>{node.click();node.click();node.click()});await page.waitForTimeout(150);
       assert.equal(app.state.requests.filter(r=>r.key==='user/initialize').length,1);release();
+      // The success state is rendered by a component whose root carries its
+      // component_type, while the first render stored an untagged loading
+      // root: identity says "different node" and the applier replaces the
+      // mount root. Everything after that must still reach the live DOM —
+      // before the embedder's root followed the replacement, every later patch
+      // was addressed to the detached old root and this very text never showed.
       await expect(page.getByText('账户创建成功！正在进入游戏...',{exact:true})).toBeVisible();
+      // And a further update after the root swap lands too: the page is gone
+      // (success branch has no button) — so drive the status instead. The
+      // success branch renders exactly two nodes under .welcome-content.
+      await expect(page.locator('.welcome-content > *')).toHaveCount(1);
+      await expect(page.locator('.welcome-content .success-message h2')).toHaveText('欢迎加入！');
     });
   } finally {await browser.close()}
 }
