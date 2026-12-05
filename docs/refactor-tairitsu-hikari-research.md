@@ -855,6 +855,58 @@ applier 的中间态误导。视觉复核的正确姿势是**截图 + 把调试�
 的位置**（`#app` 的 data 属性），而不是经过 diff 的 vnode 树。上游组件级 type 身份
 的 WIP 调查（见下）就是栽在这里。
 
+#### 组件级 type 身份：上游 #190 → 0.6.2，回锁到发版线（2026-12-05）
+
+「无 key 的同 tag 元素仍按位置复用」这个边界在上文留过。用户要求把它作为
+更大的上游工作推进：**框架应该自动区分不同组件，而不是靠使用纪律**。
+
+**设计**：rsx 把组件调用内联进调用方的树，虚拟树里根本没有组件边界——两个
+组件在 diff 看来就是两个 `div`。修法分两层：
+
+- `#[component]` 宏在函数体外包一层，把 `"<module_path>::<fn>"` 打在它返回的
+  **单个根元素**上（`VElement::component_type`）；fragment / 文本根没有单根，不打。
+- `diff_element` 的身份判定改为 **`component_type ∧ tag ∧ key`**。两个不同组件
+  哪怕 markup 逐字节相同也整体替换；同一组件重渲染原位更新；手写树无标记，
+  保持原来的 tag-and-key 规则。
+
+**它暴露并修掉了一个既有缺陷**。身份判定让「根级 `ReplaceNode`」从罕见变常见：
+首次渲染存的是无标记的 loading 根，路由切到组件根后身份不同 → `ReplaceNode`。
+applier 把 DOM 节点换对了，但 `init_runtime` 的 `root_ref` 仍指向**旧节点**——
+之后所有补丁都打到一棵脱离文档的树上，页面纹丝不动。这在 0.6.1 就存在（任何
+根 tag 变化都会触发），只是同 tag 根走 patch 路径所以碰巧没踩到。
+
+修法：runtime 给宿主一个 `on_root_replaced(new_handle)` 钩子；web applier 在
+`ReplaceNode` 落到**当前批次的根**时触发它；`init_runtime` 用它更新 `root_ref`
+供 `apply_patches` 和 reconcile 用。因为钩子在 apply 持有 borrow 期间触发，
+同步写会 `RefCell already borrowed`，所以延迟到下一批次通过 `Cell` 接力。
+还修了一个藏在后面的 bug：`apply_patch_list` 每层递归都重录根，内层
+`ReplaceNode` 被误判为根替换，根被指向孙节点（布局画了两遍）。
+
+**验证**（干净二分，不带任何探针）：
+
+| 构建 | `player-actions` welcome 用例 |
+| --- | --- |
+| 0.6.1 发版 | 3/3 通过 |
+| 身份分支，未修根引用 | **3/3 失败** |
+| 身份分支 + 根引用跟随 | **3/3 通过** |
+
+下游全量：parity **5/5**（修前 2/5）、smoke ×3、capprobe 43/0/6、地图逐帧探针
+×4 只有「旧根 → 新根」、`verify_game2` 90/0/3。上游 vdom 150 + 身份测试 7 +
+根替换测试 4，四个 crate clippy `-D warnings` 干净。hikari 整个组件库无需
+改动即可编译——标记是宏自动加的，向后兼容。
+
+**发版**：[tairitsu#190](https://github.com/celestia-island/tairitsu/pull/190)
+→ 守卫合并 → [tairitsu#191](https://github.com/celestia-island/tairitsu/pull/191)
+发 **0.6.2**（只动 cargo 线，glue 自 0.6.1 未变）。本仓库三组件回锁到 crates.io
+`^0.6.2`，本机 patch 撤掉。
+
+**方法论教训（比修复本身更重要）**：这次调查里我两次被自己的探针骗了。
+探针通过 glue 的 `getAttribute` 读 `#app` 会抛异常，异常杀死帧回调，后续渲染
+全部停止——我看到的「DOM 不更新」「没有第三次渲染」「applier 在孤儿子树上操作」
+全是探针制造的假象。正确的做法：**标记只写不读**（或从 JS 侧读），**二分前先
+确认 patch 解析到哪个 checkout**（`grep Cargo.lock` 的 `source =`），以及**每次
+改完看截图 / 看 DOM，不凭代码推断**。
+
 #### 框架级发现（可行性证据，均为「可用但需知道」）
 
 1. **渲染期写信号会让页面静默死循环**：`Signal::set` → `notify_signal` →
