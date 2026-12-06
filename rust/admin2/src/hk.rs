@@ -12,7 +12,8 @@
 //!   （表格的「管理」列触发后弹的就是它）；
 //! - [`section_card`] / [`page_header`] / [`alert`] / [`spinner`]：版面与状态；
 //! - [`form_field`]：标签 + 控件 + 说明的一格表单；
-//! - [`text_field`] / [`textarea_field`] / [`switch`] / [`select_field`]：表单字段。
+//! - [`text_field`] / [`textarea_field`] / [`switch`] / [`select_field`]：表单字段，
+//!   可选项（占位文字、透传属性、禁用态）收在 [`FieldOpts`]。
 
 use std::rc::Rc;
 
@@ -39,6 +40,9 @@ pub struct HkAction {
     pub variant: ButtonVariant,
     pub disabled: bool,
     pub icon: Option<LucideIcon>,
+    /// 落在按钮上的 `data-testid`：弹窗页脚的「保存」要带它，浏览器回归按
+    /// testid 找按钮（`skill-save`）。菜单行不收它。
+    pub testid: Option<String>,
     pub run: Rc<dyn Fn()>,
 }
 
@@ -49,6 +53,7 @@ impl HkAction {
             variant,
             disabled: false,
             icon: None,
+            testid: None,
             run: Rc::new(run),
         }
     }
@@ -60,6 +65,12 @@ impl HkAction {
 
     pub fn icon(mut self, icon: LucideIcon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// 给按钮挂 `data-testid`（弹窗页脚用）。
+    pub fn testid(mut self, testid: &str) -> Self {
+        self.testid = Some(testid.to_string());
         self
     }
 }
@@ -124,7 +135,13 @@ pub fn modal(
                 ButtonVariant::Outline | ButtonVariant::Secondary => "",
             };
             let run = action.run;
-            crate::dx::btn(&action.label, extra, action.disabled, None, move || run())
+            crate::dx::btn(
+                &action.label,
+                extra,
+                action.disabled,
+                action.testid.as_deref(),
+                move || run(),
+            )
         })
         .collect();
     let frame = rsx! {
@@ -204,6 +221,7 @@ pub fn anchored_menu(anchor: MenuAnchor, actions: Vec<HkAction>, class: &str) ->
                 variant,
                 disabled,
                 icon,
+                testid: _,
                 run,
             } = action;
             let danger = variant == ButtonVariant::Danger;
@@ -365,7 +383,16 @@ pub fn text_field(
     value: String,
     input_type: &'static str,
 ) -> VNode {
-    text_field_ph(st, set, key, field, label, value, input_type, None)
+    text_field_opts(
+        st,
+        set,
+        key,
+        field,
+        label,
+        value,
+        input_type,
+        FieldOpts::default(),
+    )
 }
 
 /// 带占位文字的 `text_field`（对齐 Dioxus 编辑器的 placeholder，浏览器回归
@@ -382,6 +409,60 @@ pub fn text_field_ph(
     input_type: &'static str,
     placeholder: Option<&str>,
 ) -> VNode {
+    text_field_opts(
+        st,
+        set,
+        key,
+        field,
+        label,
+        value,
+        input_type,
+        FieldOpts {
+            placeholder: placeholder.map(str::to_string),
+            ..Default::default()
+        },
+    )
+}
+
+/// [`text_field`] / [`textarea_field`] 的可选项。简写只管「标签 + 值 + 写回」；
+/// 编辑器里少数字段还要多带三样东西，收在这里而不是再叠参数：
+/// - 占位文字（浏览器回归按 `getByPlaceholder` 找输入框）；
+/// - 直接落在输入框元素上的属性——`data-testid`、`min` 这类。hikari 镜像的
+///   `attrs` 透传会把它写在控件自己的元素上，所以 testid 不必另包一层 div；
+/// - 禁用态（只读的 ID 框、保存中）。
+#[derive(Default)]
+pub struct FieldOpts {
+    pub placeholder: Option<String>,
+    pub attrs: Vec<(String, String)>,
+    pub disabled: bool,
+}
+
+impl FieldOpts {
+    /// 只带 `data-testid` 的字段。
+    pub fn testid(testid: &str) -> Self {
+        Self {
+            attrs: vec![("data-testid".to_string(), testid.to_string())],
+            ..Default::default()
+        }
+    }
+}
+
+/// 不写回任何状态的 [`Setter`]：只读字段（禁用的 ID 框）用它。
+pub fn noop_setter(_: &AppState, _: &str, _: &str) {}
+
+/// 带可选项的 `text_field`（见 [`FieldOpts`]）。
+// 参数与 Dioxus 组件的 props 逐项对应，不合并。
+#[allow(clippy::too_many_arguments)]
+pub fn text_field_opts(
+    st: &AppState,
+    set: Setter,
+    key: &str,
+    field: &str,
+    label: &str,
+    value: String,
+    input_type: &'static str,
+    opts: FieldOpts,
+) -> VNode {
     let field_state = st.clone();
     let field_name = field.to_string();
     let selector = format!("#{INPUT_ID_PREFIX}{key}");
@@ -389,7 +470,9 @@ pub fn text_field_ph(
         id: Some(format!("{INPUT_ID_PREFIX}{key}")),
         // 标签留空 = 不渲染标签行（搜索框这类自带占位文字的格子）。
         label: (!label.is_empty()).then(|| label.to_string()),
-        placeholder: placeholder.map(str::to_string),
+        placeholder: opts.placeholder,
+        disabled: opts.disabled,
+        attrs: opts.attrs,
         model_value: value,
         input_type: Some(input_type.to_string()),
         oninput: Some(EventHandler::new(move |_inserted: String| {
@@ -414,10 +497,38 @@ pub fn textarea_field(
     value: String,
     rows: u32,
 ) -> VNode {
+    textarea_field_opts(
+        st,
+        set,
+        key,
+        field,
+        label,
+        value,
+        rows,
+        FieldOpts::default(),
+    )
+}
+
+/// 带可选项的 `textarea_field`（占位文字 / 透传属性 / 禁用态，见 [`FieldOpts`]）。
+// 参数与 Dioxus 组件的 props 逐项对应，不合并。
+#[allow(clippy::too_many_arguments)]
+pub fn textarea_field_opts(
+    st: &AppState,
+    set: Setter,
+    key: &str,
+    field: &str,
+    label: &str,
+    value: String,
+    rows: u32,
+    opts: FieldOpts,
+) -> VNode {
     let field_state = st.clone();
     let field_name = field.to_string();
     let selector = format!("[data-hk-field=\"{key}\"] textarea");
     let area = Textarea(TextareaProps {
+        placeholder: opts.placeholder,
+        disabled: opts.disabled,
+        attrs: opts.attrs,
         model_value: value,
         rows,
         oninput: Some(EventHandler::new(move |_inserted: String| {
