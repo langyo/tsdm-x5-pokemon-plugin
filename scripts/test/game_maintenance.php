@@ -12,7 +12,6 @@ if (($argv[1] ?? '') === '--worker') {
     $_GET = ['action' => $case['action'] ?? 'maps'];
     if (!empty($case['endpoint'])) $_GET['endpoint'] = $case['endpoint'];
     if (!empty($case['index'])) $_GET['index'] = $case['index'];
-    if (!empty($case['ui'])) $_GET['ui'] = $case['ui'];
     $_POST = !empty($case['admin_write']) ? ['action' => 'set::global_config', 'data' => '{"is_open":true}'] : [];
     $_SERVER['REQUEST_METHOD'] = $_POST ? 'POST' : ($case['method'] ?? 'GET');
     $_SERVER['HTTP_X_PM_FORMHASH'] = $case['token'] ?? 'test-formhash';
@@ -21,7 +20,7 @@ if (($argv[1] ?? '') === '--worker') {
     function lang($kind, $key) { return $key; }
     function showmessage($message) { echo json_encode(['success' => false, 'message' => $message]); exit; }
     function template($name) { throw new RuntimeException('Game template reached'); }
-    // 默认后台路由（admin_v2.inc.php）是独立页面，渲染时要用 Discuz 的这些
+    // 默认后台路由（admin.inc.php）是独立页面，渲染时要用 Discuz 的这些
     // 函数与设置；这里只补测试需要的形状，页面走到 </html> 就算渲染成功。
     if (!defined('FORMHASH')) define('FORMHASH', 'test-formhash');
     if (!defined('CHARSET')) define('CHARSET', 'utf-8');
@@ -74,7 +73,7 @@ if (($argv[1] ?? '') === '--worker') {
     }
     DB::$config = array_key_exists('global', $case)
         ? ['key' => 'is_open', 'value' => $case['global'], 'data_type' => $case['data_type'] ?? 'boolean'] : false;
-    // 页面自己会往 stdout 写东西：API 路由回 JSON，独立后台页（admin_v2.inc.php）
+    // 页面自己会往 stdout 写东西：API 路由回 JSON，独立后台页（admin.inc.php）
     // 写整份 HTML 文档。父进程只认 JSON，所以先缓冲，按内容决定交回什么。
     ob_start();
     try {
@@ -158,17 +157,18 @@ foreach ([0, 1] as $legacy) foreach ([0, 1] as $global) {
 check_route($r['success'] && $r['page'] === 'game', 'Named staff can open the direct game page during maintenance');
 [$r] = route_case(['entry' => 'game', 'legacy' => 1, 'global' => '0', 'uid' => 0]);
 check_route(!$r['success'] && $r['message'] === 'system_closed', 'Guests also see closure at the direct game page');
-// 默认 admin 路由已是 tairitsu 壳（admin_v2.inc.php）：管理员维护期可渲染，
+// 默认 admin 路由是 tairitsu 壳（admin.inc.php）：管理员维护期可渲染，
 // 非管理员被 admin_only 拦下。
 [$r] = route_case(['entry' => 'game', 'legacy' => 0, 'global' => '0', 'index' => 'admin', 'admin' => true]);
 check_route($r['success'] && $r['page'] === 'admin', 'Default admin route renders the tairitsu shell for admins during maintenance');
 [$r] = route_case(['entry' => 'game', 'legacy' => 0, 'global' => '0', 'index' => 'admin', 'uid' => 0]);
 check_route(!$r['success'] && $r['message'] === 'admin_only', 'Default admin route still rejects non-admins');
-// Dioxus admincp 的维护期写配置路径经 &ui=v1 逃生参数进入。
-[$r, $saved] = route_case(['entry' => 'game', 'legacy' => 0, 'global' => '0', 'index' => 'admin', 'admin' => true, 'admin_write' => true, 'ui' => 'v1']);
-check_route($r['success'] && $saved['value'] === '1', 'Direct game admin route can reopen global configuration');
-[$r, $saved] = route_case(['entry' => 'game', 'legacy' => 0, 'global' => '0', 'index' => 'admin', 'admin_write' => true, 'ui' => 'v1']);
-check_route(!$r['success'] && $saved === null, 'Direct game admin route still rejects ordinary players');
+// 维护期重开配置：tairitsu 后台（admin.inc.php）是纯壳，写配置走 admin API
+// （前端发的就是这条请求）。Dioxus admincp 曾在自己的页面里处理 POST，已删除。
+[$r, $saved] = route_case(['legacy' => 0, 'global' => '0', 'endpoint' => 'admin', 'admin' => true, 'admin_write' => true]);
+check_route($r['success'] && $saved['value'] === '1', 'Admin API can reopen global configuration during maintenance');
+[$r, $saved] = route_case(['legacy' => 0, 'global' => '0', 'endpoint' => 'admin', 'admin_write' => true]);
+check_route(!$r['success'] && $saved === null, 'Admin API still rejects ordinary players during maintenance');
 [$r] = route_case(['legacy' => 1, 'global' => '1']);
 check_route($r['success'] && $r['page'] === 'game', 'Router can include the game page with shared access helpers');
 echo "Maintenance route checks passed: $passed", PHP_EOL;
