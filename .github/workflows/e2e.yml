@@ -15,9 +15,8 @@
 name: E2E
 
 on:
+  # 2026-12-07（一期 G3）：e2e 属编译/测试类，按 R2 只许手动触发。
   workflow_dispatch:
-  push:
-    branches: [master]
 
 concurrency:
   group: e2e-${{ github.ref }}

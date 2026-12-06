@@ -10,11 +10,10 @@
 name: CI
 
 on:
+  # 2026-12-07（一期 G3）：对齐 CI 触发口径——编译/测试类只许手动触发。
+  # 原 `push: branches: [master]` + `pull_request` 会在每个分支/每个 PR 上自动跑，
+  # 与 `ci_trigger_policy` 的 R1/R2 冲突（农场无必需 status check，PR 本不跑 CI）。
   workflow_dispatch:
-  push:
-    branches: [master]
-  pull_request:
-    types: [opened, reopened, ready_for_review]
 
 concurrency:
   group: ci-${{ github.ref }}
