@@ -251,7 +251,8 @@ async function openUser(page, uid) {
     await expect(page.locator('.admin-action-modal')).toHaveCount(2);
     assert.equal(state.requests.filter(p=>p.action==='set::item_info').length,0);
     await page.getByRole('button',{name:'删除物品',exact:true}).click();
-    await page.locator('.admin-confirm-dialog .admin-form-actions .admin-btn--danger').click();
+    // 页脚按钮是 hikari Button：danger 变体的类名是 hk-btn-danger。
+    await page.locator('.admin-confirm-dialog .admin-form-actions .hk-btn-danger').click();
     assert.equal(state.requests.filter(p=>p.action==='delete::item_info'||p.action==='set::item_info').length,0);
     await expect(page.locator('.admin-action-modal')).toHaveCount(2);
   });

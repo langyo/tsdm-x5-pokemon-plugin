@@ -21,7 +21,8 @@ use tairitsu_macros::rsx;
 use tairitsu_vdom::{VNode, VText};
 
 use crate::app_state::AppState;
-use crate::dx::{self, IconBtnSize};
+use crate::dx;
+use crate::hk::{self, IconBtnSize};
 use crate::lucide::LucideIcon;
 use crate::state::{GrantPokeDraft, ToastKind, USER_SPEC};
 
@@ -1154,7 +1155,7 @@ fn pokemon_section(st: &AppState, uid: u64) -> VNode {
                 }),
             )}
             div { class: "admin-modal-actions",
-                {dx::icon_button(
+                {hk::icon_button_dx(
                     LucideIcon::RotateCcw,
                     "刷新宠物列表",
                     busy,
@@ -1162,7 +1163,7 @@ fn pokemon_section(st: &AppState, uid: u64) -> VNode {
                     None,
                     move || load_related(&refresh_state, uid, RelatedLoad::Pokemon),
                 )}
-                {dx::icon_button(
+                {hk::icon_button_dx(
                     LucideIcon::Plus,
                     "给予宠物",
                     busy,
@@ -1262,7 +1263,7 @@ fn item_section(st: &AppState, uid: u64) -> VNode {
                 }),
             )}
             div { class: "admin-modal-actions",
-                {dx::icon_button(
+                {hk::icon_button_dx(
                     LucideIcon::RotateCcw,
                     "刷新物品列表",
                     busy,
@@ -1270,7 +1271,7 @@ fn item_section(st: &AppState, uid: u64) -> VNode {
                     None,
                     move || load_related(&refresh_state, uid, RelatedLoad::Items),
                 )}
-                {dx::icon_button(
+                {hk::icon_button_dx(
                     LucideIcon::Plus,
                     "给予物品",
                     busy,
@@ -1490,7 +1491,7 @@ fn user_meta_editor(st: &AppState, uid: u64) -> VNode {
         div { class: "admin-form-actions",
             div { class: "admin-form-actions__left" }
             div { class: "admin-form-actions__right",
-                {dx::btn("保存用户信息", "admin-btn--primary", busy, None, move || {
+                {hk::btn("保存用户信息", "admin-btn--primary", busy, None, move || {
                     let data = save_state.drill.user_draft.get().unwrap_or_default();
                     save_user_meta(&save_state, uid, data);
                 })}
@@ -1681,7 +1682,7 @@ fn pokemon_editor_modal(st: &AppState, uid: u64) -> VNode {
     let release_draft = draft.clone();
     let save_draft = draft.clone();
     let actions = dx::form_actions(
-        vec![dx::btn(
+        vec![hk::btn(
             "放生宠物",
             "admin-btn--danger",
             busy,
@@ -1697,11 +1698,11 @@ fn pokemon_editor_modal(st: &AppState, uid: u64) -> VNode {
             },
         )],
         vec![
-            dx::btn("取消", "", busy, None, move || {
+            hk::btn("取消", "", busy, None, move || {
                 close_state.drill.pm_draft.inner().set(None);
                 crate::request_remount();
             }),
-            dx::btn(
+            hk::btn(
                 "保存修改",
                 "admin-btn--primary",
                 busy,
@@ -1786,7 +1787,7 @@ fn item_editor_modal(st: &AppState, uid: u64) -> VNode {
     let delete_draft = draft.clone();
     let save_draft = draft.clone();
     let actions = dx::form_actions(
-        vec![dx::btn(
+        vec![hk::btn(
             "删除物品",
             "admin-btn--danger",
             busy,
@@ -1808,11 +1809,11 @@ fn item_editor_modal(st: &AppState, uid: u64) -> VNode {
             },
         )],
         vec![
-            dx::btn("取消", "", busy, None, move || {
+            hk::btn("取消", "", busy, None, move || {
                 close_state.drill.item_draft.inner().set(None);
                 crate::request_remount();
             }),
-            dx::btn(
+            hk::btn(
                 "保存修改",
                 "admin-btn--primary",
                 busy,
@@ -1863,11 +1864,11 @@ fn release_modal(st: &AppState, uid: u64) -> VNode {
         div { class: "admin-confirm-dialog",
             {dx::confirm_warning("确定要放生这只宠物吗？", info_text, "此操作不可撤销！")}
             div { class: "admin-form-actions",
-                {dx::btn("取消", "", busy, None, move || {
+                {hk::btn("取消", "", busy, None, move || {
                     close_state.drill.release_pm.inner().set(None);
                     crate::request_remount();
                 })}
-                {dx::btn("确认放生", "admin-btn--danger", busy, None, move || {
+                {hk::btn("确认放生", "admin-btn--danger", busy, None, move || {
                     if release_pokemon(&confirm_state, uid, confirm_info.clone()) {
                         confirm_state.drill.release_pm.inner().set(None);
                         crate::request_remount();
@@ -1932,9 +1933,9 @@ fn delete_item_modal(st: &AppState, uid: u64) -> VNode {
         div { class: "admin-field",
             label { class: "admin-field__label", "快捷操作" }
             div { class: "admin-quick-actions",
-                {dx::btn("删除1个", "admin-btn--small", busy || current == 1, None, set_count(1))}
-                {dx::btn("删除10个", "admin-btn--small", busy || max <= 10 || current == ten, None, set_count(ten))}
-                {dx::btn("全部删除", "admin-btn--small", busy || current == max, None, set_count(max))}
+                {hk::btn("删除1个", "admin-btn--small", busy || current == 1, None, set_count(1))}
+                {hk::btn("删除10个", "admin-btn--small", busy || max <= 10 || current == ten, None, set_count(ten))}
+                {hk::btn("全部删除", "admin-btn--small", busy || current == max, None, set_count(max))}
             }
         }
     };
@@ -1957,11 +1958,11 @@ fn delete_item_modal(st: &AppState, uid: u64) -> VNode {
         div { class: "admin-confirm-dialog",
             {form}
             div { class: "admin-form-actions",
-                {dx::btn("取消", "", busy, None, move || {
+                {hk::btn("取消", "", busy, None, move || {
                     close_state.drill.delete_item.inner().set(None);
                     crate::request_remount();
                 })}
-                {dx::btn(confirm_label, "admin-btn--danger", busy || !is_valid, None, move || {
+                {hk::btn(confirm_label, "admin-btn--danger", busy || !is_valid, None, move || {
                     if is_valid && delete_item(&confirm_state, uid, confirm_info.clone(), current) {
                         confirm_state.drill.delete_item.inner().set(None);
                         crate::request_remount();

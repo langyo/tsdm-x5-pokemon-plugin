@@ -14,6 +14,7 @@ use tairitsu_vdom::VNode;
 
 use crate::app_state::AppState;
 use crate::dx;
+use crate::hk;
 use crate::state::ToastKind;
 
 fn json_str(v: &Value, key: &str) -> String {
@@ -626,7 +627,7 @@ pub fn page(st: &AppState) -> VNode {
 
     let mut header_buttons: Vec<VNode> = Vec::new();
     let refresh_state = st.clone();
-    header_buttons.push(dx::btn(
+    header_buttons.push(hk::btn(
         "刷新",
         "",
         busy,
@@ -634,7 +635,7 @@ pub fn page(st: &AppState) -> VNode {
         move || reload_effects(&refresh_state),
     ));
     let create_state = st.clone();
-    header_buttons.push(dx::btn(
+    header_buttons.push(hk::btn(
         "新增效果",
         "admin-btn--primary",
         busy,
@@ -1084,10 +1085,10 @@ fn editor_modal(st: &AppState) -> VNode {
     let actions = dx::form_actions(
         Vec::new(),
         vec![
-            dx::btn("取消", "", busy, Some("effect-cancel"), move || {
+            hk::btn("取消", "", busy, Some("effect-cancel"), move || {
                 close_editor(&cancel_state)
             }),
-            dx::btn(
+            hk::btn(
                 "保存效果",
                 "admin-btn--primary",
                 save_disabled,
@@ -1141,11 +1142,11 @@ fn delete_modal(st: &AppState) -> VNode {
             {dx::form_actions(
                 Vec::new(),
                 vec![
-                    dx::btn("取消", "", busy, Some("effect-cancel"), move || {
+                    hk::btn("取消", "", busy, Some("effect-cancel"), move || {
                         cancel_state.effect_page.deleting.inner().set(None);
                         crate::request_remount();
                     }),
-                    dx::btn("确认删除", "admin-btn--primary", busy, Some("effect-confirm-delete"), move || {
+                    hk::btn("确认删除", "admin-btn--primary", busy, Some("effect-confirm-delete"), move || {
                         confirm_delete(&confirm_state)
                     }),
                 ],

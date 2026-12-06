@@ -120,6 +120,45 @@ pub fn icon_button(
     })
 }
 
+/// hikari `Button` 的三档尺寸（对齐旧 `dx::IconBtnSize`）。
+#[derive(Clone, Copy, PartialEq)]
+pub enum IconBtnSize {
+    Default,
+    Small,
+    ExtraSmall,
+}
+
+/// 只有图标的 hikari `Button`，签名对齐旧的 `dx::icon_button`（图标 / 提示 /
+/// 禁用 / 尺寸 / 附加类 / 按下）：`title` 与 `aria-label` 都是提示文案，
+/// 验收脚本按这个无障碍名找按钮（「新增地图」「给予物品」……）。
+pub fn icon_button_dx(
+    icon: LucideIcon,
+    tooltip: &str,
+    disabled: bool,
+    size: IconBtnSize,
+    extra_class: Option<&str>,
+    run: impl Fn() + 'static,
+) -> VNode {
+    let size = match size {
+        IconBtnSize::Default => ButtonSize::Md,
+        IconBtnSize::Small => ButtonSize::Sm,
+        IconBtnSize::ExtraSmall => ButtonSize::Xs,
+    };
+    let class = extra_class.unwrap_or("").trim().to_string();
+    Button(ButtonProps {
+        variant: ButtonVariant::Ghost,
+        size,
+        disabled,
+        aria_label: Some(tooltip.to_string()),
+        icon: Some(crate::lucide::lucide(icon, 16, "")),
+        children: VNode::empty(),
+        onclick: Some(event_handler(Rc::new(run))),
+        attrs: vec![("title".to_string(), tooltip.to_string())],
+        class,
+        ..Default::default()
+    })
+}
+
 /// 只有图标的 hikari `Button`（无障碍名走 `aria_label`）。
 pub fn icon_only_button(
     icon: LucideIcon,
@@ -162,14 +201,56 @@ pub fn card(children: VNode, id: Option<&str>) -> VNode {
     })
 }
 
-/// 由一个 [`HkAction`] 渲染的按钮。
-pub fn action_button(action: &HkAction, size: ButtonSize) -> VNode {
+/// 由一个 [`HkAction`] 渲染的按钮：hikari `Button`，`testid` 经 `attrs` 落在
+/// `<button>` 根元素上（浏览器套件的 toBeDisabled / toBeEnabled 读的就是它）。
+pub fn action_button(action: &HkAction) -> VNode {
     Button(ButtonProps {
         variant: action.variant,
-        size,
+        size: ButtonSize::Md,
         disabled: action.disabled,
         children: VNode::Text(VText::new(action.label.as_str())),
         onclick: Some(event_handler(action.run.clone())),
+        attrs: action
+            .testid
+            .as_deref()
+            .map(|id| vec![("data-testid".to_string(), id.to_string())])
+            .unwrap_or_default(),
+        ..Default::default()
+    })
+}
+
+/// hikari `Button`，签名对齐旧的 `dx::btn`（标签 / 附加类 / 禁用 / testid /
+/// 按下）：调用点只换前缀。附加类里只认 `admin-btn--primary` / `--danger`
+/// 两个修饰键，映射成 hikari variant；其余附加类原样追加到 `class`。
+pub fn btn(
+    label: &str,
+    extra_class: &str,
+    disabled: bool,
+    testid: Option<&str>,
+    run: impl Fn() + 'static,
+) -> VNode {
+    let (variant, rest): (ButtonVariant, Vec<&str>) = extra_class.split_whitespace().fold(
+        (ButtonVariant::Secondary, Vec::new()),
+        |(v, mut r), c| match c {
+            "admin-btn--primary" => (ButtonVariant::Primary, r),
+            "admin-btn--danger" => (ButtonVariant::Danger, r),
+            "admin-btn--ghost" => (ButtonVariant::Ghost, r),
+            other => {
+                r.push(other);
+                (v, r)
+            }
+        },
+    );
+    Button(ButtonProps {
+        variant,
+        size: ButtonSize::Md,
+        disabled,
+        children: VNode::Text(VText::new(label)),
+        onclick: Some(event_handler(Rc::new(run))),
+        attrs: testid
+            .map(|id| vec![("data-testid".to_string(), id.to_string())])
+            .unwrap_or_default(),
+        class: rest.join(" "),
         ..Default::default()
     })
 }
@@ -190,25 +271,7 @@ pub fn modal(
     footer: Vec<HkAction>,
 ) -> VNode {
     let wide = width == "lg" || width == "xl";
-    let footer_nodes: Vec<VNode> = footer
-        .into_iter()
-        .map(|action| {
-            let extra = match action.variant {
-                ButtonVariant::Primary => "admin-btn--primary",
-                ButtonVariant::Danger => "admin-btn--danger",
-                ButtonVariant::Ghost => "admin-btn--ghost",
-                ButtonVariant::Outline | ButtonVariant::Secondary => "",
-            };
-            let run = action.run;
-            crate::dx::btn(
-                &action.label,
-                extra,
-                action.disabled,
-                action.testid.as_deref(),
-                move || run(),
-            )
-        })
-        .collect();
+    let footer_nodes: Vec<VNode> = footer.iter().map(action_button).collect();
     let frame = rsx! {
         div { class: "adm-modal-body",
             ..vec![body]
