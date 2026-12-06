@@ -2063,6 +2063,8 @@ fn battle_scene(
                         rows: 5,
                         attrs: vec![
                             ("id".to_string(), "battle-share-text".to_string()),
+                            // live-player.cjs 用 getByTestId 找它：id 与 testid 同名。
+                            ("data-testid".to_string(), "battle-share-text".to_string()),
                             ("data-test-bt-log-text".to_string(), "1".to_string()),
                             ("readonly".to_string(), "readonly".to_string()),
                         ],

@@ -1,8 +1,8 @@
 {
-  "build_id": "1796546876",
+  "build_id": "1796550421",
   "base": "/source/plugin/pokemon/wasm",
-  "entry": "/source/plugin/pokemon/wasm/boot.js?v=1796546876",
-  "component": "/source/plugin/pokemon/wasm/component-wrapper/_game2.js?b=1796546876",
+  "entry": "/source/plugin/pokemon/wasm/boot.js?v=1796550421",
+  "component": "/source/plugin/pokemon/wasm/component-wrapper/_game2.js?b=1796550421",
   "interfaces": [
     "canvas-fill-stroke-styles",
     "canvas-rect",
