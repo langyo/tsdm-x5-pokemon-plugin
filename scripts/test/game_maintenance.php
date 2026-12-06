@@ -138,6 +138,9 @@ foreach ([['global' => '1'], ['legacy' => 1, 'global' => ''], ['legacy' => 1, 'g
     [$r] = route_case($flags + ['endpoint' => 'battle']);
     check_route(!$r['success'] && ($r['error_code'] ?? '') === 'game_closed', 'Missing legacy switch and false parsed config remain closed');
 }
+// 维护期重开配置：后台把 set::global_config POST 到 index=admin，由 pokemon.inc.php
+// 转给 admin/dispatch.php（与前端发的请求一致）。这段原在 Dioxus admincp.inc.php
+// 的页面里，页面删除后入口收到路由。
 [$r, $saved] = route_case(['legacy' => 0, 'global' => '0', 'index' => 'admin', 'admin' => true, 'admin_write' => true]);
 check_route($r['success'] && $saved['value'] === '1', 'Administrator can reopen global configuration during maintenance');
 [$r, $saved] = route_case(['legacy' => 0, 'global' => '0', 'index' => 'admin', 'admin_write' => true]);
@@ -163,12 +166,6 @@ check_route(!$r['success'] && $r['message'] === 'system_closed', 'Guests also se
 check_route($r['success'] && $r['page'] === 'admin', 'Default admin route renders the tairitsu shell for admins during maintenance');
 [$r] = route_case(['entry' => 'game', 'legacy' => 0, 'global' => '0', 'index' => 'admin', 'uid' => 0]);
 check_route(!$r['success'] && $r['message'] === 'admin_only', 'Default admin route still rejects non-admins');
-// 维护期重开配置：tairitsu 后台（admin.inc.php）是纯壳，写配置走 admin API
-// （前端发的就是这条请求）。Dioxus admincp 曾在自己的页面里处理 POST，已删除。
-[$r, $saved] = route_case(['legacy' => 0, 'global' => '0', 'endpoint' => 'admin', 'admin' => true, 'admin_write' => true]);
-check_route($r['success'] && $saved['value'] === '1', 'Admin API can reopen global configuration during maintenance');
-[$r, $saved] = route_case(['legacy' => 0, 'global' => '0', 'endpoint' => 'admin', 'admin_write' => true]);
-check_route(!$r['success'] && $saved === null, 'Admin API still rejects ordinary players during maintenance');
 [$r] = route_case(['legacy' => 1, 'global' => '1']);
 check_route($r['success'] && $r['page'] === 'game', 'Router can include the game page with shared access helpers');
 echo "Maintenance route checks passed: $passed", PHP_EOL;
