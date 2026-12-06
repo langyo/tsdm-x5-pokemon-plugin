@@ -1,5 +1,5 @@
 // shim for tairitsu-browser:full/html-input-element
-import { INTERFACES } from '../glue/html/index.js?v=1796550421';
+import { INTERFACES } from '../glue/html/index.js?v=1796574824';
 const obj = INTERFACES['@tairitsu-glue/html-input-element'];
 export const getChecked = obj.getChecked;
 export const getType = obj.getType;

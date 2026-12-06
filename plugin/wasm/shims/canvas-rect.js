@@ -1,5 +1,5 @@
 // shim for tairitsu-browser:full/canvas-rect
-import { INTERFACES } from '../glue/platform/index.js?v=1796550421';
+import { INTERFACES } from '../glue/platform/index.js?v=1796574824';
 const obj = INTERFACES['@tairitsu-glue/canvas-rect'];
 export const clearRect = obj.clearRect;
 export const fillRect = obj.fillRect;
