@@ -578,6 +578,236 @@ impl FieldOpts {
 /// 不写回任何状态的 [`Setter`]：只读字段（禁用的 ID 框）用它。
 pub fn noop_setter(_: &AppState, _: &str, _: &str) {}
 
+// ---------------------------------------------------------------------------
+// 回调模型的表单件：签名与旧 dx 件逐一相同（标签 / 值 / 提示 / 禁用 / on_change），
+// 内部是 hikari Input / Select / Switch + FormField。user_data.rs 的下钻弹窗用
+// 这一套（每字段直接回调写草稿），调用点只换前缀。
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// 表单排版（旧 dx::form_section / row / col / row2 / form_actions 的家）：这些是
+// 带类的 div，不是组件——hikari 没有 12 栅格，shittim-chest 直接写 Tailwind 类。
+// 下钻弹窗的表单靠它们排布，类名沿用（样式在 admin.css / admin-dx.css 里）。
+// ---------------------------------------------------------------------------
+
+/// 表单小节：标题 + 内容（旧 `dx::form_section`）。
+pub fn section(title: &str, children: Vec<VNode>) -> VNode {
+    let title = title.to_string();
+    rsx! {
+        div { class: "admin-form-section",
+            div { class: "admin-form-section__header",
+                h4 { class: "admin-form-section__title", "{title}" }
+            }
+            div { class: "admin-form-section__content", ..children }
+        }
+    }
+}
+
+/// 12 列网格的一行（旧 `dx::row`）。
+pub fn row(children: Vec<VNode>, gap: &str) -> VNode {
+    let style = format!("gap: {gap};");
+    rsx! {
+        div { class: "admin-row", style: style.as_str(), ..children }
+    }
+}
+
+/// 一列（旧 `dx::col`）。
+pub fn col(span: u32, children: Vec<VNode>) -> VNode {
+    let class = format!("admin-col admin-col--{span}");
+    rsx! {
+        div { class: class.as_str(), ..children }
+    }
+}
+
+/// 两列各占一半的一行（旧 `dx::row2`）。
+pub fn row2(left: VNode, right: VNode) -> VNode {
+    row(vec![col(6, vec![left]), col(6, vec![right])], "12px")
+}
+
+/// 动作条（旧 `dx::form_actions`）：左（危险动作）/ 右（取消 + 主操作）。
+pub fn form_actions(left: Vec<VNode>, right: Vec<VNode>) -> VNode {
+    rsx! {
+        div { class: "admin-form-actions",
+            div { class: "admin-form-actions__left", ..left }
+            div { class: "admin-form-actions__right", ..right }
+        }
+    }
+}
+
+/// 带 id / testid 的下拉（旧 `dx::select_with_id`）：效果绑定用，值不在选项里
+/// 时补一项「{值}（已有配置）」。hikari `Select` 原生分支 + attrs 透传。
+#[allow(clippy::too_many_arguments)]
+pub fn select_with_id(
+    label: &str,
+    value: &str,
+    options: &[(&str, &str)],
+    missing_hint: bool,
+    disabled: bool,
+    id: &'static str,
+    on_change: impl Fn(String) + 'static,
+) -> VNode {
+    let value = value.to_string();
+    let missing = !options.iter().any(|(key, _)| *key == value);
+    let mut opts: Vec<SelectOption> = Vec::new();
+    if missing && missing_hint {
+        opts.push(SelectOption {
+            value: value.clone(),
+            label: format!("{value}（已有配置）"),
+            disabled: false,
+        });
+    }
+    for (v, l) in options {
+        opts.push(SelectOption {
+            value: (*v).to_string(),
+            label: (*l).to_string(),
+            disabled: false,
+        });
+    }
+    let field_label = label.to_string();
+    form_field(
+        &field_label,
+        None,
+        Select(SelectProps {
+            model_value: value,
+            options: opts,
+            disabled,
+            native: true,
+            attrs: vec![
+                ("id".to_string(), id.to_string()),
+                ("data-testid".to_string(), id.to_string()),
+            ],
+            on_value_change: Some(EventHandler::new(move |v: String| on_change(v))),
+            ..Default::default()
+        }),
+    )
+}
+
+/// 二选一切换（旧 `dx::bool_input`）：两个 hikari `Button`，选中的是 Primary、
+/// 另一个 Ghost；标签与提示在上方。
+#[allow(clippy::too_many_arguments)]
+pub fn bool_input(
+    label: &str,
+    value: bool,
+    true_label: &str,
+    false_label: &str,
+    hint: &str,
+    disabled: bool,
+    on_change: impl Fn(bool) + 'static,
+) -> VNode {
+    let on_change = Rc::new(on_change);
+    let pick_true = on_change.clone();
+    let pick_false = on_change.clone();
+    let hint = hint.to_string();
+    rsx! {
+        div { class: "config-field",
+            span { class: "field-label", "{label}" }
+            if !hint.is_empty() {
+                span { class: "field-hint", "{hint}" }
+            }
+            div { class: "toggle-group",
+                {btn(true_label, if value { "admin-btn--primary" } else { "admin-btn--ghost" }, disabled, None, move || pick_true(true))}
+                {btn(false_label, if value { "admin-btn--ghost" } else { "admin-btn--primary" }, disabled, None, move || pick_false(false))}
+            }
+        }
+    }
+}
+
+/// 回调模型的文本字段（旧 `dx::text_input`）。
+pub fn text_input_cb(
+    label: &str,
+    value: &str,
+    placeholder: &str,
+    disabled: bool,
+    on_change: impl Fn(String) + 'static,
+) -> VNode {
+    form_field(
+        label,
+        None,
+        Input(InputProps {
+            model_value: value.to_string(),
+            placeholder: (!placeholder.is_empty()).then(|| placeholder.to_string()),
+            disabled,
+            oninput: Some(EventHandler::new(move |v: String| on_change(v))),
+            ..Default::default()
+        }),
+    )
+}
+
+/// 回调模型的无符号数字字段（旧 `dx::number_input`）：解析失败（清空、输入中）
+/// 不写回，与 Dioxus 一致。min / max / step 经 hikari 的 attrs 透传落到元素上。
+#[allow(clippy::too_many_arguments)]
+pub fn number_input_cb(
+    label: &str,
+    value: u64,
+    min: Option<u64>,
+    max: Option<u64>,
+    step: Option<u64>,
+    help: Option<&str>,
+    disabled: bool,
+    on_change: impl Fn(u64) + 'static,
+) -> VNode {
+    let mut attrs = vec![(
+        "step".to_string(),
+        step.map(|v| v.to_string())
+            .unwrap_or_else(|| "1".to_string()),
+    )];
+    if let Some(v) = min {
+        attrs.push(("min".to_string(), v.to_string()));
+    }
+    if let Some(v) = max {
+        attrs.push(("max".to_string(), v.to_string()));
+    }
+    form_field(
+        label,
+        help.map(str::to_string),
+        Input(InputProps {
+            input_type: Some("number".to_string()),
+            model_value: value.to_string(),
+            attrs,
+            disabled,
+            oninput: Some(EventHandler::new(move |v: String| {
+                if let Ok(num) = v.trim().parse::<u64>() {
+                    on_change(num);
+                }
+            })),
+            ..Default::default()
+        }),
+    )
+}
+
+/// 回调模型的下拉（旧 `dx::select_input`）：hikari `Select` 的原生分支
+/// （`native: true`——一个真正的 `<select>`，浏览器套件的 selectOption 认它；
+/// 自定义面板要管开合锚点，回调模型的调用方没有那份状态）。选项是 (值, 文案)。
+pub fn select_input_cb(
+    label: &str,
+    value: &str,
+    options: &[(&str, &str)],
+    help: Option<&str>,
+    disabled: bool,
+    on_change: impl Fn(String) + 'static,
+) -> VNode {
+    let opts: Vec<SelectOption> = options
+        .iter()
+        .map(|(v, l)| SelectOption {
+            value: (*v).to_string(),
+            label: (*l).to_string(),
+            disabled: false,
+        })
+        .collect();
+    form_field(
+        label,
+        help.map(str::to_string),
+        Select(SelectProps {
+            model_value: value.to_string(),
+            options: opts,
+            disabled,
+            native: true,
+            on_value_change: Some(EventHandler::new(move |v: String| on_change(v))),
+            ..Default::default()
+        }),
+    )
+}
+
 /// 带可选项的 `text_field`（见 [`FieldOpts`]）。
 // 参数与 Dioxus 组件的 props 逐项对应，不合并。
 #[allow(clippy::too_many_arguments)]

@@ -280,7 +280,8 @@ async function openUser(page, uid) {
     await page.getByRole('button',{name:'用户数据',exact:true}).click();
     await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
     await openUser(page,1);
-    const money=page.locator('.admin-modal-section--user-meta .admin-field').filter({has:page.locator('label').filter({hasText:/^金钱$/})}).locator('input');
+    // 字段是 hikari FormField（hk::number_input_cb）：.hk-form-field + .hk-form-field-label。
+    const money=page.locator('.admin-modal-section--user-meta .hk-form-field').filter({has:page.locator('.hk-form-field-label').filter({hasText:/^金钱$/})}).locator('input');
     await money.fill('100');
     state.afterHold=p=>p.action==='set::user_info' && JSON.parse(p.data).money===100;
     await page.getByRole('button',{name:'保存用户信息',exact:true}).click();

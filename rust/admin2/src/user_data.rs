@@ -1345,13 +1345,13 @@ fn user_meta_editor(st: &AppState, uid: u64) -> VNode {
     let d = st.drill.clone();
     let draft = d.user_draft.get().unwrap_or_default();
     let busy = st.busy.get();
-    let basic = dx::form_section(
+    let basic = hk::section(
         "基本信息",
-        vec![dx::row(
+        vec![hk::row(
             vec![
-                dx::col(
+                hk::col(
                     4,
-                    vec![dx::number_input(
+                    vec![hk::number_input_cb(
                         "金钱",
                         json_u64(&draft, "money"),
                         Some(0),
@@ -1362,9 +1362,9 @@ fn user_meta_editor(st: &AppState, uid: u64) -> VNode {
                         make_meta_setter(st, "money"),
                     )],
                 ),
-                dx::col(
+                hk::col(
                     4,
-                    vec![dx::number_input(
+                    vec![hk::number_input_cb(
                         "经验值",
                         json_u64(&draft, "experience"),
                         Some(0),
@@ -1375,9 +1375,9 @@ fn user_meta_editor(st: &AppState, uid: u64) -> VNode {
                         make_meta_setter(st, "experience"),
                     )],
                 ),
-                dx::col(
+                hk::col(
                     4,
-                    vec![dx::number_input(
+                    vec![hk::number_input_cb(
                         "战力等级",
                         json_u64(&draft, "strength"),
                         Some(1),
@@ -1392,13 +1392,13 @@ fn user_meta_editor(st: &AppState, uid: u64) -> VNode {
             "12px",
         )],
     );
-    let record = dx::form_section(
+    let record = hk::section(
         "战绩",
-        vec![dx::row(
+        vec![hk::row(
             vec![
-                dx::col(
+                hk::col(
                     4,
-                    vec![dx::number_input(
+                    vec![hk::number_input_cb(
                         "胜场",
                         json_u64(&draft, "win_count"),
                         Some(0),
@@ -1409,9 +1409,9 @@ fn user_meta_editor(st: &AppState, uid: u64) -> VNode {
                         make_meta_setter(st, "win_count"),
                     )],
                 ),
-                dx::col(
+                hk::col(
                     4,
-                    vec![dx::number_input(
+                    vec![hk::number_input_cb(
                         "负场",
                         json_u64(&draft, "lose_count"),
                         Some(0),
@@ -1422,9 +1422,9 @@ fn user_meta_editor(st: &AppState, uid: u64) -> VNode {
                         make_meta_setter(st, "lose_count"),
                     )],
                 ),
-                dx::col(
+                hk::col(
                     4,
-                    vec![dx::number_input(
+                    vec![hk::number_input_cb(
                         "总场次",
                         json_u64(&draft, "total_battles"),
                         Some(0),
@@ -1439,13 +1439,13 @@ fn user_meta_editor(st: &AppState, uid: u64) -> VNode {
             "12px",
         )],
     );
-    let advanced = dx::form_section(
+    let advanced = hk::section(
         "高级属性",
-        vec![dx::row(
+        vec![hk::row(
             vec![
-                dx::col(
+                hk::col(
                     4,
-                    vec![dx::number_input(
+                    vec![hk::number_input_cb(
                         "战力值",
                         json_u64(&draft, "str"),
                         Some(0),
@@ -1456,9 +1456,9 @@ fn user_meta_editor(st: &AppState, uid: u64) -> VNode {
                         make_meta_setter(st, "str"),
                     )],
                 ),
-                dx::col(
+                hk::col(
                     4,
-                    vec![dx::number_input(
+                    vec![hk::number_input_cb(
                         "仓库容量",
                         json_u64(&draft, "boxnum"),
                         Some(1),
@@ -1469,9 +1469,9 @@ fn user_meta_editor(st: &AppState, uid: u64) -> VNode {
                         make_meta_setter(st, "boxnum"),
                     )],
                 ),
-                dx::col(
+                hk::col(
                     4,
-                    vec![dx::number_input(
+                    vec![hk::number_input_cb(
                         "魅力值",
                         json_u64(&draft, "allure"),
                         Some(0),
@@ -1527,7 +1527,7 @@ fn attributes_editor(st: &AppState, group: &'static str, max: u64, busy: bool) -
         for col in 0..3 {
             let index = row * 3 + col;
             let set_state = st.clone();
-            cols.push(dx::col(
+            cols.push(hk::col(
                 4,
                 vec![dx::small_number_input(
                     STAT_LABELS[index],
@@ -1538,7 +1538,7 @@ fn attributes_editor(st: &AppState, group: &'static str, max: u64, busy: bool) -
                 )],
             ));
         }
-        rows.push(dx::row(cols, "8px"));
+        rows.push(hk::row(cols, "8px"));
     }
     rows
 }
@@ -1556,26 +1556,33 @@ fn pokemon_editor_modal(st: &AppState, uid: u64) -> VNode {
     let site = json_str(&draft, "site");
     let status = json_str(&draft, "status");
     let shiny = json_bool(&draft, "is_shiny");
-    let basic = dx::form_section(
+    let basic = hk::section(
         "基本信息",
         vec![
-            dx::row(
+            hk::row(
                 vec![
-                    dx::col(
+                    hk::col(
                         4,
-                        vec![dx::text_input("昵称", &name, "宠物昵称", busy, {
+                        vec![hk::text_input_cb("昵称", &name, "宠物昵称", busy, {
                             let set_state = st.clone();
                             move |value: String| set_pm_text(&set_state, "name", value)
                         })],
                     ),
-                    dx::col(
+                    hk::col(
                         4,
-                        vec![dx::select_input("性别", &sex, SEX_OPTIONS, None, busy, {
-                            let set_state = st.clone();
-                            move |value: String| set_pm_text(&set_state, "sex", value)
-                        })],
+                        vec![hk::select_input_cb(
+                            "性别",
+                            &sex,
+                            SEX_OPTIONS,
+                            None,
+                            busy,
+                            {
+                                let set_state = st.clone();
+                                move |value: String| set_pm_text(&set_state, "sex", value)
+                            },
+                        )],
                     ),
-                    dx::col(
+                    hk::col(
                         4,
                         vec![dx::switch_input("闪光", shiny, None, busy, {
                             let set_state = st.clone();
@@ -1585,11 +1592,11 @@ fn pokemon_editor_modal(st: &AppState, uid: u64) -> VNode {
                 ],
                 "12px",
             ),
-            dx::row(
+            hk::row(
                 vec![
-                    dx::col(
+                    hk::col(
                         6,
-                        vec![dx::select_input(
+                        vec![hk::select_input_cb(
                             "位置",
                             &site,
                             SITE_OPTIONS,
@@ -1601,9 +1608,9 @@ fn pokemon_editor_modal(st: &AppState, uid: u64) -> VNode {
                             },
                         )],
                     ),
-                    dx::col(
+                    hk::col(
                         6,
-                        vec![dx::select_input(
+                        vec![hk::select_input_cb(
                             "状态",
                             &status,
                             STATUS_OPTIONS,
@@ -1620,13 +1627,13 @@ fn pokemon_editor_modal(st: &AppState, uid: u64) -> VNode {
             ),
         ],
     );
-    let stats = dx::form_section(
+    let stats = hk::section(
         "数值属性",
-        vec![dx::row(
+        vec![hk::row(
             vec![
-                dx::col(
+                hk::col(
                     4,
-                    vec![dx::number_input(
+                    vec![hk::number_input_cb(
                         "等级",
                         json_u64(&draft, "level"),
                         Some(1),
@@ -1637,9 +1644,9 @@ fn pokemon_editor_modal(st: &AppState, uid: u64) -> VNode {
                         make_pm_setter(st, "level"),
                     )],
                 ),
-                dx::col(
+                hk::col(
                     4,
-                    vec![dx::number_input(
+                    vec![hk::number_input_cb(
                         "经验值",
                         json_u64(&draft, "experience"),
                         Some(0),
@@ -1650,9 +1657,9 @@ fn pokemon_editor_modal(st: &AppState, uid: u64) -> VNode {
                         make_pm_setter(st, "experience"),
                     )],
                 ),
-                dx::col(
+                hk::col(
                     4,
-                    vec![dx::number_input(
+                    vec![hk::number_input_cb(
                         "亲密度",
                         json_u64(&draft, "intimacy"),
                         Some(0),
@@ -1667,11 +1674,11 @@ fn pokemon_editor_modal(st: &AppState, uid: u64) -> VNode {
             "12px",
         )],
     );
-    let ivs = dx::form_section(
+    let ivs = hk::section(
         "个体值 (0-31)",
         attributes_editor(st, "statistic", 31, busy),
     );
-    let evs = dx::form_section(
+    let evs = hk::section(
         "努力值 (0-255)",
         attributes_editor(st, "base_points", 255, busy),
     );
@@ -1681,7 +1688,7 @@ fn pokemon_editor_modal(st: &AppState, uid: u64) -> VNode {
     let save_state = st.clone();
     let release_draft = draft.clone();
     let save_draft = draft.clone();
-    let actions = dx::form_actions(
+    let actions = hk::form_actions(
         vec![hk::btn(
             "放生宠物",
             "admin-btn--danger",
@@ -1748,17 +1755,17 @@ fn item_editor_modal(st: &AppState, uid: u64) -> VNode {
     let type_field = format!("{type_name} #{type_id}");
     let count = json_u64(&draft, "count");
     let count_state = st.clone();
-    let form = dx::form_section(
+    let form = hk::section(
         "物品信息",
-        vec![dx::row(
+        vec![hk::row(
             vec![
-                dx::col(
+                hk::col(
                     6,
-                    vec![dx::text_input("物品类型", &type_field, "", true, |_| {})],
+                    vec![hk::text_input_cb("物品类型", &type_field, "", true, |_| {})],
                 ),
-                dx::col(
+                hk::col(
                     6,
-                    vec![dx::number_input(
+                    vec![hk::number_input_cb(
                         "数量",
                         count,
                         Some(0),
@@ -1786,7 +1793,7 @@ fn item_editor_modal(st: &AppState, uid: u64) -> VNode {
     let save_state = st.clone();
     let delete_draft = draft.clone();
     let save_draft = draft.clone();
-    let actions = dx::form_actions(
+    let actions = hk::form_actions(
         vec![hk::btn(
             "删除物品",
             "admin-btn--danger",
@@ -1904,7 +1911,7 @@ fn delete_item_modal(st: &AppState, uid: u64) -> VNode {
     let is_valid = (1..=max).contains(&current);
     let count_state = st.clone();
     let count_help = format!("最大可删除 {max} 个");
-    let count_field = dx::number_input(
+    let count_field = hk::number_input_cb(
         "删除数量",
         current,
         Some(1),
@@ -1939,10 +1946,10 @@ fn delete_item_modal(st: &AppState, uid: u64) -> VNode {
             }
         }
     };
-    let form = dx::form_section(
+    let form = hk::section(
         "删除数量",
-        vec![dx::row(
-            vec![dx::col(6, vec![count_field]), dx::col(6, vec![quick])],
+        vec![hk::row(
+            vec![hk::col(6, vec![count_field]), hk::col(6, vec![quick])],
             "12px",
         )],
     );
@@ -2054,9 +2061,9 @@ fn grant_search_step(
             {box_node}
         }
     };
-    dx::form_section(
+    hk::section(
         section_title,
-        vec![dx::row(vec![dx::col(12, vec![field])], "12px")],
+        vec![hk::row(vec![hk::col(12, vec![field])], "12px")],
     )
 }
 
@@ -2138,14 +2145,14 @@ fn grant_pokemon_configure(st: &AppState, draft: &GrantPokeDraft, busy: bool) ->
         "manual" => "手动指定",
         _ => "随机",
     };
-    let basic = dx::form_section(
+    let basic = hk::section(
         "属性设置（留空使用随机值）",
         vec![
-            dx::row(
+            hk::row(
                 vec![
-                    dx::col(
+                    hk::col(
                         6,
-                        vec![dx::text_input(
+                        vec![hk::text_input_cb(
                             "昵称",
                             &draft.name,
                             "留空使用默认名称",
@@ -2156,9 +2163,9 @@ fn grant_pokemon_configure(st: &AppState, draft: &GrantPokeDraft, busy: bool) ->
                             },
                         )],
                     ),
-                    dx::col(
+                    hk::col(
                         6,
-                        vec![dx::number_input(
+                        vec![hk::number_input_cb(
                             "等级",
                             draft.level.trim().parse().unwrap_or(1),
                             Some(1),
@@ -2177,11 +2184,11 @@ fn grant_pokemon_configure(st: &AppState, draft: &GrantPokeDraft, busy: bool) ->
                 ],
                 "12px",
             ),
-            dx::row(
+            hk::row(
                 vec![
-                    dx::col(
+                    hk::col(
                         4,
-                        vec![dx::select_input(
+                        vec![hk::select_input_cb(
                             "位置",
                             site_label,
                             &[("跟随", "跟随玩家"), ("背包", "背包"), ("仓库", "仓库")],
@@ -2202,9 +2209,9 @@ fn grant_pokemon_configure(st: &AppState, draft: &GrantPokeDraft, busy: bool) ->
                             },
                         )],
                     ),
-                    dx::col(
+                    hk::col(
                         4,
-                        vec![dx::select_input(
+                        vec![hk::select_input_cb(
                             "性别",
                             sex_label,
                             &[("未知", "未知"), ("雄性", "雄性"), ("雌性", "雌性")],
@@ -2225,7 +2232,7 @@ fn grant_pokemon_configure(st: &AppState, draft: &GrantPokeDraft, busy: bool) ->
                             },
                         )],
                     ),
-                    dx::col(
+                    hk::col(
                         4,
                         vec![dx::switch_input(
                             "闪光",
@@ -2241,10 +2248,10 @@ fn grant_pokemon_configure(st: &AppState, draft: &GrantPokeDraft, busy: bool) ->
                 ],
                 "12px",
             ),
-            dx::row(
-                vec![dx::col(
+            hk::row(
+                vec![hk::col(
                     6,
-                    vec![dx::number_input(
+                    vec![hk::number_input_cb(
                         "亲密度",
                         draft.intimacy.trim().parse().unwrap_or(50),
                         Some(0),
@@ -2265,9 +2272,9 @@ fn grant_pokemon_configure(st: &AppState, draft: &GrantPokeDraft, busy: bool) ->
         ],
     );
 
-    let mut iv_first: Vec<VNode> = vec![dx::col(
+    let mut iv_first: Vec<VNode> = vec![hk::col(
         6,
-        vec![dx::select_input(
+        vec![hk::select_input_cb(
             "个体值模式",
             iv_mode_label,
             &[
@@ -2310,9 +2317,9 @@ fn grant_pokemon_configure(st: &AppState, draft: &GrantPokeDraft, busy: bool) ->
             .iter()
             .map(|(value, label)| (value.as_str(), label.as_str()))
             .collect();
-        iv_first.push(dx::col(
+        iv_first.push(hk::col(
             6,
-            vec![dx::select_input(
+            vec![hk::select_input_cb(
                 "品质档位",
                 &quality_label,
                 &option_refs,
@@ -2325,16 +2332,16 @@ fn grant_pokemon_configure(st: &AppState, draft: &GrantPokeDraft, busy: bool) ->
             )],
         ));
     }
-    let mut iv_nodes: Vec<VNode> = vec![dx::row(iv_first, "12px")];
+    let mut iv_nodes: Vec<VNode> = vec![hk::row(iv_first, "12px")];
     if draft.iv_mode == "manual" {
         for row in 0..2 {
             let mut cols: Vec<VNode> = Vec::new();
             for col in 0..3 {
                 let index = row * 3 + col;
                 let value = draft.ivs[index].trim().parse::<u64>().unwrap_or(0);
-                cols.push(dx::col(
+                cols.push(hk::col(
                     4,
-                    vec![dx::number_input(
+                    vec![hk::number_input_cb(
                         STAT_LABELS[index],
                         value,
                         Some(0),
@@ -2353,10 +2360,10 @@ fn grant_pokemon_configure(st: &AppState, draft: &GrantPokeDraft, busy: bool) ->
                     )],
                 ));
             }
-            iv_nodes.push(dx::row(cols, "12px"));
+            iv_nodes.push(hk::row(cols, "12px"));
         }
     }
-    let ivs = dx::form_section("个体值设置（品质由六项个体值总和判定）", iv_nodes);
+    let ivs = hk::section("个体值设置（品质由六项个体值总和判定）", iv_nodes);
     vec![readonly, basic, ivs]
 }
 
@@ -2384,12 +2391,12 @@ fn grant_item_modal(st: &AppState, uid: u64) -> VNode {
         });
         let count: u64 = g.item_count.get().trim().parse().unwrap_or(1);
         let count_state = st.clone();
-        let form = dx::form_section(
+        let form = hk::section(
             "数量设置",
-            vec![dx::row(
-                vec![dx::col(
+            vec![hk::row(
+                vec![hk::col(
                     6,
-                    vec![dx::number_input(
+                    vec![hk::number_input_cb(
                         "数量",
                         count,
                         Some(1),
