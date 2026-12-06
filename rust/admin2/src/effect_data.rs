@@ -14,6 +14,7 @@ use tairitsu_vdom::VNode;
 
 use crate::app_state::AppState;
 use crate::dx;
+use crate::hk;
 use crate::state::ToastKind;
 
 fn json_str(v: &Value, key: &str) -> String {
@@ -626,7 +627,7 @@ pub fn page(st: &AppState) -> VNode {
 
     let mut header_buttons: Vec<VNode> = Vec::new();
     let refresh_state = st.clone();
-    header_buttons.push(dx::btn(
+    header_buttons.push(hk::btn(
         "刷新",
         "",
         busy,
@@ -634,7 +635,7 @@ pub fn page(st: &AppState) -> VNode {
         move || reload_effects(&refresh_state),
     ));
     let create_state = st.clone();
-    header_buttons.push(dx::btn(
+    header_buttons.push(hk::btn(
         "新增效果",
         "admin-btn--primary",
         busy,
@@ -764,7 +765,7 @@ fn choice(
     busy: bool,
     on_change: impl Fn(String) + 'static,
 ) -> VNode {
-    dx::select_with_id(label, value, options, true, busy, id, on_change)
+    hk::select_with_id(label, value, options, true, busy, id, on_change)
 }
 
 /// 编辑弹窗（Dioxus `EffectEditor`）。
@@ -951,10 +952,10 @@ fn editor_modal(st: &AppState) -> VNode {
     let desc_value = ed.description.get();
     let version_state = st.clone();
     let version_value = ed.version_input.get();
-    let basic = dx::form_section(
+    let basic = hk::section(
         "基本信息",
         vec![
-            dx::row2(
+            hk::row2(
                 rsx! {
                     div { class: "admin-field",
                         label { class: "admin-field__label", "效果标识" }
@@ -1029,7 +1030,7 @@ fn editor_modal(st: &AppState) -> VNode {
 
     let type_state = st.clone();
     let mut settings_nodes: Vec<VNode> = vec![
-        dx::select_with_id(
+        hk::select_with_id(
             "效果类型",
             params_code(&parse_params(effect.get("params").unwrap_or(&Value::Null))),
             &[
@@ -1063,7 +1064,7 @@ fn editor_modal(st: &AppState) -> VNode {
         },
     ];
     settings_nodes.extend(params_nodes);
-    let settings = dx::form_section("效果设置", settings_nodes);
+    let settings = hk::section("效果设置", settings_nodes);
 
     let error_node = match ed.error.get() {
         Some(message) => rsx! {
@@ -1081,13 +1082,13 @@ fn editor_modal(st: &AppState) -> VNode {
     let save_state = st.clone();
     let close_state = st.clone();
     let save_disabled = busy || validation.is_some();
-    let actions = dx::form_actions(
+    let actions = hk::form_actions(
         Vec::new(),
         vec![
-            dx::btn("取消", "", busy, Some("effect-cancel"), move || {
+            hk::btn("取消", "", busy, Some("effect-cancel"), move || {
                 close_editor(&cancel_state)
             }),
-            dx::btn(
+            hk::btn(
                 "保存效果",
                 "admin-btn--primary",
                 save_disabled,
@@ -1138,14 +1139,14 @@ fn delete_modal(st: &AppState) -> VNode {
         div {
             p { {format!("确定删除「{code}」？正在被技能引用的效果需要先解除绑定。")} }
             {error_node}
-            {dx::form_actions(
+            {hk::form_actions(
                 Vec::new(),
                 vec![
-                    dx::btn("取消", "", busy, Some("effect-cancel"), move || {
+                    hk::btn("取消", "", busy, Some("effect-cancel"), move || {
                         cancel_state.effect_page.deleting.inner().set(None);
                         crate::request_remount();
                     }),
-                    dx::btn("确认删除", "admin-btn--primary", busy, Some("effect-confirm-delete"), move || {
+                    hk::btn("确认删除", "admin-btn--primary", busy, Some("effect-confirm-delete"), move || {
                         confirm_delete(&confirm_state)
                     }),
                 ],

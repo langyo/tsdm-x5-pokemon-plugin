@@ -22,10 +22,10 @@ use hikari_components::feedback::popover::{
     popover_position_style, PopoverAnchorRect, PopoverPlacement,
 };
 use hikari_components::{
-    Alert, AlertProps, AlertVariant, Button, ButtonProps, ButtonSize, ButtonVariant, FormField,
-    FormFieldProps, Input, InputProps, PageHeader, PageHeaderProps, SectionCard, SectionCardProps,
-    Select, SelectOption, SelectProps, Spinner, SpinnerProps, Switch, SwitchProps, Textarea,
-    TextareaProps,
+    AdminTablePage, AdminTablePageProps, Alert, AlertProps, AlertVariant, Button, ButtonProps,
+    ButtonSize, ButtonVariant, Card, CardProps, FormField, FormFieldProps, Input, InputProps,
+    PageHeader, PageHeaderProps, SectionCard, SectionCardProps, Select, SelectOption, SelectProps,
+    Spinner, SpinnerProps, Switch, SwitchProps, Textarea, TextareaProps,
 };
 use tairitsu_macros::rsx;
 use tairitsu_vdom::{EventHandler, VNode, VText};
@@ -97,14 +97,160 @@ pub fn button(
     })
 }
 
-/// 由一个 [`HkAction`] 渲染的按钮。
-pub fn action_button(action: &HkAction, size: ButtonSize) -> VNode {
+/// 带图标的 hikari `Button`（页头动作用：刷新 / 新增）。图标走 hikari 的
+/// `icon` 槽，文案进 children。
+pub fn icon_button(
+    icon: LucideIcon,
+    label: &str,
+    variant: ButtonVariant,
+    size: ButtonSize,
+    disabled: bool,
+    testid: Option<&str>,
+    run: impl Fn() + 'static,
+) -> VNode {
+    let _ = testid;
+    Button(ButtonProps {
+        variant,
+        size,
+        disabled,
+        icon: Some(crate::lucide::lucide(icon, 16, "")),
+        children: VNode::Text(VText::new(label)),
+        onclick: Some(event_handler(Rc::new(run))),
+        ..Default::default()
+    })
+}
+
+/// hikari `Button` 的三档尺寸（对齐旧 `dx::IconBtnSize`）。
+#[derive(Clone, Copy, PartialEq)]
+pub enum IconBtnSize {
+    Default,
+    Small,
+    ExtraSmall,
+}
+
+/// 只有图标的 hikari `Button`，签名对齐旧的 `dx::icon_button`（图标 / 提示 /
+/// 禁用 / 尺寸 / 附加类 / 按下）：`title` 与 `aria-label` 都是提示文案，
+/// 验收脚本按这个无障碍名找按钮（「新增地图」「给予物品」……）。
+pub fn icon_button_dx(
+    icon: LucideIcon,
+    tooltip: &str,
+    disabled: bool,
+    size: IconBtnSize,
+    extra_class: Option<&str>,
+    run: impl Fn() + 'static,
+) -> VNode {
+    let size = match size {
+        IconBtnSize::Default => ButtonSize::Md,
+        IconBtnSize::Small => ButtonSize::Sm,
+        IconBtnSize::ExtraSmall => ButtonSize::Xs,
+    };
+    let class = extra_class.unwrap_or("").trim().to_string();
+    Button(ButtonProps {
+        variant: ButtonVariant::Ghost,
+        size,
+        disabled,
+        aria_label: Some(tooltip.to_string()),
+        icon: Some(crate::lucide::lucide(icon, 16, "")),
+        children: VNode::empty(),
+        onclick: Some(event_handler(Rc::new(run))),
+        attrs: vec![("title".to_string(), tooltip.to_string())],
+        class,
+        ..Default::default()
+    })
+}
+
+/// 只有图标的 hikari `Button`（无障碍名走 `aria_label`）。
+pub fn icon_only_button(
+    icon: LucideIcon,
+    aria_label: &str,
+    variant: ButtonVariant,
+    size: ButtonSize,
+    disabled: bool,
+    run: impl Fn() + 'static,
+) -> VNode {
+    Button(ButtonProps {
+        variant,
+        size,
+        disabled,
+        aria_label: Some(aria_label.to_string()),
+        icon: Some(crate::lucide::lucide(icon, 16, "")),
+        children: VNode::empty(),
+        onclick: Some(event_handler(Rc::new(run))),
+        ..Default::default()
+    })
+}
+
+/// 列表页的壳：hikari `AdminTablePage`。页头（标题 + 右侧动作）、筛选槽、
+/// 加载 / 出错 / 空三态都由它出；`body` 槽放调用方的表格卡片。
+pub fn admin_table_page(props: AdminTablePageProps) -> VNode {
+    AdminTablePage(props)
+}
+
+/// hikari `Card`。
+pub fn card(children: VNode, id: Option<&str>) -> VNode {
+    Card(CardProps {
+        padded: false,
+        class: "adm-list-card".to_string(),
+        children: match id {
+            Some(id) => rsx! {
+                div { "id": id, {children} }
+            },
+            None => children,
+        },
+        ..Default::default()
+    })
+}
+
+/// 由一个 [`HkAction`] 渲染的按钮：hikari `Button`，`testid` 经 `attrs` 落在
+/// `<button>` 根元素上（浏览器套件的 toBeDisabled / toBeEnabled 读的就是它）。
+pub fn action_button(action: &HkAction) -> VNode {
     Button(ButtonProps {
         variant: action.variant,
-        size,
+        size: ButtonSize::Md,
         disabled: action.disabled,
         children: VNode::Text(VText::new(action.label.as_str())),
         onclick: Some(event_handler(action.run.clone())),
+        attrs: action
+            .testid
+            .as_deref()
+            .map(|id| vec![("data-testid".to_string(), id.to_string())])
+            .unwrap_or_default(),
+        ..Default::default()
+    })
+}
+
+/// hikari `Button`，签名对齐旧的 `dx::btn`（标签 / 附加类 / 禁用 / testid /
+/// 按下）：调用点只换前缀。附加类里只认 `admin-btn--primary` / `--danger`
+/// 两个修饰键，映射成 hikari variant；其余附加类原样追加到 `class`。
+pub fn btn(
+    label: &str,
+    extra_class: &str,
+    disabled: bool,
+    testid: Option<&str>,
+    run: impl Fn() + 'static,
+) -> VNode {
+    let (variant, rest): (ButtonVariant, Vec<&str>) = extra_class.split_whitespace().fold(
+        (ButtonVariant::Secondary, Vec::new()),
+        |(v, mut r), c| match c {
+            "admin-btn--primary" => (ButtonVariant::Primary, r),
+            "admin-btn--danger" => (ButtonVariant::Danger, r),
+            "admin-btn--ghost" => (ButtonVariant::Ghost, r),
+            other => {
+                r.push(other);
+                (v, r)
+            }
+        },
+    );
+    Button(ButtonProps {
+        variant,
+        size: ButtonSize::Md,
+        disabled,
+        children: VNode::Text(VText::new(label)),
+        onclick: Some(event_handler(Rc::new(run))),
+        attrs: testid
+            .map(|id| vec![("data-testid".to_string(), id.to_string())])
+            .unwrap_or_default(),
+        class: rest.join(" "),
         ..Default::default()
     })
 }
@@ -125,25 +271,7 @@ pub fn modal(
     footer: Vec<HkAction>,
 ) -> VNode {
     let wide = width == "lg" || width == "xl";
-    let footer_nodes: Vec<VNode> = footer
-        .into_iter()
-        .map(|action| {
-            let extra = match action.variant {
-                ButtonVariant::Primary => "admin-btn--primary",
-                ButtonVariant::Danger => "admin-btn--danger",
-                ButtonVariant::Ghost => "admin-btn--ghost",
-                ButtonVariant::Outline | ButtonVariant::Secondary => "",
-            };
-            let run = action.run;
-            crate::dx::btn(
-                &action.label,
-                extra,
-                action.disabled,
-                action.testid.as_deref(),
-                move || run(),
-            )
-        })
-        .collect();
+    let footer_nodes: Vec<VNode> = footer.iter().map(action_button).collect();
     let frame = rsx! {
         div { class: "adm-modal-body",
             ..vec![body]
@@ -449,6 +577,236 @@ impl FieldOpts {
 
 /// 不写回任何状态的 [`Setter`]：只读字段（禁用的 ID 框）用它。
 pub fn noop_setter(_: &AppState, _: &str, _: &str) {}
+
+// ---------------------------------------------------------------------------
+// 回调模型的表单件：签名与旧 dx 件逐一相同（标签 / 值 / 提示 / 禁用 / on_change），
+// 内部是 hikari Input / Select / Switch + FormField。user_data.rs 的下钻弹窗用
+// 这一套（每字段直接回调写草稿），调用点只换前缀。
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// 表单排版（旧 dx::form_section / row / col / row2 / form_actions 的家）：这些是
+// 带类的 div，不是组件——hikari 没有 12 栅格，shittim-chest 直接写 Tailwind 类。
+// 下钻弹窗的表单靠它们排布，类名沿用（样式在 admin.css / admin-dx.css 里）。
+// ---------------------------------------------------------------------------
+
+/// 表单小节：标题 + 内容（旧 `dx::form_section`）。
+pub fn section(title: &str, children: Vec<VNode>) -> VNode {
+    let title = title.to_string();
+    rsx! {
+        div { class: "admin-form-section",
+            div { class: "admin-form-section__header",
+                h4 { class: "admin-form-section__title", "{title}" }
+            }
+            div { class: "admin-form-section__content", ..children }
+        }
+    }
+}
+
+/// 12 列网格的一行（旧 `dx::row`）。
+pub fn row(children: Vec<VNode>, gap: &str) -> VNode {
+    let style = format!("gap: {gap};");
+    rsx! {
+        div { class: "admin-row", style: style.as_str(), ..children }
+    }
+}
+
+/// 一列（旧 `dx::col`）。
+pub fn col(span: u32, children: Vec<VNode>) -> VNode {
+    let class = format!("admin-col admin-col--{span}");
+    rsx! {
+        div { class: class.as_str(), ..children }
+    }
+}
+
+/// 两列各占一半的一行（旧 `dx::row2`）。
+pub fn row2(left: VNode, right: VNode) -> VNode {
+    row(vec![col(6, vec![left]), col(6, vec![right])], "12px")
+}
+
+/// 动作条（旧 `dx::form_actions`）：左（危险动作）/ 右（取消 + 主操作）。
+pub fn form_actions(left: Vec<VNode>, right: Vec<VNode>) -> VNode {
+    rsx! {
+        div { class: "admin-form-actions",
+            div { class: "admin-form-actions__left", ..left }
+            div { class: "admin-form-actions__right", ..right }
+        }
+    }
+}
+
+/// 带 id / testid 的下拉（旧 `dx::select_with_id`）：效果绑定用，值不在选项里
+/// 时补一项「{值}（已有配置）」。hikari `Select` 原生分支 + attrs 透传。
+#[allow(clippy::too_many_arguments)]
+pub fn select_with_id(
+    label: &str,
+    value: &str,
+    options: &[(&str, &str)],
+    missing_hint: bool,
+    disabled: bool,
+    id: &'static str,
+    on_change: impl Fn(String) + 'static,
+) -> VNode {
+    let value = value.to_string();
+    let missing = !options.iter().any(|(key, _)| *key == value);
+    let mut opts: Vec<SelectOption> = Vec::new();
+    if missing && missing_hint {
+        opts.push(SelectOption {
+            value: value.clone(),
+            label: format!("{value}（已有配置）"),
+            disabled: false,
+        });
+    }
+    for (v, l) in options {
+        opts.push(SelectOption {
+            value: (*v).to_string(),
+            label: (*l).to_string(),
+            disabled: false,
+        });
+    }
+    let field_label = label.to_string();
+    form_field(
+        &field_label,
+        None,
+        Select(SelectProps {
+            model_value: value,
+            options: opts,
+            disabled,
+            native: true,
+            attrs: vec![
+                ("id".to_string(), id.to_string()),
+                ("data-testid".to_string(), id.to_string()),
+            ],
+            on_value_change: Some(EventHandler::new(move |v: String| on_change(v))),
+            ..Default::default()
+        }),
+    )
+}
+
+/// 二选一切换（旧 `dx::bool_input`）：两个 hikari `Button`，选中的是 Primary、
+/// 另一个 Ghost；标签与提示在上方。
+#[allow(clippy::too_many_arguments)]
+pub fn bool_input(
+    label: &str,
+    value: bool,
+    true_label: &str,
+    false_label: &str,
+    hint: &str,
+    disabled: bool,
+    on_change: impl Fn(bool) + 'static,
+) -> VNode {
+    let on_change = Rc::new(on_change);
+    let pick_true = on_change.clone();
+    let pick_false = on_change.clone();
+    let hint = hint.to_string();
+    rsx! {
+        div { class: "config-field",
+            span { class: "field-label", "{label}" }
+            if !hint.is_empty() {
+                span { class: "field-hint", "{hint}" }
+            }
+            div { class: "toggle-group",
+                {btn(true_label, if value { "admin-btn--primary" } else { "admin-btn--ghost" }, disabled, None, move || pick_true(true))}
+                {btn(false_label, if value { "admin-btn--ghost" } else { "admin-btn--primary" }, disabled, None, move || pick_false(false))}
+            }
+        }
+    }
+}
+
+/// 回调模型的文本字段（旧 `dx::text_input`）。
+pub fn text_input_cb(
+    label: &str,
+    value: &str,
+    placeholder: &str,
+    disabled: bool,
+    on_change: impl Fn(String) + 'static,
+) -> VNode {
+    form_field(
+        label,
+        None,
+        Input(InputProps {
+            model_value: value.to_string(),
+            placeholder: (!placeholder.is_empty()).then(|| placeholder.to_string()),
+            disabled,
+            oninput: Some(EventHandler::new(move |v: String| on_change(v))),
+            ..Default::default()
+        }),
+    )
+}
+
+/// 回调模型的无符号数字字段（旧 `dx::number_input`）：解析失败（清空、输入中）
+/// 不写回，与 Dioxus 一致。min / max / step 经 hikari 的 attrs 透传落到元素上。
+#[allow(clippy::too_many_arguments)]
+pub fn number_input_cb(
+    label: &str,
+    value: u64,
+    min: Option<u64>,
+    max: Option<u64>,
+    step: Option<u64>,
+    help: Option<&str>,
+    disabled: bool,
+    on_change: impl Fn(u64) + 'static,
+) -> VNode {
+    let mut attrs = vec![(
+        "step".to_string(),
+        step.map(|v| v.to_string())
+            .unwrap_or_else(|| "1".to_string()),
+    )];
+    if let Some(v) = min {
+        attrs.push(("min".to_string(), v.to_string()));
+    }
+    if let Some(v) = max {
+        attrs.push(("max".to_string(), v.to_string()));
+    }
+    form_field(
+        label,
+        help.map(str::to_string),
+        Input(InputProps {
+            input_type: Some("number".to_string()),
+            model_value: value.to_string(),
+            attrs,
+            disabled,
+            oninput: Some(EventHandler::new(move |v: String| {
+                if let Ok(num) = v.trim().parse::<u64>() {
+                    on_change(num);
+                }
+            })),
+            ..Default::default()
+        }),
+    )
+}
+
+/// 回调模型的下拉（旧 `dx::select_input`）：hikari `Select` 的原生分支
+/// （`native: true`——一个真正的 `<select>`，浏览器套件的 selectOption 认它；
+/// 自定义面板要管开合锚点，回调模型的调用方没有那份状态）。选项是 (值, 文案)。
+pub fn select_input_cb(
+    label: &str,
+    value: &str,
+    options: &[(&str, &str)],
+    help: Option<&str>,
+    disabled: bool,
+    on_change: impl Fn(String) + 'static,
+) -> VNode {
+    let opts: Vec<SelectOption> = options
+        .iter()
+        .map(|(v, l)| SelectOption {
+            value: (*v).to_string(),
+            label: (*l).to_string(),
+            disabled: false,
+        })
+        .collect();
+    form_field(
+        label,
+        help.map(str::to_string),
+        Select(SelectProps {
+            model_value: value.to_string(),
+            options: opts,
+            disabled,
+            native: true,
+            on_value_change: Some(EventHandler::new(move |v: String| on_change(v))),
+            ..Default::default()
+        }),
+    )
+}
 
 /// 带可选项的 `text_field`（见 [`FieldOpts`]）。
 // 参数与 Dioxus 组件的 props 逐项对应，不合并。

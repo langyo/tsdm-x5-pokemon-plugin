@@ -382,6 +382,46 @@ html {
 
     &:hover { color: #333; }
   }
+  // 列表页（list_page.rs）：壳是 hikari AdminTablePage——页头 / 筛选槽 / 三态
+  // 都由它出。这里只管页面片段：页面本体是弹性列（表格卡片在剩余空间里
+  // 滚动），筛选行横排，卡片内表格贴边。
+  .hk-admin-table-page {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .hk-admin-table-page-filter { flex: none; }
+  .adm-list-filter {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 6px 0 2px;
+    font-size: 12px;
+    color: rgb(var(--color-text-secondary));
+
+    &__head { display: flex; align-items: center; gap: 8px; }
+    &__label { font-weight: 600; color: rgb(var(--color-text)); }
+    &__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+    &__actions { display: flex; gap: 8px; }
+  }
+  .adm-list-actions { display: flex; align-items: center; gap: 8px; }
+  .adm-list-card {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+
+    &__scroll {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+      position: relative;
+    }
+    .admin-table { margin: 0; }
+  }
   .adm-editor-body { padding: 16px 18px; }
   .adm-editor-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
   .adm-editor-field {

@@ -1,5 +1,5 @@
 // shim for tairitsu-browser:full/platform-helpers
-import { INTERFACES } from '../glue/platform/index.js?v=1796550421';
+import { INTERFACES } from '../glue/platform/index.js?v=1796576179';
 const obj = INTERFACES['@tairitsu-glue/platform-helpers'];
 export const cancelAnimationFrame = obj.cancelAnimationFrame;
 export const clearInterval = obj.clearInterval;

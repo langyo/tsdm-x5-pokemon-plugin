@@ -1,5 +1,5 @@
 // shim for tairitsu-browser:full/document
-import { INTERFACES } from '../glue/dom/index.js?v=1796550421';
+import { INTERFACES } from '../glue/dom/index.js?v=1796576179';
 const obj = INTERFACES['@tairitsu-glue/document'];
 export const createElement = obj.createElement;
 export const createElementNs = obj.createElementNs;

@@ -7,6 +7,7 @@ use tairitsu_macros::{component, rsx};
 use tairitsu_vdom::{EventHandler, VNode};
 
 use crate::app_state::AppState;
+use crate::hk;
 use crate::lucide::LucideIcon;
 use crate::state::{AdminRoute, ToastKind};
 
@@ -550,7 +551,7 @@ fn global_config_page(st: &AppState) -> VNode {
                 div { class: "admin-card", "role": "alert",
                     p { {format!("读取配置失败：{error}")} }
                     p { "请重新读取配置，成功后才能编辑或保存。" }
-                    {crate::dx::btn("重新读取配置", "admin-btn--primary", busy, None, move || {
+                    {hk::btn("重新读取配置", "admin-btn--primary", busy, None, move || {
                         reload_config(&reload_state)
                     })}
                 }
@@ -594,19 +595,19 @@ fn global_config_page(st: &AppState) -> VNode {
                 }
             }
             div { class: "admin-list-bottom-dock__actions",
-                {crate::dx::icon_button(
+                {hk::icon_button_dx(
                     LucideIcon::RotateCcw,
                     "恢复已保存版本",
                     busy || !initialized || !dirty,
-                    crate::dx::IconBtnSize::Default,
+                    hk::IconBtnSize::Default,
                     None,
                     move || reset_config(&reset_state),
                 )}
-                {crate::dx::icon_button(
+                {hk::icon_button_dx(
                     LucideIcon::Save,
                     "保存配置",
                     busy || !initialized || !dirty,
-                    crate::dx::IconBtnSize::Default,
+                    hk::IconBtnSize::Default,
                     None,
                     move || save_config(&save_state),
                 )}
@@ -4130,10 +4131,10 @@ fn skill_editor_modal(st: &AppState) -> VNode {
     let unbind_state = st.clone();
     template_nodes.push(rsx! {
         div { class: "admin-actions",
-            {crate::dx::btn("刷新效果列表", "", busy, Some("skill-effect-refresh"), move || {
+            {hk::btn("刷新效果列表", "", busy, Some("skill-effect-refresh"), move || {
                 load_effect_templates(&refresh_state)
             })}
-            {crate::dx::btn("解除绑定", "", busy || selected_effect_id == 0, Some("skill-effect-unbind"), move || {
+            {hk::btn("解除绑定", "", busy || selected_effect_id == 0, Some("skill-effect-unbind"), move || {
                 unbind_skill_effect(&unbind_state)
             })}
         }
@@ -5105,8 +5106,8 @@ fn config_form_sections(st: &AppState) -> Vec<VNode> {
                     }
                 }
                 div { class: "admin-actions",
-                    {crate::dx::btn("取消", "", false, None, move || close_announcement(&cancel_state))}
-                    {crate::dx::btn("保存", "admin-btn--primary", false, None, move || save_announcement(&save_state))}
+                    {hk::btn("取消", "", false, None, move || close_announcement(&cancel_state))}
+                    {hk::btn("保存", "admin-btn--primary", false, None, move || save_announcement(&save_state))}
                 }
             }
         };
@@ -5158,10 +5159,10 @@ fn news_announcements_field(st: &AppState, config: &serde_json::Value) -> VNode 
                     div { class: "admin-news-announcements__item-url", "{url}" }
                 }
                 div { class: "admin-news-announcements__item-actions",
-                    {crate::dx::btn("编辑", "admin-btn--small", false, None, move || {
+                    {hk::btn("编辑", "admin-btn--small", false, None, move || {
                         open_announcement(&edit_state, Some(idx))
                     })}
-                    {crate::dx::btn("删除", "admin-btn--small admin-btn--danger", false, None, move || {
+                    {hk::btn("删除", "admin-btn--small admin-btn--danger", false, None, move || {
                         remove_announcement(&del_state, idx)
                     })}
                 }
@@ -5181,7 +5182,7 @@ fn news_announcements_field(st: &AppState, config: &serde_json::Value) -> VNode 
             label { class: "field-label", "首页新闻公告列表" }
             div { class: "admin-news-announcements__list", ..item_nodes }
             {empty}
-            {crate::dx::btn("新增公告", "admin-btn--primary", false, None, move || {
+            {hk::btn("新增公告", "admin-btn--primary", false, None, move || {
                 open_announcement(&new_state, None)
             })}
         }
