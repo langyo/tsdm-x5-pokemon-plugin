@@ -15,10 +15,10 @@ crate-type = ["cdylib", "rlib"]
 #   后台壳自 #1011 起有 AdminShell / AdminHeader / NavSidebar / AdminTablePage
 #   镜像，表单控件自 #1638 起有原生 Select。
 [dependencies]
-tairitsu-vdom = { version = "^0.6.2", default-features = false }
-tairitsu-hooks = { version = "^0.6.2", default-features = false }
-tairitsu-macros = { version = "^0.6.2", default-features = false }
-tairitsu-web = { version = "^0.6.2", default-features = false, features = [
+tairitsu-vdom = { version = "0.6", default-features = false }
+tairitsu-hooks = { version = "0.6", default-features = false }
+tairitsu-macros = { version = "0.6", default-features = false }
+tairitsu-web = { version = "0.6", default-features = false, features = [
     "browser",
     "vdom",
     "wit-bindings",

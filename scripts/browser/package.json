@@ -12,6 +12,6 @@
     "test:effects": "node admin-effects.cjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.62.1"
+    "@playwright/test": "^1"
   }
 }

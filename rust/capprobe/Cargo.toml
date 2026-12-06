@@ -11,10 +11,10 @@ crate-type = ["cdylib", "rlib"]
 # 依赖与 _game2 / _admin2 同源（crates.io ^0.6 线，策略注释见 game2/Cargo.toml）：
 # 探针必须跑在与正式组件同一份 tairitsu 之上，否则探针通过的东西证明不了组件。
 [dependencies]
-tairitsu-vdom = { version = "^0.6.2", default-features = false }
-tairitsu-hooks = { version = "^0.6.2", default-features = false }
-tairitsu-macros = { version = "^0.6.2", default-features = false }
-tairitsu-web = { version = "^0.6.2", default-features = false, features = [
+tairitsu-vdom = { version = "0.6", default-features = false }
+tairitsu-hooks = { version = "0.6", default-features = false }
+tairitsu-macros = { version = "0.6", default-features = false }
+tairitsu-web = { version = "0.6", default-features = false, features = [
     "browser",
     "vdom",
     "wit-bindings",
