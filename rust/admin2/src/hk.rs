@@ -22,10 +22,10 @@ use hikari_components::feedback::popover::{
     popover_position_style, PopoverAnchorRect, PopoverPlacement,
 };
 use hikari_components::{
-    Alert, AlertProps, AlertVariant, Button, ButtonProps, ButtonSize, ButtonVariant, FormField,
-    FormFieldProps, Input, InputProps, PageHeader, PageHeaderProps, SectionCard, SectionCardProps,
-    Select, SelectOption, SelectProps, Spinner, SpinnerProps, Switch, SwitchProps, Textarea,
-    TextareaProps,
+    AdminTablePage, AdminTablePageProps, Alert, AlertProps, AlertVariant, Button, ButtonProps,
+    ButtonSize, ButtonVariant, Card, CardProps, FormField, FormFieldProps, Input, InputProps,
+    PageHeader, PageHeaderProps, SectionCard, SectionCardProps, Select, SelectOption, SelectProps,
+    Spinner, SpinnerProps, Switch, SwitchProps, Textarea, TextareaProps,
 };
 use tairitsu_macros::rsx;
 use tairitsu_vdom::{EventHandler, VNode, VText};
@@ -93,6 +93,71 @@ pub fn button(
         disabled,
         children: VNode::Text(VText::new(label)),
         onclick: Some(event_handler(Rc::new(run))),
+        ..Default::default()
+    })
+}
+
+/// 带图标的 hikari `Button`（页头动作用：刷新 / 新增）。图标走 hikari 的
+/// `icon` 槽，文案进 children。
+pub fn icon_button(
+    icon: LucideIcon,
+    label: &str,
+    variant: ButtonVariant,
+    size: ButtonSize,
+    disabled: bool,
+    testid: Option<&str>,
+    run: impl Fn() + 'static,
+) -> VNode {
+    let _ = testid;
+    Button(ButtonProps {
+        variant,
+        size,
+        disabled,
+        icon: Some(crate::lucide::lucide(icon, 16, "")),
+        children: VNode::Text(VText::new(label)),
+        onclick: Some(event_handler(Rc::new(run))),
+        ..Default::default()
+    })
+}
+
+/// 只有图标的 hikari `Button`（无障碍名走 `aria_label`）。
+pub fn icon_only_button(
+    icon: LucideIcon,
+    aria_label: &str,
+    variant: ButtonVariant,
+    size: ButtonSize,
+    disabled: bool,
+    run: impl Fn() + 'static,
+) -> VNode {
+    Button(ButtonProps {
+        variant,
+        size,
+        disabled,
+        aria_label: Some(aria_label.to_string()),
+        icon: Some(crate::lucide::lucide(icon, 16, "")),
+        children: VNode::empty(),
+        onclick: Some(event_handler(Rc::new(run))),
+        ..Default::default()
+    })
+}
+
+/// 列表页的壳：hikari `AdminTablePage`。页头（标题 + 右侧动作）、筛选槽、
+/// 加载 / 出错 / 空三态都由它出；`body` 槽放调用方的表格卡片。
+pub fn admin_table_page(props: AdminTablePageProps) -> VNode {
+    AdminTablePage(props)
+}
+
+/// hikari `Card`。
+pub fn card(children: VNode, id: Option<&str>) -> VNode {
+    Card(CardProps {
+        padded: false,
+        class: "adm-list-card".to_string(),
+        children: match id {
+            Some(id) => rsx! {
+                div { "id": id, {children} }
+            },
+            None => children,
+        },
         ..Default::default()
     })
 }

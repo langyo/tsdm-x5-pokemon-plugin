@@ -907,6 +907,59 @@ applier 把 DOM 节点换对了，但 `init_runtime` 的 `root_ref` 仍指向**�
 确认 patch 解析到哪个 checkout**（`grep Cargo.lock` 的 `source =`），以及**每次
 改完看截图 / 看 DOM，不凭代码推断**。
 
+#### 后台彻底 hikari 化：以 shittim-chest 为规格（2026-12-06，进行中）
+
+用户看过后台后指出：「你给后台新增了一个页面，但风格上和别人居然还不一样」——
+列表页是 Dioxus 式的「h2 + 底部 dock + 折叠筛选 + 裸表格」，而 hikari 生态的后台
+（shittim-chest 的 `/backend`、ayane 的 `ShellLayout`）是另一种布局：**页头左标题、
+右侧动作、页头下筛选条、卡片里的表格、每行一个 ⋯ 菜单**。要求：后台全部用 hikari
+现成组件，"你要做的只是抄出来"，自搓组件只保留在插件前台（game2）。
+
+**规格来源**：shittim-chest 的 `packages/webui/src/views/admin/*.tsx`（Vue JSX +
+hikari）。一个典型列表页（`DeviceModelsView`）：
+
+```tsx
+<HkAdminTablePage title subtitle loading rows columns rowKey emptyTitle>
+  {{ actions: () => [<HkButton variant="ghost" size="sm" icon="…" label="…" />],
+     body: () => <HkCard padded={false}><HkTable … manageable onManage={…}>
+              {{ "cell-name": ({row}) => <button …>{row.name}</button> }}</HkTable></HkCard> }}
+</HkAdminTablePage>
+```
+
+hikari 的 Rust 侧 `AdminTablePageProps` 与之一一对应：`title / subtitle / loading /
+error / rows: Vec<TableRow> / columns / `empty_title` / manageable / `on_manage` /
+actions / filter / body / `create_modal` / `edit_modal``。`TableRow { key, cells:
+Vec<String>, manage }`——**cells 是纯文本**，富单元格（宠物的属性标签、六维条）走
+`body` 槽自己放 `Card + Table`。hikari 的 Table 没有分页，「加载更多」留在 body 槽末尾。
+
+**现状盘点**：`rust/admin2/src/dx.rs` 共 26 个自搓件，**只有 11 个在用（43 处调用）**，
+其余 15 个是写了没接上的死代码。在用的：`btn` / `icon_button` / `action_modal`（弹窗
+壳 + 按钮）、`form_section / row / col / form_actions / text_input / number_input /
+`textarea_input` / `bool_input``（编辑器表单）、``toast_host` / `fullscreen_overlay``（壳）。
+`hk.rs` 已有 18 个 hikari 包装（`button / modal / page_header / alert / text_field /
+`textarea_field` / switch / `select_field` / `form_field` / `anchored_menu` …`），宠物编辑器
+早已全用 `hk::`——**admin2 是两套并存**，这就是风格不一致的根源。
+
+**分步**（每步独立 PR，全量回归 + CI 后合入）：
+
+1. 技能编辑器 `dx::` → `hk::`（PR #143）：`form_section / row / col / number_input /
+   `textarea_input` / `form_actions` / `bool_input`` 全换 hikari Input / Textarea / Switch；
+   `hk.rs` 加 `FieldOpts { placeholder, attrs, disabled }` 让包装能透传 testid。
+   发现：`hk::section_card` **没有任何已发布的样式**（所有 bundle 里都没有
+   `.hk-section-header*` 规则），用了会渲染成无样式的 h3——所以编辑器沿用宠物编辑器
+   的 `adm-editor-section-title + adm-editor-grid` 模式。
+1. 列表页 `dx_table_page` → `AdminTablePage`（进行中）：页头右侧 刷新/新增、`filter`
+   槽放筛选、纯文本页用 `rows + manageable + on_manage`（⋯ 打开现有的 hikari
+   `row_menu_overlay`），宠物页用 `body` 槽保留富单元格。
+1. `dx::action_modal` → hikari `Modal` + 回归套件钩子迁移（`.admin-action-modal` →
+   `.hk-modal`）。注意 `hk.rs:101-108` 的注释：弹窗壳故意保留 Dioxus DOM，是因为
+   浏览器套件按那些类名找——**组件替换和验收钩子迁移必须同一步做**。
+1. 删 `dx.rs / dx.scss / admin-dx.css / rust/admin/styles`（35 个 Dioxus SCSS，是
+   删 Dioxus 时唯一暂留的资产）。
+
+教训：**"一个页面风格不一样"不是 CSS 问题，是两套组件体系并存**——只换皮肤
+（第 1 步）不会让它"像别人"，要换骨架（第 2 步）。
+
 #### 删除 Dioxus 前端：一次差点断掉整个后台的迁移（2026-12-06）
 
 用户决定彻底删除 Dioxus 前端（回滚点 tag `latest-dioxus`），并把 `plugin/wasm2` 改名

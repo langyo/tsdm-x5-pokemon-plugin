@@ -32,6 +32,7 @@ use crate::pages::{
     apply_list_filters_pub, load_more_list_pub, reload_list_pub, reset_list_filters_pub,
 };
 use crate::state::{EntitySpec, FilterKind, ListState};
+use hikari_components::{AdminTablePageProps, ButtonSize, ButtonVariant};
 
 /// Dioxus 表格的「新增」按钮：(文案, 点击回调)。文案是 dock 里图标按钮的
 /// title / aria-label（验收脚本按它找按钮：「新增宠物」「新增道具」「新增地图」）。
@@ -92,131 +93,9 @@ pub fn row_menu_overlay(st: &AppState, actions: Vec<HkAction>) -> VNode {
 // 底部 dock（pages/shared.rs 的 ListBottomDock）
 // ---------------------------------------------------------------------------
 
-/// `ListBottomDock` 的入参（与 Dioxus 组件的 props 逐项对应；`on_*` 是回调）。
-pub struct DockProps {
-    pub total_count: u64,
-    pub loaded_count: u64,
-    pub is_filtered: bool,
-    /// 全局忙：三个按钮一起禁用。
-    pub disabled: bool,
-    pub show_create: bool,
-    pub create_title: &'static str,
-    pub create_disabled: bool,
-    pub on_create: Option<Rc<dyn Fn()>>,
-    pub reload_disabled: bool,
-    pub on_reload: Rc<dyn Fn()>,
-    pub show_filter: bool,
-    pub on_filter_toggle: Rc<dyn Fn()>,
-}
-
-/// `ListBottomDock`：`div.admin-list-bottom-dock` = 状态区（总数 / 已加载）+
-/// 三个图标按钮（新增 / 重新加载 / 筛选）。筛选生效时「筛选」按钮带
-/// `admin-icon-button--active`。提示文案走 `dx::icon_button` 的 title /
-/// aria-label。
-pub fn list_bottom_dock(props: DockProps) -> VNode {
-    let total = props.total_count.to_string();
-    let loaded = props.loaded_count.to_string();
-    let mut actions: Vec<VNode> = Vec::new();
-    if props.show_create {
-        if let Some(on_create) = props.on_create {
-            actions.push(crate::dx::icon_button(
-                LucideIcon::Plus,
-                props.create_title,
-                props.disabled || props.create_disabled,
-                crate::dx::IconBtnSize::Default,
-                None,
-                move || on_create(),
-            ));
-        }
-    }
-    let on_reload = props.on_reload;
-    actions.push(crate::dx::icon_button(
-        // hikari 的图标集没有 RotateCcw；Loading（一段圆弧）是 hikari 自己
-        // 代替「重试」的写法（theme/error_boundary.rs）。
-        LucideIcon::RotateCcw,
-        "重新加载",
-        props.disabled || props.reload_disabled,
-        crate::dx::IconBtnSize::Default,
-        None,
-        move || on_reload(),
-    ));
-    if props.show_filter {
-        let active = props.is_filtered.then_some("admin-icon-button--active");
-        let on_toggle = props.on_filter_toggle;
-        actions.push(crate::dx::icon_button(
-            LucideIcon::Search,
-            "筛选",
-            props.disabled,
-            crate::dx::IconBtnSize::Default,
-            active,
-            move || on_toggle(),
-        ));
-    }
-    rsx! {
-        div { class: "admin-list-bottom-dock",
-            div { class: "admin-list-bottom-dock__status",
-                div { class: "admin-list-bottom-dock__summary",
-                    span { class: "admin-list-status-bar__item",
-                        span { class: "admin-list-status-bar__label", "总数" }
-                        strong { class: "admin-list-status-bar__value", "{total}" }
-                    }
-                    span { class: "admin-list-status-bar__item",
-                        span { class: "admin-list-status-bar__label", "已加载" }
-                        strong { class: "admin-list-status-bar__value", "{loaded}" }
-                    }
-                }
-            }
-            div { class: "admin-list-bottom-dock__actions", ..actions }
-        }
-    }
-}
-
 // ---------------------------------------------------------------------------
-// 折叠筛选面板（pages/shared.rs 的 FilterCollapsiblePanel / FilterFieldRow）
+// 筛选字段（pages/shared.rs 的 FilterFieldRow）
 // ---------------------------------------------------------------------------
-
-/// `FilterCollapsiblePanel` 的入参；`fields` 是调用方按各自筛选状态画好的
-/// `FilterFieldRow`。
-pub struct FilterPanelProps {
-    pub fields: Vec<VNode>,
-    pub disabled: bool,
-    pub visible: bool,
-    pub on_close: Rc<dyn Fn()>,
-    pub on_apply: Rc<dyn Fn()>,
-    pub on_reset: Rc<dyn Fn()>,
-}
-
-/// `FilterCollapsiblePanel`：`div.admin-inline-filter[.is-open]` = 遮罩（点击
-/// 关闭）+ 字段列表 + 页脚（「应用筛选」/「查询中...」+「重置筛选」）。收起时
-/// 节点仍在（透明且不响应指针），与 Dioxus 相同。
-pub fn filter_collapsible_panel(props: FilterPanelProps) -> VNode {
-    let class = if props.visible {
-        "admin-inline-filter is-open"
-    } else {
-        "admin-inline-filter"
-    };
-    let on_close = props.on_close;
-    let on_apply = props.on_apply;
-    let on_reset = props.on_reset;
-    let apply_label = if props.disabled {
-        "查询中..."
-    } else {
-        "应用筛选"
-    };
-    rsx! {
-        div { class: class,
-            div {
-                class: "admin-inline-filter__backdrop",
-                onclick: move |_: tairitsu_vdom::MouseEvent| on_close(),
-            }
-            div { class: "admin-inline-filter__body", ..props.fields }
-            div { class: "admin-inline-filter__footer",
-                {crate::dx::btn(apply_label, "admin-btn--primary", props.disabled, None, move || on_apply())}
-                {crate::dx::btn("重置筛选", "", props.disabled, None, move || on_reset())}
-            }
-        }
-    }
-}
 
 /// 字段的 operator 下拉选项（Dioxus `operator_options`）：主键只有「=」；
 /// 文本是「包含 / 不包含」（服务端对文本的 equal 与 contains 同义）；数字六种。
@@ -388,46 +267,43 @@ pub fn dx_table_page(
     let loaded_count = ls.loaded_count.get();
     let has_more = matches!(load_state, Some(Ok(()))) && !filtered && loaded_count < total;
     let table_class = format!("admin-table admin-table--{}", shape.kind);
-
-    // ---- 底部 dock ----
+    // ---- 页头动作：刷新 + 新增（hikari Button，shittim-chest 的列表页把动作放页头右侧）----
     let (create_title, on_create) = match create {
         Some((title, on_new)) => (title, Some(on_new)),
         None => ("", None),
     };
     let reload_state = st.clone();
     let reload_ls = ls.clone();
-    let toggle_ls = ls.clone();
-    let dock = list_bottom_dock(DockProps {
-        total_count: total,
-        loaded_count,
-        is_filtered: filtered,
-        disabled: busy,
-        show_create: on_create.is_some(),
-        create_title,
-        create_disabled: false,
-        on_create,
-        reload_disabled: false,
-        on_reload: Rc::new(move || reload(&reload_state, spec, &reload_ls)),
-        show_filter: true,
-        on_filter_toggle: Rc::new(move || {
-            toggle_ls
-                .filter_open
-                .inner()
-                .set(!toggle_ls.filter_open.get());
-            crate::request_remount();
-        }),
-    });
+    let mut actions: Vec<VNode> = vec![hk::icon_button(
+        LucideIcon::RotateCcw,
+        "刷新",
+        ButtonVariant::Ghost,
+        ButtonSize::Sm,
+        busy,
+        None,
+        move || reload(&reload_state, spec, &reload_ls),
+    )];
+    if let Some(on_new) = on_create {
+        actions.push(hk::icon_button(
+            LucideIcon::Plus,
+            create_title,
+            ButtonVariant::Primary,
+            ButtonSize::Sm,
+            busy,
+            None,
+            move || on_new(),
+        ));
+    }
+    let actions_el: VNode = rsx! {
+        div { class: "adm-list-actions", ..actions }
+    };
 
-    // ---- 折叠筛选面板（默认收起）----
+    // ---- 筛选（AdminTablePage 的 filter 槽）：一行字段 + 应用 / 重置 ----
     let apply: Rc<dyn Fn()> = {
         let apply_spec = spec;
         let apply_state = st.clone();
         let apply_ls = ls.clone();
-        Rc::new(move || {
-            // Dioxus：应用筛选后面板收起。
-            apply_ls.filter_open.inner().set(false);
-            apply_list_filters_pub(apply_spec, &apply_state, &apply_ls);
-        })
+        Rc::new(move || apply_list_filters_pub(apply_spec, &apply_state, &apply_ls))
     };
     let reset: Rc<dyn Fn()> = {
         let reset_spec = spec;
@@ -435,13 +311,8 @@ pub fn dx_table_page(
         let reset_ls = ls.clone();
         Rc::new(move || reset_list_filters_pub(reset_spec, &reset_state, &reset_ls))
     };
-    let close: Rc<dyn Fn()> = {
-        let close_ls = ls.clone();
-        Rc::new(move || {
-            close_ls.filter_open.inner().set(false);
-            crate::request_remount();
-        })
-    };
+    let toggle_ls = ls.clone();
+    let filter_open = ls.filter_open.get();
     let mut filter_fields: Vec<VNode> = vec![
         filter_field_row(
             ls,
@@ -484,16 +355,30 @@ pub fn dx_table_page(
             busy,
         ));
     }
-    let filter_panel = filter_collapsible_panel(FilterPanelProps {
-        fields: filter_fields,
-        disabled: busy,
-        visible: ls.filter_open.get(),
-        on_close: close,
-        on_apply: apply,
-        on_reset: reset,
-    });
+    let apply_clone = Rc::clone(&apply);
+    let reset_clone = Rc::clone(&reset);
+    let filter_el: VNode = rsx! {
+        div { class: "adm-list-filter",
+            div { class: "adm-list-filter__head",
+                span { class: "adm-list-filter__label", "筛选" }
+                div { class: "adm-list-filter__toggles",
+                    {hk::icon_only_button(LucideIcon::Search, if filter_open { "收起筛选" } else { "展开筛选" }, ButtonVariant::Ghost, ButtonSize::Xs, busy, move || {
+                        toggle_ls.filter_open.inner().set(!toggle_ls.filter_open.get());
+                        crate::request_remount();
+                    })}
+                }
+            }
+            if filter_open {
+                div { class: "adm-list-filter__fields", ..filter_fields }
+                div { class: "adm-list-filter__actions",
+                    {hk::button("应用筛选", ButtonVariant::Primary, ButtonSize::Sm, busy, move || apply_clone())}
+                    {hk::button("重置筛选", ButtonVariant::Ghost, ButtonSize::Sm, busy, move || reset_clone())}
+                }
+            }
+        }
+    };
 
-    // ---- 表格 ----
+    // ---- 表格 + 加载更多（body 槽）：行由调用方给 ----
     let mut head_cells: Vec<VNode> = Vec::new();
     for title in shape.columns.iter() {
         let title = (*title).to_string();
@@ -502,7 +387,8 @@ pub fn dx_table_page(
         });
     }
     let rows = (shape.rows)(st);
-    let table = match &load_state {
+    let rows_empty = rows.is_empty();
+    let table_inner: VNode = match &load_state {
         None => rsx! {
             div { class: "admin-table-loading",
                 div { class: "admin-table-loading__spinner" }
@@ -511,7 +397,7 @@ pub fn dx_table_page(
         Some(Err(e)) => rsx! {
             p { class: "empty-hint", {format!("加载失败：{e}")} }
         },
-        Some(Ok(())) if rows.is_empty() => {
+        Some(Ok(())) if rows_empty => {
             let hint = shape
                 .empty_hint
                 .map(str::to_string)
@@ -530,10 +416,10 @@ pub fn dx_table_page(
         },
     };
 
-    // ---- 加载更多触发器（Dioxus 的 bind_auto_load 读 data-can-load / data-loading）----
+    // ---- 加载更多触发器（bind_auto_load 读 data-can-load / data-loading）----
     let loading_flag = if ls.busy.get() { "1" } else { "0" };
     let can_load_flag = if has_more { "1" } else { "0" };
-    let more_node = if has_more {
+    let more_node: VNode = if has_more {
         let more_spec = spec;
         let more_ls = ls.clone();
         let more_state = st.clone();
@@ -559,20 +445,54 @@ pub fn dx_table_page(
     };
 
     let scroll_id = format!("{key}-table-scroll");
-    let title = spec.title;
-    rsx! {
-        section { class: "admin-page admin-data-page",
-            div { class: "admin-page-header",
-                div {
-                    h2 { "{title}" }
-                }
-            }
-            {dock}
-            {filter_panel}
-            div { class: "admin-card data-table-card", id: scroll_id.as_str(),
-                {table}
-                {more_node}
-            }
-        }
-    }
+    let body_el: VNode = hk::card(
+        rsx! {
+            div { class: "adm-list-card__scroll", ..vec![table_inner, more_node] }
+        },
+        Some(scroll_id.as_str()),
+    );
+
+    let title = spec.title.to_string();
+    let subtitle = if filtered {
+        format!("共 {total} 条 · 已加载 {loaded_count} · 筛选结果")
+    } else {
+        format!("共 {total} 条 · 已加载 {loaded_count}")
+    };
+    let error = match &load_state {
+        Some(Err(e)) => Some(format!("加载失败：{e}")),
+        _ => None,
+    };
+    // AdminTablePage 自带 loading / error / empty 三态；行非空时才走 body 槽。
+    let (loading, use_body, empty_title) = match &load_state {
+        None => (true, false, String::new()),
+        Some(Err(_)) => (false, false, String::new()),
+        Some(Ok(())) if rows_empty => (
+            false,
+            false,
+            shape
+                .empty_hint
+                .map(str::to_string)
+                .unwrap_or_else(|| format!("暂无{}数据。", spec.title)),
+        ),
+        Some(Ok(())) => (false, true, String::new()),
+    };
+    hk::admin_table_page(AdminTablePageProps {
+        title,
+        subtitle: Some(subtitle),
+        loading,
+        error,
+        // AdminTablePage 只在 row_count > 0 时才进 Body 分支渲染 body 槽；
+        // 真正的行由 body 里的表格画，这里放一个不会被画出来的占位。
+        rows: if use_body {
+            vec![hikari_components::TableRow::new(vec![""]).key("body")]
+        } else {
+            Vec::new()
+        },
+        columns: Vec::new(),
+        empty_title,
+        actions: Some(actions_el),
+        filter: Some(filter_el),
+        body: if use_body { Some(body_el) } else { None },
+        ..Default::default()
+    })
 }
