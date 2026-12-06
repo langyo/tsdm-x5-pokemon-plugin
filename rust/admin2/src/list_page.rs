@@ -62,6 +62,7 @@ pub fn row_menu_overlay(st: &AppState, actions: Vec<HkAction>) -> VNode {
                 variant: action.variant,
                 disabled: action.disabled,
                 icon: action.icon,
+                testid: action.testid,
                 run: Rc::new(move || {
                     pick_state.row_menu.inner().set(None);
                     crate::request_remount();

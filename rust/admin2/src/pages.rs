@@ -3925,137 +3925,137 @@ fn skill_editor_modal(st: &AppState) -> VNode {
         None
     };
 
+    // 版式与宠物 / 道具编辑器同一套：节标题（adm-editor-section-title）下面接
+    // 字段网格（adm-editor-grid），整块装在 adm-editor-body 里，页脚由 hk::modal 出。
+    let mut body: Vec<VNode> = Vec::new();
+
     // ---- 基本信息 ----
-    let name_state = st.clone();
-    let name_value = ed.name.get();
-    let name_field = rsx! {
-        div { class: "admin-field",
-            label { class: "admin-field__label", "名称" }
-            input {
-                class: "admin-input",
-                id: "skill-name",
-                "data-testid": "skill-name",
-                "type": "text",
-                placeholder: "技能名称",
-                value: name_value.as_str(),
-                disabled: busy,
-                oninput: move |event: tairitsu_vdom::InputEvent| {
-                    set_skill_editor_field(&name_state, "name", &event.value)
-                },
-            }
-        }
-    };
-    let desc_state = st.clone();
-    let desc_value = ed.description.get();
-    let basic = crate::dx::form_section(
-        "基本信息",
-        vec![
-            crate::dx::row(
-                vec![
-                    crate::dx::col(
-                        4,
-                        vec![crate::dx::number_input(
-                            "ID",
-                            editing.unwrap_or(0),
-                            Some(0),
-                            None,
-                            None,
-                            None,
-                            true,
-                            |_v| {},
-                        )],
-                    ),
-                    crate::dx::col(8, vec![name_field]),
-                ],
-                "12px",
-            ),
-            crate::dx::textarea_input(
-                "描述",
-                &desc_value,
-                "技能描述",
-                2,
-                None,
-                busy,
-                move |v| set_skill_editor_field(&desc_state, "description", &v),
-            ),
-        ],
+    // 能写的字段共用这一个写回函数；ID 只读（禁用的数字框），不写回。
+    let set: crate::hk::Setter = set_skill_editor_field;
+    let id_text = editing.unwrap_or(0).to_string();
+    let id_field = crate::hk::text_field_opts(
+        st,
+        crate::hk::noop_setter,
+        "sk-id",
+        "id",
+        "ID",
+        id_text,
+        "number",
+        crate::hk::FieldOpts {
+            disabled: true,
+            ..Default::default()
+        },
     );
+    // 浏览器回归按 placeholder「技能名称」找这个框；testid 对齐 Dioxus 版留着。
+    let name_field = crate::hk::text_field_opts(
+        st,
+        set,
+        "sk-name",
+        "name",
+        "名称",
+        ed.name.get(),
+        "text",
+        crate::hk::FieldOpts {
+            placeholder: Some("技能名称".to_string()),
+            disabled: busy,
+            ..crate::hk::FieldOpts::testid("skill-name")
+        },
+    );
+    body.push(rsx! {
+        div { class: "adm-editor-section-title", "基本信息" }
+    });
+    body.push(rsx! {
+        div { class: "adm-editor-grid", ..vec![id_field, name_field] }
+    });
+    body.push(crate::hk::textarea_field_opts(
+        st,
+        set,
+        "sk-description",
+        "description",
+        "描述",
+        ed.description.get(),
+        2,
+        crate::hk::FieldOpts {
+            placeholder: Some("技能描述".to_string()),
+            disabled: busy,
+            ..Default::default()
+        },
+    ));
 
     // ---- 使用限制 ----
-    let set: crate::hk::Setter = set_skill_editor_field;
-    let limits = crate::dx::form_section(
-        "使用限制",
-        vec![crate::dx::row2(
-            crate::hk::text_field(
-                st,
-                set,
-                "sk-min-level",
-                "min_level_limit",
-                "最低等级",
-                ed.min_level_limit.get(),
-                "number",
-            ),
-            crate::hk::text_field(
-                st,
-                set,
-                "sk-use-times",
-                "use_times_limit",
-                "充能次数（0 = 无限）",
-                ed.use_times_limit.get(),
-                "number",
-            ),
-        )],
-    );
+    let limits: Vec<VNode> = vec![
+        crate::hk::text_field(
+            st,
+            set,
+            "sk-min-level",
+            "min_level_limit",
+            "最低等级",
+            ed.min_level_limit.get(),
+            "number",
+        ),
+        crate::hk::text_field(
+            st,
+            set,
+            "sk-use-times",
+            "use_times_limit",
+            "充能次数（0 = 无限）",
+            ed.use_times_limit.get(),
+            "number",
+        ),
+    ];
+    body.push(rsx! {
+        div { class: "adm-editor-section-title", "使用限制" }
+    });
+    body.push(rsx! {
+        div { class: "adm-editor-grid", ..limits }
+    });
 
     // ---- 可用宠物（搜索 + chip 列表）----
-    let species = skill_species_block(st);
-    let species_section = crate::dx::form_section(
-        "可用宠物",
-        vec![rsx! {
-            div { ..vec![species] }
-        }],
-    );
+    body.push(rsx! {
+        div { class: "adm-editor-section-title", "可用宠物" }
+    });
+    body.push(skill_species_block(st));
 
     // ---- 技能效果 ----
     let cat_options: Vec<(String, String)> = SKILL_CATEGORIES
         .iter()
         .map(|(code, label)| ((*code).to_string(), (*label).to_string()))
         .collect();
-    let effect_section = crate::dx::form_section(
-        "技能效果",
-        vec![crate::dx::row(
-            vec![
-                crate::hk::select_field(
-                    st,
-                    set,
-                    "sk-category",
-                    "category",
-                    "类别",
-                    cat_options,
-                    category,
-                ),
-                crate::hk::text_field(
-                    st,
-                    set,
-                    "sk-element",
-                    "element",
-                    "属性（中文，如 火）",
-                    ed.element.get(),
-                    "text",
-                ),
-                crate::hk::text_field(
-                    st,
-                    set,
-                    "sk-power",
-                    "power",
-                    "威力",
-                    ed.power.get(),
-                    "number",
-                ),
-            ],
-            "8px",
-        )],
-    );
+    let effect_fields: Vec<VNode> = vec![
+        crate::hk::select_field(
+            st,
+            set,
+            "sk-category",
+            "category",
+            "类别",
+            cat_options,
+            category,
+        ),
+        crate::hk::text_field(
+            st,
+            set,
+            "sk-element",
+            "element",
+            "属性（中文，如 火）",
+            ed.element.get(),
+            "text",
+        ),
+        crate::hk::text_field(
+            st,
+            set,
+            "sk-power",
+            "power",
+            "威力",
+            ed.power.get(),
+            "number",
+        ),
+    ];
+    body.push(rsx! {
+        div { class: "adm-editor-section-title", "技能效果" }
+    });
+    body.push(rsx! {
+        div { class: "adm-editor-grid", ..effect_fields }
+    });
 
     // ---- 附加效果模板 ----
     let mut option_nodes: Vec<VNode> = Vec::new();
@@ -4138,7 +4138,13 @@ fn skill_editor_modal(st: &AppState) -> VNode {
             })}
         }
     });
-    let template_section = crate::dx::form_section("附加效果模板", template_nodes);
+    // 模板区整块占满一行：绑定下拉、提示、检查结果与刷新 / 解除绑定。
+    body.push(rsx! {
+        div { class: "adm-editor-section-title", "附加效果模板" }
+    });
+    body.push(rsx! {
+        div { class: "adm-editor-field adm-editor-wide", ..template_nodes }
+    });
 
     // ---- 错误 + 操作 ----
     let err_node = match err {
@@ -4147,39 +4153,37 @@ fn skill_editor_modal(st: &AppState) -> VNode {
         },
         None => VNode::empty(),
     };
+    body.push(err_node);
+
     let cancel_state = st.clone();
     let save_state = st.clone();
-    let close_target = st.clone();
-    let actions = crate::dx::form_actions(
-        Vec::new(),
-        vec![
-            crate::dx::btn("取消", "", busy, None, move || {
-                close_skill_editor(&cancel_state)
-            }),
-            crate::dx::btn(
-                save_label,
-                "admin-btn--primary",
-                busy || binding_error.is_some(),
-                Some("skill-save"),
-                move || submit_skill_editor(&save_state),
-            ),
-        ],
-    );
-
-    let body = rsx! {
-        div { class: "admin-form-editor",
-            ..vec![basic, limits, species_section, effect_section, template_section, err_node, actions]
-        }
-    };
-    crate::dx::action_modal(
+    let close_state = st.clone();
+    let cancel = crate::hk::HkAction::new("取消", ButtonVariant::Secondary, move || {
+        close_skill_editor(&cancel_state)
+    })
+    .disabled(busy);
+    // 浏览器回归按 testid「skill-save」找保存按钮。
+    let save = crate::hk::HkAction::new(save_label, ButtonVariant::Primary, move || {
+        submit_skill_editor(&save_state)
+    })
+    .disabled(busy || binding_error.is_some())
+    .testid("skill-save");
+    crate::hk::modal(
         &title,
-        true,
-        std::rc::Rc::new(move || {
+        "lg",
+        move || {
             if !busy {
-                close_skill_editor(&close_target)
+                close_skill_editor(&close_state)
             }
-        }),
-        body,
+        },
+        rsx! {
+            div {
+                class: "adm-editor-body",
+                "data-test-adm-skill-modal": "1",
+                ..body
+            }
+        },
+        vec![cancel, save],
     )
 }
 
@@ -4893,17 +4897,6 @@ pub fn remove_announcement(state: &AppState, index: usize) {
     }
 }
 
-/// 配置页里布尔字段的两个按钮文案（Dioxus `BoolField` 的 true/false label）。
-fn config_bool_labels(key: &str) -> (&'static str, &'static str) {
-    match key {
-        "drop_money_on_pve" => ("掉落", "不掉落"),
-        "drop_money_config_by_global" => ("以全局配置为准", "以宠物各自设置为准"),
-        "is_enable_buy_egg" | "is_enable_buy_pokemon" => ("是", "否"),
-        "is_enable_multiple_eggs" => ("允许", "不允许"),
-        _ => ("开放", "关闭"),
-    }
-}
-
 /// 数字字段的后缀（Dioxus `NumberField` 的 `suffix`）：只有复活时间带「分钟」。
 fn config_number_suffix(key: &str) -> &'static str {
     match key {
@@ -4971,24 +4964,17 @@ fn config_form_sections(st: &AppState) -> Vec<VNode> {
         match kind {
             CfgKind::Bool => {
                 let on = config_value_bool(&config, key);
-                let (true_label, false_label) = config_bool_labels(key);
                 let toggle_state = st.clone();
                 let toggle_key = k.clone();
-                body.push(crate::dx::bool_input(
+                // 开关的标签由 FormField 出，Switch 自己那份留空——两处都给会在
+                // 同一格画两遍（与宠物编辑器同一写法）。
+                let control = crate::hk::switch(on, "", move || {
+                    toggle_config_bool(&toggle_state, &toggle_key)
+                });
+                body.push(crate::hk::form_field(
                     label,
-                    on,
-                    true_label,
-                    false_label,
-                    hint,
-                    false,
-                    move |next| {
-                        set_config_field(
-                            &toggle_state,
-                            &toggle_key,
-                            if next { "1" } else { "" },
-                            next,
-                        )
-                    },
+                    (!hint.is_empty()).then(|| hint.to_string()),
+                    control,
                 ));
             }
             CfgKind::Num | CfgKind::Text => {
