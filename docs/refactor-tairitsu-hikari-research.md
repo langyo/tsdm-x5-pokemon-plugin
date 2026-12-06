@@ -907,6 +907,38 @@ applier 把 DOM 节点换对了，但 `init_runtime` 的 `root_ref` 仍指向**�
 确认 patch 解析到哪个 checkout**（`grep Cargo.lock` 的 `source =`），以及**每次
 改完看截图 / 看 DOM，不凭代码推断**。
 
+#### 删除 Dioxus 前端：一次差点断掉整个后台的迁移（2026-12-06）
+
+用户决定彻底删除 Dioxus 前端（回滚点 tag `latest-dioxus`），并把 `plugin/wasm2` 改名
+为 `plugin/wasm`、表面上不留 v2 标记。删 `admincp.inc.php` 时只把它当作"Dioxus 页面"，
+**没追它内部的 POST 分支**——那段代码把前端所有管理动作（`list::` / `get::` / `set::`
+和四个地图直连动作）转给 `admin/dispatch.php`。tairitsu 后台页面本身是纯壳，写请求
+一律 POST 到 `plugin.php?id=pokemon:pokemon&index=admin`，之前一直由这个"Dioxus 页面"
+在应答。删掉它之后：**页面能打开，但所有列表加载、保存、删除全部失效**。
+
+为什么本地没抓到：`scripts/browser` 的五套用例走 JSON fixture，不打真 PHP；
+`verify_game2` 和 smoke 只测前台；本机没有 PHP CLI，`scripts/test/run.py` 的 44 条
+PHP 用例全是 `php CLI not installed`。是 CI 的 PHP 两个 job 把它揪出来的。
+
+修法：POST 分支搬进 `plugin/pokemon.inc.php`（页面路由之前），权限门禁与后台壳同源
+（管理员组或配置指名的宠物管理员）+ `pm_formhash_ok` 防 CSRF，再交给 `dispatch.php`。
+活栈真实浏览器里验证：修前侧栏点不动（列表全失败），修后 `list::global_config` /
+`list::effect_data` / `get::global_config` 全部 200 + JSON，效果表 10 行。
+
+教训（比修复本身重要）：
+
+- **删一个入口文件前，先 grep 它里面的 `include` / `_once`**——一个"页面"可能同时
+  是另一个入口的隐形后端。
+- **本地门禁有盲区时，以 CI 为门禁**。本机没 PHP 就别把 `run.py` 的 0 失败当绿。
+- 浏览器 fixture 套件验证的是前端行为，**不是前后端契约**；活栈探针（真实浏览器
+  打真 PHP）要进常规回归，而不是只在出事后才跑。
+
+顺带清掉的其它 Dioxus 残留：`live-player.cjs` 用 tairitsu 壳启动（它原本用 Dioxus 的
+`WebHandle`），`game_maintenance.php` 的"维护期重开配置"改走真实写路径，
+`e2e_full_test` 从 `rust/game/examples` 迁到 `rust/utils/examples`（它测 API 契约，
+与前端无关），`build.py` 的打包清单换成 tairitsu 产物并校验每个 boot importmap
+目标都在 zip 里。
+
 #### 后台图标：MDI 填充字形全部换成 lucide 描边（2026-12-05，用户要求「一个 emoji 都不要留」）
 
 用户指出 tairitsu 版后台「纳入了过多的 emoji」。核对后澄清了本质：那些不是 emoji

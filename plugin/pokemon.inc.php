@@ -5,7 +5,7 @@ loadcache('plugin');
 $settings = $_G['cache']['plugin']['pokemon'] ?? [];
 require_once __DIR__ . '/game_access.php';
 
-$is_admin = $_G['adminid'] == 1;
+$is_admin = (int) ($_G['adminid'] ?? 0) === 1;
 $is_pokemon_staff = pm_game_is_staff($settings);
 $game_staff = $is_pokemon_staff;
 $index = isset($_GET['index']) ? preg_replace('/[^a-z_]/', '', $_GET['index']) : 'game';
