@@ -161,10 +161,10 @@ check_route($r['success'] && $r['page'] === 'game', 'Named staff can open the di
 [$r] = route_case(['entry' => 'game', 'legacy' => 1, 'global' => '0', 'uid' => 0]);
 check_route(!$r['success'] && $r['message'] === 'system_closed', 'Guests also see closure at the direct game page');
 // 默认 admin 路由是 tairitsu 壳（admin.inc.php）：管理员维护期可渲染，
-// 非管理员被 admin_only 拦下。
-[$r] = route_case(['entry' => 'game', 'legacy' => 0, 'global' => '0', 'index' => 'admin', 'admin' => true]);
+// 非管理员被 admin_only 拦下。走路由（不设 entry）才能测到 index=admin 的分派。
+[$r] = route_case(['legacy' => 0, 'global' => '0', 'index' => 'admin', 'admin' => true]);
 check_route($r['success'] && $r['page'] === 'admin', 'Default admin route renders the tairitsu shell for admins during maintenance');
-[$r] = route_case(['entry' => 'game', 'legacy' => 0, 'global' => '0', 'index' => 'admin', 'uid' => 0]);
+[$r] = route_case(['legacy' => 0, 'global' => '0', 'index' => 'admin', 'uid' => 0]);
 check_route(!$r['success'] && $r['message'] === 'admin_only', 'Default admin route still rejects non-admins');
 [$r] = route_case(['legacy' => 1, 'global' => '1']);
 check_route($r['success'] && $r['page'] === 'game', 'Router can include the game page with shared access helpers');
