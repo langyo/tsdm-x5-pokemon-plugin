@@ -12,7 +12,7 @@
 `scripts/browser` 的五套 Playwright 用例（battle 13 / storage 3 / player 25 /
 admin 13 / effects 6）编码了 Dioxus 前端的 DOM 钩子与全部边界行为，此前只在
 Dioxus 包上跑；现在 `GAME_WASM_DIRECTORY` / `ADMIN_WASM_DIRECTORY` 指向
-`plugin/wasm2` 即可让**同一组断言**跑在 tairitsu 包上（`npm run test:tairitsu`）。
+`plugin/wasm` 即可让**同一组断言**跑在 tairitsu 包上（`npm run test:tairitsu`）。
 首轮读数 battle 0/13、storage 0/3、player 11/25、admin 0/13、effects 1/6，
 补齐移植缺口后 **60/60 全绿**，且已接入 CI（`ci.yml` 的 `tairitsu` job：构建三组件
 → rustfmt → chromium smoke → 对等用例）。三组件统一到 crates.io tairitsu 0.6.0 +
@@ -20,6 +20,10 @@ hikari `25fd33c3`（0.6.4）；vendored glue 同步重 vendor，含两个上游�
 （celestia-island/tairitsu#185 resize / geo 回调的 record 形状、#186 剪贴板回调的
 必填 value）；能力探针 43 pass / 0 fail / 6 skip、活栈 `verify_game2.mjs` 92 / 0 / 2。
 细节见研究文档 §11。下面各节保留 11 月的历史研判，作为对照。
+
+**2026-12-06 收尾**：Dioxus 前端彻底删除，回滚点 tag `latest-dioxus`；
+`plugin/wasm2` → `plugin/wasm`；上游 tairitsu 已发 0.6.2（组件级 type 身份，
+研究文档 §11 末两节）。下文「&ui=v2 / &ui=v1」的提法均为历史。
 
 ## 一、功能对等（全量实测，非渲染级）
 
@@ -77,7 +81,7 @@ hikari `25fd33c3`（0.6.4）；vendored glue 同步重 vendor，含两个上游�
 
 ## 三、载荷与兼容
 
-| | tairitsu (wasm2) | Dioxus (wasm) |
+| | tairitsu (wasm) | Dioxus (wasm) |
 | --- | --- | --- |
 | 游戏 wasm | 2.16 MB | 2.04 MB + lucide 412 KB |
 | 后台 wasm | 1.68 MB | 2.50 MB |
@@ -101,6 +105,14 @@ hikari `25fd33c3`（0.6.4）；vendored glue 同步重 vendor，含两个上游�
 **2026-11-25 已翻转**：tairitsu 版为默认入口（game 与 admin 两处），
 Dioxus 旧版挂 `&ui=v1`；两版页顶的版本对照条同步反转。
 
+**2026-12-06 已删除 Dioxus 前端**：`rust/game`、`rust/admin`、它们的产物与 PHP 入口
+（`game.inc.php`、`admincp.inc.php` 旧版）全部移除；路由直接 include tairitsu 入口
+`game.inc.php` / `admin.inc.php`（原 `*_v2.inc.php` 改名，表面不再有 v2 标记）。
+`&ui=v1` 逃生参数与版本对照条随之消失。**回滚点**是 git tag `latest-dioxus`
+（最后一个含双前端的提交），回滚 = 检出该 tag。目录 `plugin/wasm2` 改名为
+`plugin/wasm`（原来放 Dioxus 产物的目录），所有 boot / 构建脚本 / CI / 回归套件路径
+跟随；`scripts/browser` 的五套用例保留为 tairitsu 的验收基线，默认目标即 `plugin/wasm`。
+
 ## 五、切换前置条件清单
 
 1. **应用迁移 002**（剑舞 power 40→0）——与 UI 版本无关但建议一并上；
@@ -113,11 +125,11 @@ Dioxus 旧版挂 `&ui=v1`；两版页顶的版本对照条同步反转。
      验收全绿）
 1. ~~**多浏览器/移动端抽测**~~ **已完成（2026-11-25）**：`scripts/browser/
    tairitsu-smoke.cjs` 以 Playwright 驱动 chromium / firefox / webkit 三引擎
-   对 wasm2 产物做启动级冒烟（boot 完成、欢迎页渲染、调度器出帧、无 panic），
+   对 wasm 产物做启动级冒烟（boot 完成、欢迎页渲染、调度器出帧、无 panic），
    全部 PASS。verify_game2.mjs 深断言仍绑定 CDP+活栈（chromium），功能级
    回归继续由它承担；webkit 与 Safari 同源 WebCore，作为 Safari 兼容代理
    信号，iOS Safari 真机（内存受限环境）仍建议手动抽测一次
-1. **构建产物就绪**：`plugin/wasm2/` 由 `build_tairitsu_admin.py` /
+1. **构建产物就绪**：`plugin/wasm/` 由 `build_tairitsu_admin.py` /
    `build_tairitsu_poc.py` / `build_tairitsu_cap.py`（能力探针）产出，
    vendored glue 与组件同源，锁定在 tairitsu master `6eee0482`（含上游
    #124/#126/#127/#128 的修复，以及本仓库提交的 #162 SVG 命名空间、
@@ -137,7 +149,7 @@ Dioxus 旧版挂 `&ui=v1`；两版页顶的版本对照条同步反转。
 | 风险 | 等级 | 处置 |
 | --- | --- | --- |
 | ~~整树重挂在超大列表上的上限~~ | 已消除 | diff/patch 管线（§10.1.5）：1126 行弹窗 51/24ms |
-| ~~上游 tairitsu 锁定 git rev `6eee0482`（vendored）~~ **已改为 crates.io 0.6.0**（2026-12-04） | 低 | 三组件同一张 lockfile 图（tairitsu 0.6.0 + hikari git rev `25fd33c3`）；glue 来源记录在 `plugin/wasm2/glue/SOURCE.txt`，升级=显式重跑 vendor 流程并同步三份 `Cargo.toml` |
+| ~~上游 tairitsu 锁定 git rev `6eee0482`（vendored）~~ **已改为 crates.io 0.6.0**（2026-12-04） | 低 | 三组件同一张 lockfile 图（tairitsu 0.6.0 + hikari git rev `25fd33c3`）；glue 来源记录在 `plugin/wasm/glue/SOURCE.txt`，升级=显式重跑 vendor 流程并同步三份 `Cargo.toml` |
 | npm glue 与组件不同源时构建期查不出（对账只核函数名） | 中 | 回调参数形状只有浏览器首次回调才暴露（§11.2）；`glue/SOURCE.txt` 让漂移可见，capprobe 与对等用例在 CI 兜底 |
 | ~~diff 基线与活 DOM 无对账~~ | 已消除 | reconcile 守卫（#128）：子数漂移自动发现 + 原位修复，实测注入漂移可自愈 |
 | 效果编辑器 hooks/params 为 JSON 文本框 | 低 | 服务端严格校验兜底，错误原因透出到弹窗 |

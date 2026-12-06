@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""构建 tairitsu 版管理后台（_admin2）到 plugin/wasm2/。
+"""构建 tairitsu 版管理后台（_admin2）到 plugin/wasm/。
 
 复用 build_tairitsu_poc.py 的 vendor/glue/shim 装配（同一份共享资产），
 只生成 admin 自己的组件产物与启动脚本：
@@ -132,7 +132,7 @@ def write_boot_assets(build_id: str) -> None:
 
 
 def compile_admin_css() -> None:
-    """编译 rust/admin2/styles/main.scss → plugin/wasm2/admin.css。
+    """编译 rust/admin2/styles/main.scss → plugin/wasm/admin.css。
 
     后台样式归前端：以前这段 CSS 内联在 admin_v2.inc.php 里，PHP 改样式、
     `<style>` 还直接落在论坛页面上。现在由这里产出，入口页只挂 `<link>`。
@@ -152,7 +152,7 @@ def compile_admin_css() -> None:
 
 
 def compile_dx_css() -> None:
-    """编译 rust/admin2/styles/dx.scss → plugin/wasm2/admin-dx.css。
+    """编译 rust/admin2/styles/dx.scss → plugin/wasm/admin-dx.css。
 
     dx.scss 复用 Dioxus 后台的 SCSS partial（按钮 / 表格 / 吐司 / 表单字段 /
     弹窗 / 发放向导……），这些 partial 把作用域硬编码为 `#main`，而后台的挂载点
@@ -168,7 +168,7 @@ def compile_dx_css() -> None:
     if not (ROOT / "styles-core").is_dir():
         if not output.exists():
             sys.exit(
-                "styles-core/ is absent and plugin/wasm2/admin-dx.css is missing: \
+                "styles-core/ is absent and plugin/wasm/admin-dx.css is missing: \
 build on a machine that has styles-core/ (see .gitignore)"
             )
         print("[admin] styles-core/ absent: keeping the committed admin-dx.css")
@@ -235,7 +235,7 @@ def hikari_mirror_imports(packages: Path) -> list[str]:
 
 
 def compile_hikari_css() -> None:
-    """编译 hikari 样式入口 → plugin/wasm2/admin-hikari.css。
+    """编译 hikari 样式入口 → plugin/wasm/admin-hikari.css。
 
     后台整壳用 hikari 标准件（AdminShell / AdminHeader / NavSidebar / Modal …），
     组件样式不再手写皮肤。入口分两段：
@@ -311,7 +311,7 @@ def main() -> None:
         if not args.skip_vendor:
             poc.vendor_copy()
         elif not (OUT / "glue").is_dir() or not (OUT / "wasi").is_dir():
-            sys.exit("--skip-vendor requires existing plugin/wasm2/glue and plugin/wasm2/wasi")
+            sys.exit("--skip-vendor requires existing plugin/wasm/glue and plugin/wasm/wasi")
         # glue getParentElement 补丁已随上游 #124 的合入退役（见 poc 脚本主流程注释）。
         poc.verify_glue_exports()
         poc.write_boot_assets()  # 刷新 boot.js 模板（importmap 随 INTERFACE_MAP 变化）

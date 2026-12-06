@@ -27,3 +27,10 @@ uuid = { version = "^1", features = [
   'serde',
 ] }
 getrandom = { workspace = true }
+
+[dev-dependencies]
+# 活栈 e2e（examples/e2e_full_test.rs）：登录 Discuz、带 formhash 回放游戏 API。
+# 原属 rust/game（Dioxus 前端 crate），前端删除后迁到这里——它测的是 API
+# 契约，与前端无关。
+reqwest = { version = "^0.12", default-features = false, features = ["json", "cookies", "rustls-tls"] }
+tokio = { version = "^1", features = ["macros", "rt-multi-thread"] }

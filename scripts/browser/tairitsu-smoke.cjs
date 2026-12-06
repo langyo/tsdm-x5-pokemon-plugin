@@ -1,4 +1,4 @@
-// tairitsu 前端（wasm2/game2）跨引擎冒烟：chromium / firefox / webkit。
+// tairitsu 前端（wasm/game2）跨引擎冒烟：chromium / firefox / webkit。
 //
 // readiness 前置条件 3（多浏览器抽测）的无人值守实现：verify_game2.mjs 深度
 // 绑定 CDP（Firefox 无 CDP，Safari 无 Windows 版），本套件改走 Playwright，
@@ -26,7 +26,7 @@ const engineName = process.argv[2] || process.env.PM_BROWSER || 'chromium';
 const engine = ENGINES[engineName];
 if (!engine) throw new Error(`未知引擎 PM_BROWSER=${engineName}（可选 chromium/firefox/webkit）`);
 
-const prefix = '/source/plugin/pokemon/wasm2/';
+const prefix = '/source/plugin/pokemon/wasm/';
 const artifacts = path.join(__dirname, 'artifacts/tairitsu-smoke');
 const port = 18923 + ['chromium', 'firefox', 'webkit'].indexOf(engineName);
 

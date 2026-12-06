@@ -1209,7 +1209,6 @@ pub struct BootInfo {
     pub plugin_version: String,
     pub forum_url: String,
     pub game_url: String,
-    pub legacy_url: String,
     pub logout_url: String,
 }
 

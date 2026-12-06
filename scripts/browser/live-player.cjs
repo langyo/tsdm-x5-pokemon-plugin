@@ -7,12 +7,12 @@ const http = require('node:http');
 const path = require('node:path');
 const {promisify} = require('node:util');
 const {chromium, expect: baseExpect} = require('@playwright/test');
+const {gameBundle, gameShell, staticMounts, serveStatic, waitForApp} = require('./bundle.cjs');
 const execute = promisify(execFile);
 const expect = baseExpect.configure({timeout: 12000});
 const root = path.resolve(__dirname, '../..');
 const wasmDirectory = process.env.GAME_WASM_DIRECTORY || path.join(root, 'plugin/wasm');
 const artifacts = path.join(__dirname, 'artifacts/live-player');
-const prefix = '/source/plugin/pokemon/wasm/';
 const pixel = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 // Ignore any caller-supplied TSDM_TEST_DB: this run owns one fresh random database.
 const database = `tsdm_test_browser_${randomBytes(16).toString('hex')}`;
@@ -88,13 +88,12 @@ async function cgi(request, url, body) {
 }
 
 async function serve() {
-  // Reuse the production page's fetch wrapper so PHP validates a browser-sent header.
-  const template = await fs.readFile(path.join(root, 'plugin/game.inc.php'), 'utf8');
-  const wrapper = template.match(/\(function\(\) \{\s+const _fetch = window\.fetch;[\s\S]+?\}\)\(\);/);
-  assert(wrapper, 'Production formhash wrapper is present');
-  const script = wrapper[0].replace('<?php echo FORMHASH; ?>', 'test-formhash');
-  assert(!script.includes('<?php'), 'Only the test formhash is substituted');
-  const html = `<!doctype html><html><meta charset="utf-8"><link rel="stylesheet" href="${prefix}game.css"><div id="main"></div><script>${script}</script><script type="module">import init,{WebHandle} from '${prefix}_game.js';await init({module_or_path:'${prefix}_game_bg.wasm'});await new WebHandle().start();</script></html>`;
+  // The production page shell from bundle.cjs: it carries the same formhash
+  // wrapper as plugin/game.inc.php (so PHP validates a browser-sent header)
+  // and boots the tairitsu component the way the real page does.
+  const bundle = gameBundle();
+  const html = gameShell(bundle).replace('browserfixture', 'test-formhash');
+  assert(html.includes('test-formhash'), 'Test formhash is in the shell');
   const server = http.createServer(async (request, response) => {
     try {
       const url = new URL(request.url, 'http://127.0.0.1');
@@ -104,12 +103,8 @@ async function serve() {
         const result = await cgi(request, url, Buffer.concat(chunks));
         response.writeHead(result.status, result.headers);
         response.end(result.output);
-      } else if (url.pathname.startsWith(prefix)) {
-        const filename = path.resolve(wasmDirectory, decodeURIComponent(url.pathname.slice(prefix.length)));
-        assert(filename.startsWith(path.resolve(wasmDirectory) + path.sep));
-        const data = await fs.readFile(filename);
-        response.writeHead(200, {'Content-Type': {'.js': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css'}[path.extname(filename)] || 'application/octet-stream'});
-        response.end(data);
+      } else if (await serveStatic(request, response, url, staticMounts(bundle))) {
+        // the bundle's own files
       } else if (url.pathname.includes('/images/')) {
         // Cosmetic images only; no API response is synthesized by this server.
         response.writeHead(200, {'Content-Type': 'image/gif'});
@@ -170,6 +165,7 @@ async function run() {
     page = await context.newPage();
     page.on('pageerror', error => errors.push(String(error)));
     await page.goto(app.url);
+    await waitForApp(page, gameBundle());
 
     await page.getByText('商店', {exact: true}).click();
     const purchase = responseFor(page, 'shop', 'buy');

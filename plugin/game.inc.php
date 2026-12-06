@@ -1,30 +1,15 @@
 <?php
+/**
+ * tairitsu + hikari 版游戏页（迁移目标实现）。
+ *
+ * 本文件是游戏页的唯一实现（tairitsu + hikari）。Dioxus 旧版已删除，
+ * 最后一个含 Dioxus 的状态是 git tag latest-dioxus。
+ *
+ * 构建产物见 scripts/publish/build_tairitsu_poc.py 与
+ * docs/refactor-tairitsu-hikari-research.md。
+ */
+
 defined('IN_DISCUZ') || exit('Access Denied');
-
-if (isset($_GET['index']) && $_GET['index'] === 'capprobe') {
-    // tairitsu 能力探针（管理员工具，仅管理员）。
-    include_once __DIR__ . '/capprobe_v2.inc.php';
-    return;
-}
-
-if (isset($_GET['index']) && $_GET['index'] === 'admin') {
-    // tairitsu 版后台为默认；&ui=v1 回到 Dioxus 旧版（逃生参数，回滚零成本）。
-    if (isset($_GET['ui']) && $_GET['ui'] === 'v1') {
-        include_once __DIR__ . '/admincp.inc.php';
-        return;
-    }
-    include_once __DIR__ . '/admin_v2.inc.php';
-    return;
-}
-
-// tairitsu 版已转正：Discuz 的插件路由直接把 index=game 映射到本文件，
-// 不经过 pokemon.inc.php，所以入口判断必须放在这里。
-//   plugin.php?id=pokemon:game        → game_v2.inc.php（tairitsu 版，默认）
-//   plugin.php?id=pokemon:game&ui=v1  → 本文件后续段落（Dioxus 旧版）
-if (!(isset($_GET['ui']) && $_GET['ui'] === 'v1')) {
-    include_once __DIR__ . '/game_v2.inc.php';
-    return;
-}
 
 loadcache('plugin');
 require_once __DIR__ . '/game_access.php';
@@ -33,8 +18,18 @@ if (!pm_game_is_staff($settings) && pm_game_is_closed($settings)) {
     showmessage(lang('plugin/pokemon', 'system_closed'));
 }
 
-$wasmPath = 'source/plugin/pokemon/wasm';
-$wasmVer = time();
+$wasm_path = '/source/plugin/pokemon/wasm';
+$manifest_file = __DIR__ . '/wasm/manifest.json';
+$manifest = is_file($manifest_file)
+    ? json_decode(file_get_contents($manifest_file), true)
+    : null;
+// 构建产物的 build_id 用于 cache-bust；产物缺失时退回当前时间戳，
+// 让浏览器至少能重新取到后来补上的文件。
+$build_id = is_array($manifest) && isset($manifest['build_id'])
+    ? $manifest['build_id']
+    : (string) time();
+$boot_url = $wasm_path . '/boot.js?v=' . $build_id;
+$has_bundle = is_file(__DIR__ . '/wasm/boot.js');
 
 include template('common/header_common');
 include template('common/header');
@@ -50,67 +45,56 @@ include template('common/header');
 #ajaxwaitid { display:none !important; }
 #loading { text-align:center; padding-top:40vh; }
 .lds-dual-ring { display:inline-block; width:32px; height:32px; }
-.lds-dual-ring:after { content:" "; display:block; width:32px; height:32px; border-radius:50%; border:4px solid #d33774; border-color:#d33774 transparent #d33774 transparent; animation:lds-dual-ring 1.2s linear infinite; }
+.lds-dual-ring:after { content:" "; display:block; width:32px; height:32px; border-radius:50%; border:4px solid #5cb8e6; border-color:#5cb8e6 transparent #5cb8e6 transparent; animation:lds-dual-ring 1.2s linear infinite; }
 @keyframes lds-dual-ring { 0%{transform:rotate(0deg)} 100%{transform:rotate(360deg)} }
-/* 版本对照条：当前是 Dioxus 旧版（逃生入口 &ui=v1），并提供切回 tairitsu 默认版的入口。 */
-.pm-ui-switch { display:flex; gap:8px; align-items:center; justify-content:flex-end; margin:0 0 8px; font-size:12px; color:#666; }
-.pm-ui-switch a { color:#5cb8e6; text-decoration:none; }
-.pm-ui-switch a:hover { text-decoration:underline; }
-.pm-ui-switch .current { font-weight:600; color:#333; }
 </style>
-<link rel="stylesheet" href="/source/plugin/pokemon/wasm/game.css?v=<?php echo $wasmVer; ?>">
-<div class="pm-ui-switch">
-  <span>界面版本：</span>
-  <span class="current">Dioxus（旧版）</span>
-  <a href="plugin.php?id=pokemon:game">tairitsu（默认）</a>
-</div>
+<?php
+// 前台页面样式：.page-shop / .shop-tile / .buy-btn 等由 game.css 给。
+$game_css_ver = time();
+?>
+<link rel="stylesheet" href="/source/plugin/pokemon/wasm/game.css?v=<?php echo $game_css_ver; ?>">
+<?php // hikari 标准件的皮肤（hikari 组件 → 旧版观感），必须排在 game.css 之后。 ?>
+<link rel="stylesheet" href="/source/plugin/pokemon/wasm/hikari.css?v=<?php echo $build_id; ?>">
+
 <div id="main">
+<?php if (!$has_bundle) { ?>
 <div id="loading">
-<p style="font-size:18px;color:#333;margin-bottom:16px">正在加载宠物中心</p>
-<div class="lds-dual-ring"></div>
+<p style="font-size:16px;color:#c00;margin-bottom:8px">tairitsu 构建产物缺失</p>
+<p style="font-size:13px;color:#666">请先运行 <code>python scripts/publish/build_tairitsu_poc.py</code>，产物输出到 <code>plugin/wasm/</code>。</p>
 </div>
+<?php } else { ?>
+<div id="app" data-booting>
+  <div id="loading">
+    <p style="font-size:18px;color:#333;margin-bottom:16px">正在加载宠物中心</p>
+    <div class="lds-dual-ring"></div>
+  </div>
 </div>
-<script type="importmap">
-{
-  "imports": {
-    "./snippets/": "/<?php echo $wasmPath; ?>/snippets/",
-    "./_game_bg.wasm": "/<?php echo $wasmPath; ?>/_game_bg.wasm?v=<?php echo $wasmVer; ?>"
-  }
-}
-</script>
+<?php } ?>
+</div>
+
 <script>
-window.__dioxus_hmr_disabled = true;
-window.__dioxus_no_hot_reload = true;
+// 同源请求带 formhash，服务端据此拒绝跨站伪造。
 (function() {
-  const _fetch = window.fetch;
-  const formhash = '<?php echo FORMHASH; ?>';
+  var formhash = '<?php echo FORMHASH; ?>';
+  if (!formhash) return;
+  var _fetch = window.fetch;
   window.fetch = function(url, opts) {
-    if (typeof url === 'string' && url.includes('/_dioxus'))
-      return Promise.resolve(new Response('{}', {status:200,headers:{'Content-Type':'application/json'}}));
-    // 同源请求带上 formhash，服务端据此拒绝跨站伪造的请求
-    const target = new URL(url instanceof Request ? url.url : String(url), location.href);
-    if (target.origin === location.origin) {
-      if (url instanceof Request) {
-        const headers = new Headers(url.headers);
-        headers.set('X-Pm-Formhash', formhash);
-        return _fetch.call(this, new Request(url, {headers: headers}), opts);
-      }
-      const init = Object.assign({}, opts);
-      const headers = new Headers(init.headers || {});
+    var target = new URL(url instanceof Request ? url.url : String(url), location.href);
+    if (target.origin !== location.origin) return _fetch.apply(this, arguments);
+    if (url instanceof Request) {
+      var headers = new Headers(url.headers);
       headers.set('X-Pm-Formhash', formhash);
-      init.headers = headers;
-      return _fetch.call(this, url, init);
+      return _fetch.call(this, new Request(url, {headers: headers}), opts);
     }
-    return _fetch.apply(this, arguments);
+    var init = Object.assign({}, opts);
+    var h = new Headers(init.headers || {});
+    h.set('X-Pm-Formhash', formhash);
+    init.headers = h;
+    return _fetch.call(this, url, init);
   };
 })();
-(function() {
-  const _push = history.pushState, _replace = history.replaceState;
-  history.pushState = function(){}; history.replaceState = function(){};
-})();
-// 图片兜底：
-// 1) 头像 — avatar.php 不可用（未打补丁/占位图缺失）时换用插件自带的默认头像。
-// 2) 大图 — CDN 动画 GIF (img.tsdm39.com/Pokemon) 缺图或不可达时回退到本地静态 PNG。
+
+// 图片兜底（头像与大图回退）。
 (function() {
   document.addEventListener('error', function(e) {
     var img = e.target;
@@ -130,25 +114,26 @@ window.__dioxus_no_hot_reload = true;
   }, true);
 })();
 </script>
+<?php if ($has_bundle) { ?>
+<script src="<?php echo $boot_url; ?>"></script>
 <script type="module">
-(async function() {
-  const base = '/source/plugin/pokemon/wasm';
-  try {
-    const wasmUrl = base + '/_game_bg.wasm?v=<?php echo $wasmVer; ?>';
-    const wasmModule = await import(base + '/_game.js?v=<?php echo $wasmVer; ?>');
-    await wasmModule.default(wasmUrl);
-    const handle = new wasmModule.WebHandle();
-    await handle.start();
-    document.getElementById("loading").style.display = 'none';
-  } catch(err) {
-    const msg = String(err);
-    document.getElementById("loading").innerHTML =
-      '<p style="color:red;font-size:16px">加载失败</p>' +
-      '<p style="font-size:13px;cursor:pointer;color:#666" onclick="navigator.clipboard.writeText(this.textContent).then(()=>{const s=this.nextElementSibling;s.style.display=\'block\';setTimeout(()=>s.style.display=\'none\',1500)})" title="点击复制错误信息">' + msg.replace(/</g,'&lt;') + '</p>' +
-      '<p style="display:none;color:green;font-size:12px">已复制到剪贴板</p>' +
-      '<p style="font-size:13px;color:#999;margin-top:8px">请使用 Chrome 浏览器并确保 WebGL 可用</p>';
+(function() {
+  var app = document.getElementById('app');
+  function fail(err) {
+    var msg = String(err && err.stack ? err.stack : err);
+    if (!app) return;
+    app.innerHTML =
+      '<p style="color:#c00;font-size:16px">加载失败</p>' +
+      '<p style="font-size:13px;color:#666;white-space:pre-wrap">' + msg.replace(/</g, '&lt;') + '</p>';
+    if (window.console) console.error('[tairitsu] boot failed', err);
   }
+  if (typeof window.__tairitsuBoot !== 'function') {
+    fail(new Error('boot.js 未执行（检查静态资源是否可访问：<?php echo $boot_url; ?>）'));
+    return;
+  }
+  window.__tairitsuBoot().catch(fail);
 })();
 </script>
+<?php } ?>
 <?php
 include template('common/footer');

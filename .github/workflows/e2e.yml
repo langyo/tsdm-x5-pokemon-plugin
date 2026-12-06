@@ -74,10 +74,11 @@ jobs:
           key: ${{ runner.os }}-cargo-e2e-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-e2e-
 
-      # 栈保持运行，cargo 构建期间空闲即可；e2e_full_test 自带数据重置
+      # 栈保持运行，cargo 构建期间空闲即可；e2e_full_test 自带数据重置。
+      # 它原在 rust/game（Dioxus 前端 crate），前端删除后迁到 rust/utils：
+      # 测的是游戏 API 契约，与前端无关。
       - name: Run the game e2e suite
-        run: cargo run --example e2e_full_test
-        working-directory: rust/game
+        run: cargo run --example e2e_full_test --manifest-path rust/utils/Cargo.toml
 
       - name: Tear the stack down
         if: always()

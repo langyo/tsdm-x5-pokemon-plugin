@@ -2,7 +2,7 @@
 //
 // 只由 v2 页面加载（game_v2.inc.php），排在 game.css 之后。game.css 仍是两套
 // 前端共用的基础样式；这里只放「hikari 组件 → 旧版样式」的适配，不重复定义
-// 旧版已有的规则。编译产物：plugin/wasm2/hikari.css。
+// 旧版已有的规则。编译产物：plugin/wasm/hikari.css。
 //
 // 不 @use variables：那个模块带一份 :root 令牌，@use 会把它原样再输出一遍
 // （game.css 里已经有了）。需要的值直接写并注明来源。

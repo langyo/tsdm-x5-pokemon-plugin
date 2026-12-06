@@ -6,7 +6,7 @@
 //!
 //! ```text
 //! AdminShell                        = hikari FaceShell，文档模式（内容区自带滚动）
-//!   ├─ header    AdminHeader        标题 = 当前页；头像菜单：返回论坛 / 宠物中心 / 旧版后台 / 退出
+//!   ├─ header    AdminHeader        标题 = 当前页；头像菜单：返回论坛 / 宠物中心 / 退出
 //!   ├─ sidebar   NavSidebar         八个数据页，一行一条路由
 //!   ├─ content   当前页
 //!   ├─ footer    状态栏三个区块      插件身份与版本 · 连接状态 · 界面切换
@@ -188,12 +188,6 @@ fn account_rows(state: &AppState, in_drawer: bool) -> Vec<VNode> {
             leave(boot.game_url.clone(), shell.clone()),
         ),
         menu_row(
-            LucideIcon::BookOpen,
-            "旧版后台",
-            false,
-            leave(boot.legacy_url.clone(), shell.clone()),
-        ),
-        menu_row(
             LucideIcon::LogOut,
             "退出登录",
             true,
@@ -367,8 +361,6 @@ fn status_footer(state: &AppState) -> VNode {
     } else {
         format!("宠物插件 {}", boot.plugin_version)
     };
-    let legacy_url = boot.legacy_url.clone();
-
     let left = rsx! {
         div { class: "s-status-bar-left",
             span { class: "admin-status-brand", "天使动漫 · 宠物插件后台" }
@@ -388,13 +380,6 @@ fn status_footer(state: &AppState) -> VNode {
                 connection_status: StatusBarConnection::Connected,
                 ..Default::default()
             })}
-            // 迁移期的逃生口：Dioxus 旧版后台（套论坛版式）。
-            a {
-                class: "admin-status-link",
-                href: legacy_url,
-                "data-test-adm-legacy-link": "1",
-                "旧版界面"
-            }
         }
     };
     VNode::Fragment(vec![left, center, right])

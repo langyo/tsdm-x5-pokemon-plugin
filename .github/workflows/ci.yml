@@ -72,7 +72,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.99.0
         with:
           components: rustfmt, clippy
-          targets: wasm32-unknown-unknown
 
       - uses: actions/cache@v6
         with:
@@ -94,51 +93,9 @@ jobs:
       - name: test
         run: cargo test --workspace --locked
 
-      # Native tests exclude the frontend modules behind cfg(wasm32).
-      - name: Build both browser frontends
-        run: cargo build --locked --release --target wasm32-unknown-unknown -p _admin -p _game
-
-      - name: Cache wasm-bindgen CLI
-        uses: actions/cache@v6
-        with:
-          path: |
-            ~/.cargo/bin/wasm-bindgen
-            ~/.cargo/.crates.toml
-            ~/.cargo/.crates2.json
-          key: ${{ runner.os }}-wasm-bindgen-${{ hashFiles('Cargo.lock') }}
-
-      - name: Generate browser assets with the locked wasm-bindgen version
-        run: |
-          version=$(python3 -c 'import tomllib; lock = tomllib.load(open("Cargo.lock", "rb")); print(next(p["version"] for p in lock["package"] if p["name"] == "wasm-bindgen"))')
-          cargo install wasm-bindgen-cli --version "$version" --locked
-          for app in _admin _game; do
-            wasm-bindgen --target web --out-dir plugin/wasm --out-name "$app" "target/wasm32-unknown-unknown/release/$app.wasm"
-          done
-
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: scripts/browser/package-lock.json
-
-      - name: Install Chromium and browser test dependencies
-        working-directory: scripts/browser
-        run: |
-          npm ci --ignore-scripts
-          npx playwright install --with-deps chromium
-
-      # A local API fixture keeps PR checks independent of Docker/Discuz.
-      # The browser runs freshly built WASM; PHP handlers have separate tests.
-      - name: Browser regressions on freshly built assets
-        run: npm test --prefix scripts/browser
-
-      - name: Upload browser failure diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: admin-browser-failure
-          path: scripts/browser/artifacts/
-          if-no-files-found: ignore
+      # The browser frontends are tairitsu components (wasm32-wasip2); the
+      # tairitsu job builds and tests them. The Dioxus frontend was removed
+      # (tag latest-dioxus), so nothing here targets wasm32-unknown-unknown.
 
   database-contracts:
     name: MariaDB concurrency and PHP/Rust contracts
@@ -221,6 +178,8 @@ jobs:
           path: scripts/browser/artifacts/live-player/
           retention-days: 7
 
+  # The committed plugin/wasm bundles (as opposed to the fresh build the
+  # tairitsu job tests): a stale or half-committed bundle shows up here.
   game-browser:
     name: Game and admin browser regressions on shipped bundles
     runs-on: ubuntu-latest
@@ -239,7 +198,7 @@ jobs:
         run: npm ci && npx playwright install --with-deps chromium
       - name: Test the shipped frontend bundles
         working-directory: scripts/browser
-        run: npm test
+        run: npm run test:tairitsu
       - name: Save browser diagnostics
         if: failure()
         uses: actions/upload-artifact@v6
@@ -249,7 +208,7 @@ jobs:
           retention-days: 7
 
   tairitsu:
-    name: tairitsu components (wasm32-wasip2) lint, build, smoke and Dioxus parity suites
+    name: tairitsu components (wasm32-wasip2) lint, build, smoke and browser regression suites
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -300,11 +259,11 @@ jobs:
           cargo clippy --manifest-path rust/admin2/Cargo.toml --target wasm32-wasip2 -- -D warnings
           cargo clippy --manifest-path rust/capprobe/Cargo.toml --target wasm32-wasip2 -- -D warnings
 
-      # The vendored glue and wasi shim in plugin/wasm2/ are tracked, so the
+      # The vendored glue and wasi shim in plugin/wasm/ are tracked, so the
       # build scripts re-assemble the shims and boot files around them.
       # styles-core/ (the shared SCSS variables) is maintainer-only, so the
       # build keeps the committed admin-dx.css instead of recompiling it.
-      - name: Build the three tairitsu components and assemble plugin/wasm2
+      - name: Build the three tairitsu components and assemble plugin/wasm
         run: |
           python scripts/publish/build_tairitsu_poc.py --skip-vendor
           python scripts/publish/build_tairitsu_admin.py --skip-vendor
@@ -320,9 +279,10 @@ jobs:
         working-directory: scripts/browser
         run: node tairitsu-smoke.cjs
 
-      # The same assertions the Dioxus bundles must pass, run against the
-      # freshly built tairitsu bundles: the parity the cutover relies on.
-      - name: Run the Dioxus regression suites against the tairitsu bundles
+      # The browser regression suites (game and admin) against the freshly
+      # built bundles. They were written against the Dioxus frontend and kept
+      # as the acceptance baseline when it was removed (tag latest-dioxus).
+      - name: Run the browser regression suites
         working-directory: scripts/browser
         run: npm run test:tairitsu
 

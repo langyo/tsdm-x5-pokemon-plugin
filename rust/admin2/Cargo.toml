@@ -8,7 +8,7 @@ description = "tairitsu rebuild of the admin frontend (slice 1: shell + global c
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-# 依赖策略：与 _game2 / _capprobe 同源（三个组件共用 plugin/wasm2 里同一份 glue
+# 依赖策略：与 _game2 / _capprobe 同源（三个组件共用 plugin/wasm 里同一份 glue
 # 与 shim，必须构建在同一份 tairitsu 之上；策略注释见 game2/Cargo.toml）。
 # - tairitsu 走 crates.io 的 ^0.6 线（lockfile 钉精确版），与 game2 同一张图。
 # - hikari 与 game2 锁同一 git rev（master 25fd33c3，六个 PR #1633–#1638 合并后）：

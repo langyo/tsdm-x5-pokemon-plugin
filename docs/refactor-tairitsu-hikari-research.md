@@ -134,7 +134,7 @@ Hikari 结构：Vue 3 包（`packages/vue`）是**规范源**；Rust 端每个�
 新建 `rust/game2`（与现有 game 并行共存，互不干扰）：
 
 - Cargo：tairitsu-vdom/hooks/macros/web(wit-bindings, default-features=false) + hikari-components/icons/palette/i18n，**git rev 锁定**；
-- 构建段：build.py 新增 `--build-tairitsu`（cargo wasm32-wasip2 → jco → glue/wasi-shim 装配到 `plugin/wasm2/`）；
+- 构建段：build.py 新增 `--build-tairitsu`（cargo wasm32-wasip2 → jco → glue/wasi-shim 装配到 `plugin/wasm/`）；
 - 页面嵌入：game.inc.php 加并行入口（如 `&ui=v2`）挂 `#main`；
 - 验证清单（每项都要绿灯）：
 
@@ -178,7 +178,7 @@ Hikari 结构：Vue 3 包（`packages/vue`）是**规范源**；Rust 端每个�
 | 清单项 | 结果 |
 | --- | --- |
 | wasm32-wasip2 组件构建 + jco 转译 + 静态装配 | ✅ scripts/publish/build_tairitsu_poc.py |
-| 嵌入 Discuz 页面（Caddy 白名单加 wasm2） | ✅ /source/plugin/pokemon/wasm2/poc.html |
+| 嵌入 Discuz 页面（Caddy 白名单加 wasm） | ✅ /source/plugin/pokemon/wasm/poc.html |
 | hikari ThemeProvider/Button 渲染（品牌色覆盖） | ✅ |
 | 信号 → 重渲染 → diff → patch → DOM 全链路 | ✅（最小计数器 + 文本 span 更新） |
 | fetch 回调桥（fetchPromise → promiseCallbacks → set 信号） | ✅ |
@@ -398,7 +398,7 @@ parent 链第一跳就断。事件委托全靠向上找祖先属性，所以这�
    → 期望 `state=MERGED` 且 `mergedAt` 非空；
 1. `gh release list --repo celestia-island/tairitsu --limit 3`
    → 期望出现晚于合并时间的新 release；
-1. 升级 vendor 后 `grep '__elementHandles.get(t)' plugin/wasm2/glue/dom/index.js`
+1. 升级 vendor 后 `grep '__elementHandles.get(t)' plugin/wasm/glue/dom/index.js`
    → 期望不再命中（说明上游实现已就位）。
 
 退役动作：删除 `patch_glue()` 及其两处调用
@@ -420,7 +420,7 @@ rebase 到当前 master——顺带给测试脚本加了 `--experimental-strip-t
 让 `npm run test` 在 Node 22 也能直接跑（14/14 过）——强推后 squash 合入
 （`84ca3f7`）。随后从合并后的 master 构建 glue dist（33/33 域）、
 走 `vendor_copy` 完整刷新 vendor，确认
-`plugin/wasm2/glue/dom/index.js` 的 `getParentElement` 已走 `__storeNode`
+`plugin/wasm/glue/dom/index.js` 的 `getParentElement` 已走 `__storeNode`
 且 `__elementHandles.get(t)` 不再命中，删除 `patch_glue()` 及两处调用并
 重建产物。八路由后台回归与 `verify_game2.mjs`（71 通过 / 0 失败 / 1 跳过）
 在新 glue 上全绿。
@@ -588,7 +588,7 @@ stderr 的 `OutputStream` 资源句柄无效——渲染/补丁路径上任何
 | 入口 | 实现 | 状态 |
 | --- | --- | --- |
 | `plugin.php?id=pokemon:game` | `game.inc.php`（Dioxus，`plugin/wasm/`） | 存量，完整 |
-| `plugin.php?id=pokemon:game&ui=v2` | `game_v2.inc.php`（tairitsu，`plugin/wasm2/`） | 迁移中，POC 骨架 |
+| `plugin.php?id=pokemon:game&ui=v2` | `game_v2.inc.php`（tairitsu，`plugin/wasm/`） | 迁移中，POC 骨架 |
 
 两个页面顶部各有「界面版本」切换条，便于逐页对照。
 
@@ -596,7 +596,7 @@ stderr 的 `OutputStream` 资源句柄无效——渲染/补丁路径上任何
 
 - 构建：`python scripts/publish/build_tairitsu_poc.py`
   （`--skip-build` 复用 wasm，`--skip-vendor` 复用已装配的 glue/wasi）。
-  产物写入 `plugin/wasm2/`：`boot.js`（页面启动脚本，绝对 URL + importmap +
+  产物写入 `plugin/wasm/`：`boot.js`（页面启动脚本，绝对 URL + importmap +
   `MessageChannel` 帧驱动）、`manifest.json`（构建 id 与入口）、`poc.html`
   （独立验证页）。
 - `game2` 已从根 workspace 的 `members` 中 `exclude`：它依赖整个
@@ -659,9 +659,9 @@ resize 回调仍传 `u64` 条目句柄数组（WIT 要 `list<resize-entry>` reco
 
 ### 11.3 构建脚本：共享资产加锁
 
-三份构建脚本各自只转译自己的组件，但都会重写 `plugin/wasm2` 的共享资产
+三份构建脚本各自只转译自己的组件，但都会重写 `plugin/wasm` 的共享资产
 （shims/、glue-core.js、boot.js、manifest.json，vendor 模式下还有 glue/ 与
-wasi/）。两条 lane 并行构建时，正在读 wasm2 的浏览器会话可能拿到半写的 shim。
+wasi/）。两条 lane 并行构建时，正在读 wasm 的浏览器会话可能拿到半写的 shim。
 `shared_assets_lock()` 用 OS 文件锁（Windows `msvcrt.locking` / POSIX
 `fcntl.flock`，锁文件在 `target/`）串行化这一段——进程被杀时锁由内核释放，
 不会留下僵尸锁。cargo 与 jco 阶段各写各的，不入锁。
@@ -672,7 +672,7 @@ wasi/）。两条 lane 并行构建时，正在读 wasm2 的浏览器会话可�
 `admin-boot.js` 的目录即切到 tairitsu 包：页面壳复刻 `game_v2.inc.php` /
 `admin_v2.inc.php`（样式表顺序、`#main > #app[data-booting]`、formhash
 fetch 包装、`__tairitsuBoot()`），静态服务同时挂 `wasm/`（共享的 game.css）与
-`wasm2/` 两个根，`waitForApp` 等 `#app:not([data-booting])` 并把 boot 失败
+`wasm/` 两个根，`waitForApp` 等 `#app:not([data-booting])` 并把 boot 失败
 （`data-boot-failed` / `data-panic`）抛成可读错误。`npm run test:tairitsu`
 五套连跑。Dioxus 侧输出与改造前字节一致，`npm test` 改造前后均 60 PASS。
 
@@ -906,6 +906,38 @@ applier 把 DOM 节点换对了，但 `init_runtime` 的 `root_ref` 仍指向**�
 全是探针制造的假象。正确的做法：**标记只写不读**（或从 JS 侧读），**二分前先
 确认 patch 解析到哪个 checkout**（`grep Cargo.lock` 的 `source =`），以及**每次
 改完看截图 / 看 DOM，不凭代码推断**。
+
+#### 删除 Dioxus 前端：一次差点断掉整个后台的迁移（2026-12-06）
+
+用户决定彻底删除 Dioxus 前端（回滚点 tag `latest-dioxus`），并把 `plugin/wasm2` 改名
+为 `plugin/wasm`、表面上不留 v2 标记。删 `admincp.inc.php` 时只把它当作"Dioxus 页面"，
+**没追它内部的 POST 分支**——那段代码把前端所有管理动作（`list::` / `get::` / `set::`
+和四个地图直连动作）转给 `admin/dispatch.php`。tairitsu 后台页面本身是纯壳，写请求
+一律 POST 到 `plugin.php?id=pokemon:pokemon&index=admin`，之前一直由这个"Dioxus 页面"
+在应答。删掉它之后：**页面能打开，但所有列表加载、保存、删除全部失效**。
+
+为什么本地没抓到：`scripts/browser` 的五套用例走 JSON fixture，不打真 PHP；
+`verify_game2` 和 smoke 只测前台；本机没有 PHP CLI，`scripts/test/run.py` 的 44 条
+PHP 用例全是 `php CLI not installed`。是 CI 的 PHP 两个 job 把它揪出来的。
+
+修法：POST 分支搬进 `plugin/pokemon.inc.php`（页面路由之前），权限门禁与后台壳同源
+（管理员组或配置指名的宠物管理员）+ `pm_formhash_ok` 防 CSRF，再交给 `dispatch.php`。
+活栈真实浏览器里验证：修前侧栏点不动（列表全失败），修后 `list::global_config` /
+`list::effect_data` / `get::global_config` 全部 200 + JSON，效果表 10 行。
+
+教训（比修复本身重要）：
+
+- **删一个入口文件前，先 grep 它里面的 `include` / `_once`**——一个"页面"可能同时
+  是另一个入口的隐形后端。
+- **本地门禁有盲区时，以 CI 为门禁**。本机没 PHP 就别把 `run.py` 的 0 失败当绿。
+- 浏览器 fixture 套件验证的是前端行为，**不是前后端契约**；活栈探针（真实浏览器
+  打真 PHP）要进常规回归，而不是只在出事后才跑。
+
+顺带清掉的其它 Dioxus 残留：`live-player.cjs` 用 tairitsu 壳启动（它原本用 Dioxus 的
+`WebHandle`），`game_maintenance.php` 的"维护期重开配置"改走真实写路径，
+`e2e_full_test` 从 `rust/game/examples` 迁到 `rust/utils/examples`（它测 API 契约，
+与前端无关），`build.py` 的打包清单换成 tairitsu 产物并校验每个 boot importmap
+目标都在 zip 里。
 
 #### 后台图标：MDI 填充字形全部换成 lucide 描边（2026-12-05，用户要求「一个 emoji 都不要留」）
 

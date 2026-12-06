@@ -12,7 +12,6 @@ if (($argv[1] ?? '') === '--worker') {
     $_GET = ['action' => $case['action'] ?? 'maps'];
     if (!empty($case['endpoint'])) $_GET['endpoint'] = $case['endpoint'];
     if (!empty($case['index'])) $_GET['index'] = $case['index'];
-    if (!empty($case['ui'])) $_GET['ui'] = $case['ui'];
     $_POST = !empty($case['admin_write']) ? ['action' => 'set::global_config', 'data' => '{"is_open":true}'] : [];
     $_SERVER['REQUEST_METHOD'] = $_POST ? 'POST' : ($case['method'] ?? 'GET');
     $_SERVER['HTTP_X_PM_FORMHASH'] = $case['token'] ?? 'test-formhash';
@@ -21,7 +20,7 @@ if (($argv[1] ?? '') === '--worker') {
     function lang($kind, $key) { return $key; }
     function showmessage($message) { echo json_encode(['success' => false, 'message' => $message]); exit; }
     function template($name) { throw new RuntimeException('Game template reached'); }
-    // 默认后台路由（admin_v2.inc.php）是独立页面，渲染时要用 Discuz 的这些
+    // 默认后台路由（admin.inc.php）是独立页面，渲染时要用 Discuz 的这些
     // 函数与设置；这里只补测试需要的形状，页面走到 </html> 就算渲染成功。
     if (!defined('FORMHASH')) define('FORMHASH', 'test-formhash');
     if (!defined('CHARSET')) define('CHARSET', 'utf-8');
@@ -74,7 +73,7 @@ if (($argv[1] ?? '') === '--worker') {
     }
     DB::$config = array_key_exists('global', $case)
         ? ['key' => 'is_open', 'value' => $case['global'], 'data_type' => $case['data_type'] ?? 'boolean'] : false;
-    // 页面自己会往 stdout 写东西：API 路由回 JSON，独立后台页（admin_v2.inc.php）
+    // 页面自己会往 stdout 写东西：API 路由回 JSON，独立后台页（admin.inc.php）
     // 写整份 HTML 文档。父进程只认 JSON，所以先缓冲，按内容决定交回什么。
     ob_start();
     try {
@@ -139,6 +138,9 @@ foreach ([['global' => '1'], ['legacy' => 1, 'global' => ''], ['legacy' => 1, 'g
     [$r] = route_case($flags + ['endpoint' => 'battle']);
     check_route(!$r['success'] && ($r['error_code'] ?? '') === 'game_closed', 'Missing legacy switch and false parsed config remain closed');
 }
+// 维护期重开配置：后台把 set::global_config POST 到 index=admin，由 pokemon.inc.php
+// 转给 admin/dispatch.php（与前端发的请求一致）。这段原在 Dioxus admincp.inc.php
+// 的页面里，页面删除后入口收到路由。
 [$r, $saved] = route_case(['legacy' => 0, 'global' => '0', 'index' => 'admin', 'admin' => true, 'admin_write' => true]);
 check_route($r['success'] && $saved['value'] === '1', 'Administrator can reopen global configuration during maintenance');
 [$r, $saved] = route_case(['legacy' => 0, 'global' => '0', 'index' => 'admin', 'admin_write' => true]);
@@ -158,17 +160,12 @@ foreach ([0, 1] as $legacy) foreach ([0, 1] as $global) {
 check_route($r['success'] && $r['page'] === 'game', 'Named staff can open the direct game page during maintenance');
 [$r] = route_case(['entry' => 'game', 'legacy' => 1, 'global' => '0', 'uid' => 0]);
 check_route(!$r['success'] && $r['message'] === 'system_closed', 'Guests also see closure at the direct game page');
-// 默认 admin 路由已是 tairitsu 壳（admin_v2.inc.php）：管理员维护期可渲染，
-// 非管理员被 admin_only 拦下。
-[$r] = route_case(['entry' => 'game', 'legacy' => 0, 'global' => '0', 'index' => 'admin', 'admin' => true]);
+// 默认 admin 路由是 tairitsu 壳（admin.inc.php）：管理员维护期可渲染，
+// 非管理员被 admin_only 拦下。走路由（不设 entry）才能测到 index=admin 的分派。
+[$r] = route_case(['legacy' => 0, 'global' => '0', 'index' => 'admin', 'admin' => true]);
 check_route($r['success'] && $r['page'] === 'admin', 'Default admin route renders the tairitsu shell for admins during maintenance');
-[$r] = route_case(['entry' => 'game', 'legacy' => 0, 'global' => '0', 'index' => 'admin', 'uid' => 0]);
+[$r] = route_case(['legacy' => 0, 'global' => '0', 'index' => 'admin', 'uid' => 0]);
 check_route(!$r['success'] && $r['message'] === 'admin_only', 'Default admin route still rejects non-admins');
-// Dioxus admincp 的维护期写配置路径经 &ui=v1 逃生参数进入。
-[$r, $saved] = route_case(['entry' => 'game', 'legacy' => 0, 'global' => '0', 'index' => 'admin', 'admin' => true, 'admin_write' => true, 'ui' => 'v1']);
-check_route($r['success'] && $saved['value'] === '1', 'Direct game admin route can reopen global configuration');
-[$r, $saved] = route_case(['entry' => 'game', 'legacy' => 0, 'global' => '0', 'index' => 'admin', 'admin_write' => true, 'ui' => 'v1']);
-check_route(!$r['success'] && $saved === null, 'Direct game admin route still rejects ordinary players');
 [$r] = route_case(['legacy' => 1, 'global' => '1']);
 check_route($r['success'] && $r['page'] === 'game', 'Router can include the game page with shared access helpers');
 echo "Maintenance route checks passed: $passed", PHP_EOL;

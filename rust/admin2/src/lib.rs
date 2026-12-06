@@ -201,7 +201,6 @@ fn read_boot_info() -> crate::state::BootInfo {
         plugin_version: read("data-pm-plugin-version"),
         forum_url: read("data-pm-forum-url"),
         game_url: read("data-pm-game-url"),
-        legacy_url: read("data-pm-legacy-url"),
         logout_url: read("data-pm-logout-url"),
     }
 }
