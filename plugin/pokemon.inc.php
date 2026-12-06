@@ -15,7 +15,7 @@ $index = isset($_GET['index']) ? preg_replace('/[^a-z_]/', '', $_GET['index']) :
 // 这段原在 Dioxus 的 admincp.inc.php 里；那个页面删除后入口收到这里——
 // 页面渲染（admin.inc.php）与写请求共用同一个 index，权限门禁同源：
 // 管理员或插件配置指名的宠物管理员，且必须通过本站 formhash（防 CSRF）。
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && $index === 'admin') {
+if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST' && $index === 'admin') {
     header('Content-Type: application/json; charset=utf-8');
     require_once __DIR__ . '/security.php';
     if (!$is_admin && !$is_pokemon_staff) {
