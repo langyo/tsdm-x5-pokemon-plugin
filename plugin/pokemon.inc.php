@@ -5,8 +5,50 @@ loadcache('plugin');
 $settings = $_G['cache']['plugin']['pokemon'] ?? [];
 require_once __DIR__ . '/game_access.php';
 
-$game_staff = pm_game_is_staff($settings);
+$is_admin = $_G['adminid'] == 1;
+$is_pokemon_staff = pm_game_is_staff($settings);
+$game_staff = $is_pokemon_staff;
 $index = isset($_GET['index']) ? preg_replace('/[^a-z_]/', '', $_GET['index']) : 'game';
+
+// 后台写请求：前端（tairitsu 后台）把管理动作 POST 到 index=admin，
+// 动作名形如 set::global_config / get::pokemon，由 admin/dispatch.php 分派。
+// 这段原在 Dioxus 的 admincp.inc.php 里；那个页面删除后入口收到这里——
+// 页面渲染（admin.inc.php）与写请求共用同一个 index，权限门禁同源：
+// 管理员或插件配置指名的宠物管理员，且必须通过本站 formhash（防 CSRF）。
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $index === 'admin') {
+    header('Content-Type: application/json; charset=utf-8');
+    require_once __DIR__ . '/security.php';
+    if (!$is_admin && !$is_pokemon_staff) {
+        echo json_encode(['success' => false, 'reason' => lang('plugin/pokemon', 'admin_only')], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    if (!pm_formhash_ok()) {
+        echo json_encode(['success' => false, 'reason' => 'formhash 校验失败，请刷新页面后重试'], JSON_UNESCAPED_UNICODE);
+        exit;
+    }
+    $action = isset($_POST['action']) ? $_POST['action'] : '';
+    if (!$action) {
+        $raw = file_get_contents('php://input');
+        $json = json_decode($raw, true);
+        if ($json && isset($json['action'])) {
+            $action = $json['action'];
+        }
+    }
+    $direct_actions = [
+        'get_wild_pokemons_for_map',
+        'add_pokemon_to_map',
+        'remove_pokemon_from_map',
+        'get_pokemon_types_by_ids',
+    ];
+    $parts = explode('::', $action);
+    $target = $parts[1] ?? '';
+    if ($target || in_array($action, $direct_actions, true)) {
+        include __DIR__ . '/admin/dispatch.php';
+    } else {
+        echo json_encode(['success' => false, 'reason' => 'Invalid action']);
+    }
+    exit;
+}
 
 if (isset($_GET['endpoint'])) {
     $endpoint = $_GET['endpoint'];
