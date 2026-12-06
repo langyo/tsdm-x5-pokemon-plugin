@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Build the tairitsu+hikari POC bundle into plugin/wasm2/.
+"""Build the tairitsu+hikari POC bundle into plugin/wasm/.
 
 Phase 1 POC pipeline (docs/refactor-tairitsu-hikari-research.md §7):
   1. cargo build -p _game2 --target wasm32-wasip2 --release
-  2. jco transpile the component into plugin/wasm2/component-wrapper/
+  2. jco transpile the component into plugin/wasm/component-wrapper/
   3. vendor glue domain modules + wasi browser shims (from npm tarballs,
      unpacked location set via TAIRITSU_POC_NPM_VENDOR)
   4. generate per-interface shim modules + a glue-core runtime IIFE
@@ -31,11 +31,11 @@ from pathlib import Path
 from typing import Iterator
 
 ROOT = Path(__file__).resolve().parents[2]
-OUT = ROOT / "plugin" / "wasm2"
+OUT = ROOT / "plugin" / "wasm"
 
 # 站点内路径：Discuz 从站点根提供插件静态资源。嵌入页面（/plugin.php?...）
-# 必须用绝对 URL，相对路径会解析到站点根而非 wasm2/。
-OUT_REL = "source/plugin/pokemon/wasm2"
+# 必须用绝对 URL，相对路径会解析到站点根而非 wasm/。
+OUT_REL = "source/plugin/pokemon/wasm"
 OUT_REL_URL = "/" + OUT_REL
 
 # 组件构建产物（game2 被排除在根 workspace 之外，有独立的 target/）。
@@ -48,7 +48,7 @@ WASM_ARTIFACT = (
 # @bytecodealliance/preview2-shim 的 browser 子集。
 #
 # 两者都不是本仓库的产物，没有合理默认值可猜：必须通过环境变量指定，
-# 或用 --skip-vendor 复用 plugin/wasm2/ 里已经装配好的 glue 与 wasi。
+# 或用 --skip-vendor 复用 plugin/wasm/ 里已经装配好的 glue 与 wasi。
 #
 #   export TAIRITSU_POC_NPM_VENDOR=<tairitsu>/packages/npm/celestia-tairitsu-web-glue/dist
 #   export TAIRITSU_POC_WASI_VENDOR=<unpacked preview2-shim>/dist/browser
@@ -444,7 +444,7 @@ def vendor_copy() -> None:
             "Point it at the built glue dist, e.g.\n"
             "  <tairitsu>/packages/npm/celestia-tairitsu-web-glue/dist\n"
             "(build it with `pnpm -C <tairitsu>/packages/npm/celestia-tairitsu-web-glue build`),"
-            "\nor pass --skip-vendor to reuse the glue already in plugin/wasm2/."
+            "\nor pass --skip-vendor to reuse the glue already in plugin/wasm/."
         )
     glue_src = Path(NPM_VENDOR).resolve()
     glue_dir = OUT / "glue"
@@ -459,12 +459,12 @@ def vendor_copy() -> None:
         shutil.copy2(src, dst)
     (glue_dir / "SOURCE.txt").write_text(_glue_source_marker(glue_src), encoding="utf-8", newline="\n")
 
-    # wasi browser shims 很少变：没给目录就沿用 plugin/wasm2/wasi 里现有的。
+    # wasi browser shims 很少变：没给目录就沿用 plugin/wasm/wasi 里现有的。
     wasi_dir = OUT / "wasi"
     if not WASI_VENDOR:
         if not wasi_dir.is_dir():
             sys.exit(
-                "TAIRITSU_POC_WASI_VENDOR is not set and plugin/wasm2/wasi is missing.\n"
+                "TAIRITSU_POC_WASI_VENDOR is not set and plugin/wasm/wasi is missing.\n"
                 "Unpack @bytecodealliance/preview2-shim and point it at dist/browser, e.g.\n"
                 f"  curl -L {WASI_VENDOR_URL}  (or the npm tarball) into a temp dir."
             )
@@ -660,7 +660,7 @@ def write_boot_assets() -> None:
         import_map[f"tairitsu-browser:full/{iface}"] = f"./shims/{iface}.js?v={build_id}"
 
     # 嵌入 Discuz 页面用的启动脚本：importmap 必须是绝对地址（页面 URL 是
-    # /plugin.php?id=pokemon:game，相对路径会解析到站点根，不是 wasm2/）。
+    # /plugin.php?id=pokemon:game，相对路径会解析到站点根，不是 wasm/）。
     abs_map = {k: f"/{OUT_REL}/{v.lstrip('./')}" for k, v in import_map.items()}
     # glue-core 的缓存键取它自身的 mtime：它的内容会独立于 wasm 变化
     # （如句柄幂等修复），若沿用 wasm 的 BUILD_ID，浏览器会继续用旧
@@ -1048,7 +1048,7 @@ def token_restore_rule(game: dict[str, str], hikari: dict[str, str]) -> str:
 
 
 def compile_skin_css() -> None:
-    """编译 tairitsu 版专用皮肤 rust/game2/styles/main.scss → plugin/wasm2/hikari.css。
+    """编译 tairitsu 版专用皮肤 rust/game2/styles/main.scss → plugin/wasm/hikari.css。
 
     页面组件仍与 Dioxus 版共用 game.css；这份皮肤只放「hikari 标准件 → 旧版
     观感」的适配，由 v2 页面排在 game.css 之后加载。
@@ -1145,12 +1145,12 @@ def compile_skin_css() -> None:
 
 
 # 三份构建脚本（poc / admin / cap）各自只转译自己的组件，但都会重写
-# plugin/wasm2 里的共享资产：shims/、glue-core.js、boot.js、manifest.json、
+# plugin/wasm 里的共享资产：shims/、glue-core.js、boot.js、manifest.json、
 # （vendor 模式下）glue/ 与 wasi/。两份构建同时跑到这一段，一个正在读
-# wasm2 的浏览器会话就可能拿到半写的 shim。cargo 与 jco 阶段各写各的，
+# wasm 的浏览器会话就可能拿到半写的 shim。cargo 与 jco 阶段各写各的，
 # 不需要锁；只有共享资产这一段用 OS 文件锁串行化——进程被杀时锁由内核
 # 释放，不会留下需要手动清理的僵尸锁。锁文件放在 target/（已 gitignore）。
-SHARED_LOCK = ROOT / "target" / "wasm2-shared-assets.lock"
+SHARED_LOCK = ROOT / "target" / "wasm-shared-assets.lock"
 
 
 def _lock_file(fh) -> None:
@@ -1188,7 +1188,7 @@ def shared_assets_lock() -> Iterator[None]:
             except OSError:
                 if not waited:
                     waited = True
-                    print("[wasm2] another build is writing the shared assets; waiting")
+                    print("[wasm] another build is writing the shared assets; waiting")
                 time.sleep(0.5)
         yield
     finally:
@@ -1204,7 +1204,7 @@ def main() -> None:
     parser.add_argument(
         "--skip-vendor",
         action="store_true",
-        help="复用 plugin/wasm2/ 里已装配的 glue 与 wasi（不需要 npm 解包目录）",
+        help="复用 plugin/wasm/ 里已装配的 glue 与 wasi（不需要 npm 解包目录）",
     )
     args = parser.parse_args()
 
@@ -1219,7 +1219,7 @@ def main() -> None:
         if not args.skip_vendor:
             vendor_copy()
         elif not (OUT / "glue").is_dir() or not (OUT / "wasi").is_dir():
-            sys.exit("--skip-vendor requires existing plugin/wasm2/glue and plugin/wasm2/wasi")
+            sys.exit("--skip-vendor requires existing plugin/wasm/glue and plugin/wasm/wasi")
         # glue getParentElement 补丁已退役（2026-11-07）：上游
         # celestia-island/tairitsu#124 合入并随 dist 重新 vendor，vendored
         # dom glue 自带 __storeNode 实现，无需再改写。

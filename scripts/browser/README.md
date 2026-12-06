@@ -64,10 +64,10 @@ variables resolve against the working directory, which is `scripts/browser` for
 the npm scripts. The fixtures contain test data only; they never connect to a
 live forum.
 
-## tairitsu bundles (wasm2)
+## tairitsu bundles (wasm)
 
 The suites are bundle-agnostic. `bundle.cjs` serves static files from
-`plugin/wasm` and `plugin/wasm2` under `/source/plugin/pokemon/` and renders
+`plugin/wasm` and `plugin/wasm` under `/source/plugin/pokemon/` and renders
 the page the real plugin serves for the selected bundle: the Dioxus shell above,
 or the `plugin/game_v2.inc.php` / `plugin/admin_v2.inc.php` layout (formhash
 fetch wrapper, then `boot.js` / `admin-boot.js`, then the module that calls
@@ -78,8 +78,8 @@ output to run the very same assertions against it:
 ```sh
 cd scripts/browser
 npm run test:tairitsu                                       # all five suites
-GAME_WASM_DIRECTORY=../../plugin/wasm2 node battle-actions.cjs
-ADMIN_WASM_DIRECTORY=../../plugin/wasm2 node admin-actions.cjs
+GAME_WASM_DIRECTORY=../../plugin/wasm node battle-actions.cjs
+ADMIN_WASM_DIRECTORY=../../plugin/wasm node admin-actions.cjs
 ```
 
 Each suite waits up to 90 seconds for `#app` to lose `data-booting` after its

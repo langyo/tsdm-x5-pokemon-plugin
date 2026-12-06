@@ -151,7 +151,7 @@ const STAT_LABELS: [&str; 6] = ["HP", "攻击", "防御", "特攻", "特防", "�
 // 随机个体值
 // ---------------------------------------------------------------------------
 // Dioxus 版用 getrandom；tairitsu 组件没有接 WASI random / crypto（glue 不
-// 提供，见 plugin/wasm2/glue），这里用帧时间戳做种子的 xorshift64——不是
+// 提供，见 plugin/wasm/glue），这里用帧时间戳做种子的 xorshift64——不是
 // 密码学随机，但足够让两次发放的个体值不同。帧时间戳由 lib.rs 的 rAF
 // 回调喂进来（每次渲染都有）。
 

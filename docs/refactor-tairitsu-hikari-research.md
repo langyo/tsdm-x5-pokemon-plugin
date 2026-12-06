@@ -134,7 +134,7 @@ Hikari 结构：Vue 3 包（`packages/vue`）是**规范源**；Rust 端每个�
 新建 `rust/game2`（与现有 game 并行共存，互不干扰）：
 
 - Cargo：tairitsu-vdom/hooks/macros/web(wit-bindings, default-features=false) + hikari-components/icons/palette/i18n，**git rev 锁定**；
-- 构建段：build.py 新增 `--build-tairitsu`（cargo wasm32-wasip2 → jco → glue/wasi-shim 装配到 `plugin/wasm2/`）；
+- 构建段：build.py 新增 `--build-tairitsu`（cargo wasm32-wasip2 → jco → glue/wasi-shim 装配到 `plugin/wasm/`）；
 - 页面嵌入：game.inc.php 加并行入口（如 `&ui=v2`）挂 `#main`；
 - 验证清单（每项都要绿灯）：
 
@@ -178,7 +178,7 @@ Hikari 结构：Vue 3 包（`packages/vue`）是**规范源**；Rust 端每个�
 | 清单项 | 结果 |
 | --- | --- |
 | wasm32-wasip2 组件构建 + jco 转译 + 静态装配 | ✅ scripts/publish/build_tairitsu_poc.py |
-| 嵌入 Discuz 页面（Caddy 白名单加 wasm2） | ✅ /source/plugin/pokemon/wasm2/poc.html |
+| 嵌入 Discuz 页面（Caddy 白名单加 wasm） | ✅ /source/plugin/pokemon/wasm/poc.html |
 | hikari ThemeProvider/Button 渲染（品牌色覆盖） | ✅ |
 | 信号 → 重渲染 → diff → patch → DOM 全链路 | ✅（最小计数器 + 文本 span 更新） |
 | fetch 回调桥（fetchPromise → promiseCallbacks → set 信号） | ✅ |
@@ -398,7 +398,7 @@ parent 链第一跳就断。事件委托全靠向上找祖先属性，所以这�
    → 期望 `state=MERGED` 且 `mergedAt` 非空；
 1. `gh release list --repo celestia-island/tairitsu --limit 3`
    → 期望出现晚于合并时间的新 release；
-1. 升级 vendor 后 `grep '__elementHandles.get(t)' plugin/wasm2/glue/dom/index.js`
+1. 升级 vendor 后 `grep '__elementHandles.get(t)' plugin/wasm/glue/dom/index.js`
    → 期望不再命中（说明上游实现已就位）。
 
 退役动作：删除 `patch_glue()` 及其两处调用
@@ -420,7 +420,7 @@ rebase 到当前 master——顺带给测试脚本加了 `--experimental-strip-t
 让 `npm run test` 在 Node 22 也能直接跑（14/14 过）——强推后 squash 合入
 （`84ca3f7`）。随后从合并后的 master 构建 glue dist（33/33 域）、
 走 `vendor_copy` 完整刷新 vendor，确认
-`plugin/wasm2/glue/dom/index.js` 的 `getParentElement` 已走 `__storeNode`
+`plugin/wasm/glue/dom/index.js` 的 `getParentElement` 已走 `__storeNode`
 且 `__elementHandles.get(t)` 不再命中，删除 `patch_glue()` 及两处调用并
 重建产物。八路由后台回归与 `verify_game2.mjs`（71 通过 / 0 失败 / 1 跳过）
 在新 glue 上全绿。
@@ -588,7 +588,7 @@ stderr 的 `OutputStream` 资源句柄无效——渲染/补丁路径上任何
 | 入口 | 实现 | 状态 |
 | --- | --- | --- |
 | `plugin.php?id=pokemon:game` | `game.inc.php`（Dioxus，`plugin/wasm/`） | 存量，完整 |
-| `plugin.php?id=pokemon:game&ui=v2` | `game_v2.inc.php`（tairitsu，`plugin/wasm2/`） | 迁移中，POC 骨架 |
+| `plugin.php?id=pokemon:game&ui=v2` | `game_v2.inc.php`（tairitsu，`plugin/wasm/`） | 迁移中，POC 骨架 |
 
 两个页面顶部各有「界面版本」切换条，便于逐页对照。
 
@@ -596,7 +596,7 @@ stderr 的 `OutputStream` 资源句柄无效——渲染/补丁路径上任何
 
 - 构建：`python scripts/publish/build_tairitsu_poc.py`
   （`--skip-build` 复用 wasm，`--skip-vendor` 复用已装配的 glue/wasi）。
-  产物写入 `plugin/wasm2/`：`boot.js`（页面启动脚本，绝对 URL + importmap +
+  产物写入 `plugin/wasm/`：`boot.js`（页面启动脚本，绝对 URL + importmap +
   `MessageChannel` 帧驱动）、`manifest.json`（构建 id 与入口）、`poc.html`
   （独立验证页）。
 - `game2` 已从根 workspace 的 `members` 中 `exclude`：它依赖整个
@@ -659,9 +659,9 @@ resize 回调仍传 `u64` 条目句柄数组（WIT 要 `list<resize-entry>` reco
 
 ### 11.3 构建脚本：共享资产加锁
 
-三份构建脚本各自只转译自己的组件，但都会重写 `plugin/wasm2` 的共享资产
+三份构建脚本各自只转译自己的组件，但都会重写 `plugin/wasm` 的共享资产
 （shims/、glue-core.js、boot.js、manifest.json，vendor 模式下还有 glue/ 与
-wasi/）。两条 lane 并行构建时，正在读 wasm2 的浏览器会话可能拿到半写的 shim。
+wasi/）。两条 lane 并行构建时，正在读 wasm 的浏览器会话可能拿到半写的 shim。
 `shared_assets_lock()` 用 OS 文件锁（Windows `msvcrt.locking` / POSIX
 `fcntl.flock`，锁文件在 `target/`）串行化这一段——进程被杀时锁由内核释放，
 不会留下僵尸锁。cargo 与 jco 阶段各写各的，不入锁。
@@ -672,7 +672,7 @@ wasi/）。两条 lane 并行构建时，正在读 wasm2 的浏览器会话可�
 `admin-boot.js` 的目录即切到 tairitsu 包：页面壳复刻 `game_v2.inc.php` /
 `admin_v2.inc.php`（样式表顺序、`#main > #app[data-booting]`、formhash
 fetch 包装、`__tairitsuBoot()`），静态服务同时挂 `wasm/`（共享的 game.css）与
-`wasm2/` 两个根，`waitForApp` 等 `#app:not([data-booting])` 并把 boot 失败
+`wasm/` 两个根，`waitForApp` 等 `#app:not([data-booting])` 并把 boot 失败
 （`data-boot-failed` / `data-panic`）抛成可读错误。`npm run test:tairitsu`
 五套连跑。Dioxus 侧输出与改造前字节一致，`npm test` 改造前后均 60 PASS。
 

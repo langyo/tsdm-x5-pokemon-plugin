@@ -29,7 +29,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-OUT = ROOT / "plugin" / "wasm2"
+OUT = ROOT / "plugin" / "wasm"
 
 # 需要补齐的组件表：它们只有 Rust 镜像，Vue 侧没有对应 SCSS。
 # 新增「只用 Rust 镜像」的组件时，把它的类名前缀加在这里。

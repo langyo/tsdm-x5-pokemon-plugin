@@ -18,8 +18,8 @@ if (!pm_game_is_staff($settings) && pm_game_is_closed($settings)) {
     showmessage(lang('plugin/pokemon', 'system_closed'));
 }
 
-$wasm2_path = '/source/plugin/pokemon/wasm2';
-$manifest_file = __DIR__ . '/wasm2/manifest.json';
+$wasm_path = '/source/plugin/pokemon/wasm';
+$manifest_file = __DIR__ . '/wasm/manifest.json';
 $manifest = is_file($manifest_file)
     ? json_decode(file_get_contents($manifest_file), true)
     : null;
@@ -28,8 +28,8 @@ $manifest = is_file($manifest_file)
 $build_id = is_array($manifest) && isset($manifest['build_id'])
     ? $manifest['build_id']
     : (string) time();
-$boot_url = $wasm2_path . '/boot.js?v=' . $build_id;
-$has_bundle = is_file(__DIR__ . '/wasm2/boot.js');
+$boot_url = $wasm_path . '/boot.js?v=' . $build_id;
+$has_bundle = is_file(__DIR__ . '/wasm/boot.js');
 
 include template('common/header_common');
 include template('common/header');
@@ -54,13 +54,13 @@ $game_css_ver = time();
 ?>
 <link rel="stylesheet" href="/source/plugin/pokemon/wasm/game.css?v=<?php echo $game_css_ver; ?>">
 <?php // hikari 标准件的皮肤（hikari 组件 → 旧版观感），必须排在 game.css 之后。 ?>
-<link rel="stylesheet" href="/source/plugin/pokemon/wasm2/hikari.css?v=<?php echo $build_id; ?>">
+<link rel="stylesheet" href="/source/plugin/pokemon/wasm/hikari.css?v=<?php echo $build_id; ?>">
 
 <div id="main">
 <?php if (!$has_bundle) { ?>
 <div id="loading">
 <p style="font-size:16px;color:#c00;margin-bottom:8px">tairitsu 构建产物缺失</p>
-<p style="font-size:13px;color:#666">请先运行 <code>python scripts/publish/build_tairitsu_poc.py</code>，产物输出到 <code>plugin/wasm2/</code>。</p>
+<p style="font-size:13px;color:#666">请先运行 <code>python scripts/publish/build_tairitsu_poc.py</code>，产物输出到 <code>plugin/wasm/</code>。</p>
 </div>
 <?php } else { ?>
 <div id="app" data-booting>

@@ -618,55 +618,12 @@ const readTabLabels = () =>
     };
   });
 
-// Dioxus 版（`&ui=v1`）的同一读数，读完回到 tairitsu 版。
-async function readDioxusTabLabels() {
-  await goto(`${BASE}/plugin.php?id=pokemon:game&ui=v1&t=${Date.now()}`);
-  await waitFor(
-    async () => await evaljs(() => document.querySelectorAll('.nav-link').length > 0),
-    20000,
-    'Dioxus 主导航',
-  );
-  await evaljs(() => {
-    const target = [...document.querySelectorAll('.nav-link')].find((n) =>
-      (n.textContent ?? '').includes('个人中心'),
-    );
-    target?.click();
-  });
-  await waitFor(
-    async () => await evaljs(() => !!document.querySelector('.mypm-tab')),
-    20000,
-    'Dioxus 我的宠物',
-  );
-  await evaljs(() => {
-    const tabs = [...document.querySelectorAll('.mypm-tab')];
-    (tabs[2] ?? tabs.at(-1))?.click();
-  });
-  await waitFor(
-    async () => await evaljs(() => !!document.querySelector('.skills-grid')),
-    20000,
-    'Dioxus 技能页',
-  );
-  await sleep(700);
-  const reading = await readTabLabels();
-  await goto(`${BASE}/plugin.php?id=pokemon:game&ui=v2&t=${Date.now()}`);
-  await waitFor(
-    async () => await evaljs(() => !!document.querySelector('[data-test-nav]')),
-    25000,
-    '回到 tairitsu 版',
-  );
-  return reading;
-}
 
 async function stepMyPokemon() {
   console.log('[4] 我的宠物（属性页）');
-  // 先读 Dioxus 版的页签条（本步骤末尾拿它做逐项对比）。读不到就跳过对比，
-  // 不让「旧版入口不可用」变成本步骤的失败。
-  let dioxusTabs = null;
-  try {
-    dioxusTabs = await readDioxusTabLabels();
-  } catch (e) {
-    console.log(`  - Dioxus 版页签读数不可得（${e.message}），页签对比跳过`);
-  }
+  // 页签条曾与 Dioxus 版逐像素对照（&ui=v1）。Dioxus 前端已删除（tag
+  // latest-dioxus），对照的两条断言随之移除；下面「类被清空」「箭头只在活动
+  // 页签」两条是 tairitsu 自己的回归，继续盯。
   await navTo('my-pokemon');
   const boot = await evaljs(() => ({
     panic: document.getElementById('app')?.getAttribute('data-panic') ?? null,
@@ -957,24 +914,6 @@ async function stepMyPokemon() {
     JSON.stringify(tabLabels.map((t) => t.arrows)) === JSON.stringify([0, 0, 2]),
     JSON.stringify(tabLabels.map((t) => ({ text: t.text, arrows: t.arrows }))),
   );
-  if (dioxusTabs && dioxusTabs.labels.length === 3) {
-    const style = (t) => [t.color, t.weight];
-    ok(
-      '页签标签的颜色与字重和 Dioxus 版逐项相同',
-      JSON.stringify(tabLabels.map(style)) === JSON.stringify(dioxusTabs.labels.map(style)),
-      JSON.stringify({ port: tabLabels.map(style), dioxus: dioxusTabs.labels.map(style) }),
-    );
-    // 三个标签在页签菜单里的相对位置与尺寸：Dioxus 版怎么摆，端口就得怎么摆。
-    // 带着箭头类的标签会被箭头的 margin 挪开，所以这一条同时盯住「类被清空」。
-    const geometry = (t) => t.rect;
-    ok(
-      '三个页签标签的位置与尺寸和 Dioxus 版逐项相同',
-      JSON.stringify(tabLabels.map(geometry)) === JSON.stringify(dioxusTabs.labels.map(geometry)),
-      JSON.stringify({ port: tabLabels.map(geometry), dioxus: dioxusTabs.labels.map(geometry) }),
-    );
-  } else {
-    skip('页签标签与 Dioxus 版逐项相同', 'Dioxus 版读数不可得（&ui=v1 不可用）');
-  }
   const skView = await evaljs(() => ({
     cards: document.querySelectorAll('[data-test-skill-card]').length,
     emptySlots: document.querySelectorAll('[data-test-skill-learn-slot]').length,

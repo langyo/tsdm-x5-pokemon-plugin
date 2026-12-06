@@ -1,5 +1,5 @@
 // Only the API is simulated: Chromium runs the shipped WASM application, selected
-// with ADMIN_WASM_DIRECTORY (Dioxus plugin/wasm by default, tairitsu plugin/wasm2).
+// with ADMIN_WASM_DIRECTORY (Dioxus plugin/wasm by default, tairitsu plugin/wasm).
 // PHP validation and dispatch behavior are covered by scripts/test/run.py.
 const assert = require('node:assert/strict');
 const http = require('node:http');

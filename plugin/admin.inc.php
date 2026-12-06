@@ -26,16 +26,16 @@ if (!$is_admin && !$is_pokemon_staff) {
     showmessage(lang('plugin/pokemon', 'admin_only'));
 }
 
-$wasm2_path = '/source/plugin/pokemon/wasm2';
-$manifest_file = __DIR__ . '/wasm2/admin-manifest.json';
+$wasm_path = '/source/plugin/pokemon/wasm';
+$manifest_file = __DIR__ . '/wasm/admin-manifest.json';
 $manifest = is_file($manifest_file)
     ? json_decode(file_get_contents($manifest_file), true)
     : null;
 $build_id = is_array($manifest) && isset($manifest['build_id'])
     ? $manifest['build_id']
     : (string) time();
-$boot_url = $wasm2_path . '/admin-boot.js?v=' . $build_id;
-$has_bundle = is_file(__DIR__ . '/wasm2/admin-boot.js');
+$boot_url = $wasm_path . '/admin-boot.js?v=' . $build_id;
+$has_bundle = is_file(__DIR__ . '/wasm/admin-boot.js');
 
 // 页面数据：前端的外壳（rust/admin2）从 #app 的 data-pm-* 读取——站点名、
 // 登录者、插件版本，以及头像菜单和状态栏要跳转的几个地址。
@@ -76,9 +76,9 @@ $pm_title = '宠物插件后台 - ' . $_G['setting']['bbname'];
   } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="<?php echo $wasm2_path; ?>/admin-hikari.css?v=<?php echo $build_id; ?>">
-<link rel="stylesheet" href="<?php echo $wasm2_path; ?>/admin.css?v=<?php echo $build_id; ?>">
-<link rel="stylesheet" href="<?php echo $wasm2_path; ?>/admin-dx.css?v=<?php echo $build_id; ?>">
+<link rel="stylesheet" href="<?php echo $wasm_path; ?>/admin-hikari.css?v=<?php echo $build_id; ?>">
+<link rel="stylesheet" href="<?php echo $wasm_path; ?>/admin.css?v=<?php echo $build_id; ?>">
+<link rel="stylesheet" href="<?php echo $wasm_path; ?>/admin-dx.css?v=<?php echo $build_id; ?>">
 </head>
 <body>
 <div id="app" data-booting<?php echo $pm_attrs; ?>>

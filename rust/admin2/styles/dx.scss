@@ -4,7 +4,7 @@
 // 表格、吐司、表单字段、搜索框、弹窗、确认框、步骤条、发放向导……），这些类
 // 的样式直接复用 Dioxus 后台的 SCSS partial——它们把作用域硬编码为 `#main`，
 // 后台的挂载点是 `#app`，所以由构建脚本编译后把 `#main` 改写成 `#app`，
-// 输出 plugin/wasm2/admin-dx.css（见 build_tairitsu_admin.py 的 compile_dx_css）。
+// 输出 plugin/wasm/admin-dx.css（见 build_tairitsu_admin.py 的 compile_dx_css）。
 //
 // 只收 dx 复刻件用到的 partial。Dioxus 壳自己的布局（layout/shell、layout/page …）
 // 不收：后台的壳是 hikari 的 AdminShell。data/list 在这里是底部 dock 的家

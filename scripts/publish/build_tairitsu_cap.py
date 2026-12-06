@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""构建 tairitsu 能力探针（_capprobe）到 plugin/wasm2/。
+"""构建 tairitsu 能力探针（_capprobe）到 plugin/wasm/。
 
 复用 build_tairitsu_poc.py 的 vendor/glue/shim 装配（同一份共享资产），
 只生成 admin 自己的组件产物与启动脚本：
@@ -143,7 +143,7 @@ def main() -> None:
         if not args.skip_vendor:
             poc.vendor_copy()
         elif not (OUT / "glue").is_dir() or not (OUT / "wasi").is_dir():
-            sys.exit("--skip-vendor requires existing plugin/wasm2/glue and plugin/wasm2/wasi")
+            sys.exit("--skip-vendor requires existing plugin/wasm/glue and plugin/wasm/wasi")
         # glue getParentElement 补丁已随上游 #124 的合入退役（见 poc 脚本主流程注释）。
         poc.verify_glue_exports()
         poc.write_boot_assets()  # 刷新 boot.js（importmap 随 INTERFACE_MAP 变化）
