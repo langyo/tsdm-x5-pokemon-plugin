@@ -23,7 +23,7 @@ async function run() {
     await page.goto(fixture.url);
     await waitForApp(page, bundle);
     await expect(page.getByRole('button', {name: '全局配置', exact: true})).toBeVisible();
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     console.log('PASS: compiled admin WASM starts in Chromium');
 
     await page.getByTestId('nav-effects').click();
@@ -82,13 +82,13 @@ async function run() {
     assert.equal(fixture.state.skills[0].effect_id, 0);
     await page.getByTestId('skill-save').click();
     await expect(page.getByTestId('skill-save')).toHaveCount(0);
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     assert.equal(fixture.state.skills[0].effect_id, 1);
     await page.getByTestId('skill-edit-1').click();
     await expect(page.getByTestId('skill-effect-id')).toHaveValue('1');
     await page.getByPlaceholder('技能名称', {exact: true}).fill('保留效果的技能');
     await page.getByTestId('skill-save').click();
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await expect.poll(() => fixture.state.skills[0].name).toBe('保留效果的技能');
     assert.equal(fixture.state.skills[0].effect_id, 1);
     // Reload the entire application: the binding must survive API deserialization.
@@ -98,7 +98,7 @@ async function run() {
     await page.getByTestId('skill-edit-1').click();
     await expect(page.getByTestId('skill-effect-id')).toHaveValue('1');
     await page.getByTestId('skill-save').click();
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     console.log('PASS: skill binding survives save, rename and full-page reload');
 
     fixture.state.failNext = 'list::effect_data';
@@ -122,7 +122,7 @@ async function run() {
     await page.getByTestId('skill-edit-1').click();
     await page.getByTestId('skill-effect-unbind').click();
     await page.getByTestId('skill-save').click();
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await expect.poll(() => fixture.state.skills[0].effect_id).toBe(0);
     await page.getByTestId('nav-effects').click();
     await page.getByTestId('effect-delete-1').click();

@@ -401,6 +401,37 @@ html {
   }
   .adm-modal-body { display: flex; flex-direction: column; gap: 12px; }
 
+  // 向导步骤条（hk::step_indicator）：hikari Stepper 画数字 + 连接线，标题在
+  // 下一行按步对齐；两步各占一半。
+  .adm-step-strip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    &__bar { padding: 8px 0; }
+    &__labels { display: flex; width: 100%; justify-content: space-around; gap: 24px; }
+  }
+  .adm-step-label {
+    font-size: 13px;
+    color: rgb(var(--color-text-secondary));
+    &--active { color: rgb(var(--color-text)); font-weight: 600; }
+    &--done { color: rgb(var(--color-success, var(--color-primary))); }
+  }
+  // 锁定的 hikari rev（25fd33c）把 Stepper 的 pending / finished 写反了：还没走到的
+  // 步被标成 finished（成功绿），走过的反而是灰的。上游修复是
+  // celestia-island/hikari#1818；合入并 bump rev 之后删掉这段对调。
+  .adm-step-strip .hk-step-pending .hk-step-number {
+    background-color: var(--hi-color-success, #52c41a);
+    border-color: var(--hi-color-success, #52c41a);
+    color: var(--hi-color-surface, #ffffff);
+  }
+  .adm-step-strip .hk-step-finished .hk-step-number {
+    background-color: var(--hi-color-surface, #ffffff);
+    border-color: var(--hi-color-border, #e0e0e0);
+    color: var(--hi-color-text-secondary, #666);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  }
+
   // 列表页（list_page.rs）：壳是 hikari AdminTablePage——页头 / 筛选槽 / 三态
   // 都由它出。这里只管页面片段：页面本体是弹性列（表格卡片在剩余空间里
   // 滚动），筛选行横排，卡片内表格贴边。

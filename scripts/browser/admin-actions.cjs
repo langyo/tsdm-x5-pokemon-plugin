@@ -66,7 +66,7 @@ async function run(name, action, options = {}) {
   try {
     await page.goto(app.url);
     await waitForApp(page, bundle);
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await action(page,app.state);
     assert.deepEqual(errors,[],'No unhandled browser errors');
     assert.deepEqual(app.state.unexpected,[],'All API requests match the fixture contract');
@@ -80,7 +80,7 @@ async function run(name, action, options = {}) {
 }
 async function openCreate(page, nav, create) {
   await page.getByRole('button',{name:nav,exact:true}).click();
-  await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+  await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
   await page.getByRole('button',{name:create,exact:true}).click();
   await expect(page.getByRole('button',{name:'创建记录',exact:true})).toBeVisible();
 }
@@ -91,7 +91,7 @@ function seedUsers(state) {
 }
 async function openUser(page, uid) {
   await page.locator('tbody tr').filter({hasText:`Trainer${uid}`}).click();
-  await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+  await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
   await expect(page.locator('.admin-table--user-item-info tbody tr')).toHaveCount(1);
 }
 (async()=>{
@@ -101,7 +101,7 @@ async function openUser(page, uid) {
     await expect(title).toBeDisabled();
     await expect(page.getByRole('button',{name:'保存配置',exact:true})).toBeDisabled();
     await page.getByRole('button',{name:'道具数据',exact:true}).click();
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await page.getByRole('button',{name:'全局配置',exact:true}).click();
     assert.equal(state.requests.filter(p=>p.action==='set::global_config').length,0);
     await page.getByRole('button',{name:'重新读取配置',exact:true}).click();
@@ -110,7 +110,7 @@ async function openUser(page, uid) {
     await title.fill('changed title');
     await page.getByRole('button',{name:'保存配置',exact:true}).click();
     await expect(page.locator('.admin-toast--success')).toContainText('全局配置已保存');
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     const saved=JSON.parse(state.requests.find(p=>p.action==='set::global_config').data);
     assert.equal(saved.medical_price,7777);assert.equal(saved.egg_price,3210);
     assert.equal(saved.ann_url,'https://example.invalid/notice');assert.equal(saved.ann_title,'changed title');
@@ -147,7 +147,7 @@ async function openUser(page, uid) {
     assert.equal(state.requests.filter(p=>p.action==='set::global_config').length,1);
     state.hold=null;state.releases.splice(0).forEach(resolve=>resolve());
     await expect(title).toHaveValue('canonical title');
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await expect(page.getByRole('button',{name:'保存配置',exact:true})).toBeDisabled();
     assert.equal(state.requests.filter(p=>p.action==='list::global_config').length,1);
   });
@@ -157,17 +157,17 @@ async function openUser(page, uid) {
     await page.getByRole('button',{name:'创建记录',exact:true}).click();
     await expect.poll(()=>state.rows.map_info?.length).toBe(1);
     await expect(page.locator('.admin-toast--success')).toContainText('已新增地图');
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await expect(page.getByRole('button',{name:'用户数据',exact:true})).toBeEnabled();
   });
   await run('evolution-save-busy',async(page,state)=>{
     state.rows.evolution_info=[{_TYPE:'evolution_info',id:1,source_id:25,target_id:26,source_name:'Pikachu',target_name:'Raichu',condition:{min_level:20},priority:1}];
     await page.getByRole('button',{name:'进化路线',exact:true}).click();
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await page.locator('tbody tr').filter({hasText:'Pikachu'}).click();
     await page.getByRole('button',{name:'保存修改',exact:true}).click();
     await expect(page.locator('.admin-toast--success')).toContainText('已更新');
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await expect(page.getByRole('button',{name:'用户数据',exact:true})).toBeEnabled();
   });
   await run('skill-save-busy',async(page,state)=>{
@@ -176,7 +176,7 @@ async function openUser(page, uid) {
     await page.getByRole('button',{name:'创建记录',exact:true}).click();
     await expect.poll(()=>state.rows.skill_type?.length).toBe(1);
     await expect(page.locator('.admin-toast--success')).toContainText('已创建');
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await expect(page.getByRole('button',{name:'用户数据',exact:true})).toBeEnabled();
   });
   await run('item-double-create',async(page,state)=>{
@@ -192,7 +192,7 @@ async function openUser(page, uid) {
     state.releases.splice(0).forEach(resolve=>resolve());
     await expect.poll(()=>state.rows.item_type?.length).toBeGreaterThan(0);
     assert.equal(state.rows.item_type.length,1);
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await expect(page.locator('.hk-modal-content')).toHaveCount(0);
   });
   await run('item-rejected-save',async(page,state)=>{
@@ -211,7 +211,7 @@ async function openUser(page, uid) {
   await run('user-related-wrong-owner',async(page,state)=>{
     seedUsers(state);
     await page.getByRole('button',{name:'用户数据',exact:true}).click();
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await page.locator('tbody tr').filter({hasText:'Trainer1'}).click();
     await expect(page.locator('.admin-table--user-item-info tbody tr')).toContainText('100');
     await page.locator('.admin-table--user-item-info tbody tr').click();
@@ -220,10 +220,10 @@ async function openUser(page, uid) {
     state.hold=p=>p.action==='list::pokemon_info' && p.uid==='1';
     await itemModal.getByRole('button',{name:'保存修改',exact:true}).click();
     await expect.poll(()=>state.releases.length).toBe(1);
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(1);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(1);
     await page.getByRole('button',{name:'关闭',exact:true}).focus();
     await page.keyboard.press('Enter');
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await page.locator('tbody tr').filter({hasText:'Trainer2'}).click();
     await expect(page.locator('.admin-table--user-item-info tbody tr')).toContainText('200');
     state.hold=null;state.releases.splice(0).forEach(resolve=>resolve());
@@ -236,14 +236,14 @@ async function openUser(page, uid) {
     await expect.poll(()=>state.requests.filter(p=>p.action==='set::item_info').length).toBe(2);
     const mutation=JSON.parse(state.requests.filter(p=>p.action==='set::item_info').at(-1).data);
     assert.equal(mutation.id,200);assert.equal(mutation.owner,2);
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await expect(page.locator('.admin-table--user-item-info tbody tr')).toContainText('200');
   });
   await run('user-owner-mismatch-rejects-write-and-delete',async(page,state)=>{
     seedUsers(state);
     state.itemReplies[1]=[state.rows.item_info[1]];
     await page.getByRole('button',{name:'用户数据',exact:true}).click();
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await openUser(page,1);
     await page.locator('.admin-table--user-item-info tbody tr').click();
     await page.getByRole('button',{name:'保存修改',exact:true}).click();
@@ -259,7 +259,7 @@ async function openUser(page, uid) {
   await run('user-close-clears-other-owner-confirmations',async(page,state)=>{
     seedUsers(state);
     await page.getByRole('button',{name:'用户数据',exact:true}).click();
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await openUser(page,1);
     await page.locator('.admin-table--user-item-info tbody tr').click();
     await page.getByRole('button',{name:'删除物品',exact:true}).click();
@@ -278,7 +278,7 @@ async function openUser(page, uid) {
   await run('user-old-metadata-response-preserves-newer-save',async(page,state)=>{
     seedUsers(state);
     await page.getByRole('button',{name:'用户数据',exact:true}).click();
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await openUser(page,1);
     // 字段是 hikari FormField（hk::number_input_cb）：.hk-form-field + .hk-form-field-label。
     const money=page.locator('.admin-modal-section--user-meta .hk-form-field').filter({has:page.locator('.hk-form-field-label').filter({hasText:/^金钱$/})}).locator('input');
@@ -288,11 +288,11 @@ async function openUser(page, uid) {
     await expect.poll(()=>state.releases.length).toBe(1);
     await page.getByRole('button',{name:'关闭',exact:true}).focus();
     await page.keyboard.press('Enter');
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await openUser(page,1);
     await money.fill('200');
     await page.getByRole('button',{name:'保存用户信息',exact:true}).click();
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await expect.poll(()=>state.completed.filter(p=>p.action==='set::user_info').length).toBe(1);
     state.afterHold=null;state.releases.splice(0).forEach(resolve=>resolve());
     await expect.poll(()=>state.completed.filter(p=>p.action==='set::user_info').length).toBe(2);
@@ -305,7 +305,7 @@ async function openUser(page, uid) {
   await run('user-grant-keeps-pending-draft-and-refresh-busy',async(page,state)=>{
     seedUsers(state);
     await page.getByRole('button',{name:'用户数据',exact:true}).click();
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await openUser(page,1);
     await page.getByRole('button',{name:'给予物品',exact:true}).click();
     await page.getByPlaceholder('输入物品名称搜索...',{exact:true}).fill('Potion');
@@ -327,10 +327,10 @@ async function openUser(page, uid) {
     state.fail=null;state.hold=p=>p.action==='list::pokemon_info'&&p.uid==='1';
     await grant.getByRole('button',{name:'确认',exact:true}).click();
     await expect.poll(()=>state.releases.length).toBe(1);
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(1);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(1);
     await expect(grant).toHaveCount(0);
     state.hold=null;state.releases.splice(0).forEach(resolve=>resolve());
-    await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await expect(page.locator('.admin-table--user-item-info tbody tr')).toHaveCount(2);
     assert.equal(state.rows.item_info.find(row=>row.id===3).count,7);
   });

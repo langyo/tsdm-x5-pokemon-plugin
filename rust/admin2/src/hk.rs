@@ -24,9 +24,10 @@ use hikari_components::feedback::popover::{
 use hikari_components::{
     AdminTablePage, AdminTablePageProps, Alert, AlertProps, AlertVariant, Button, ButtonProps,
     ButtonSize, ButtonVariant, Card, CardProps, FormField, FormFieldProps, Input, InputProps,
-    Modal, ModalProps, PageHeader, PageHeaderProps, RadioDirection, RadioGroup, RadioGroupProps,
-    RadioOption, SectionCard, SectionCardProps, Select, SelectOption, SelectProps, Spinner,
-    SpinnerProps, Switch, SwitchProps, Textarea, TextareaProps,
+    LoadingVeil, LoadingVeilProps, Modal, ModalProps, PageHeader, PageHeaderProps, RadioDirection,
+    RadioGroup, RadioGroupProps, RadioOption, SectionCard, SectionCardProps, Select, SelectOption,
+    SelectProps, Spinner, SpinnerProps, Stepper, StepperDirection, StepperProps, Switch,
+    SwitchProps, Textarea, TextareaProps,
 };
 use tairitsu_macros::rsx;
 use tairitsu_vdom::{EventHandler, VNode, VText};
@@ -642,38 +643,36 @@ pub fn action_modal(title: &str, wide: bool, on_close: Rc<dyn Fn()>, body: VNode
 // 对应物；内部全部走 hikari（action_modal / btn / FormField）。
 // ---------------------------------------------------------------------------
 
-/// `StepIndicator`。
+/// 向导的步骤条：hikari `Stepper`（数字 + 连接线）画条，步骤标题紧随其下一行
+/// ——hikari 的 `Steps` 已并入 `Stepper`，标题 / 描述按上游自述不再表达。
 pub fn step_indicator(steps: &[&str], current: usize) -> VNode {
-    let mut nodes: Vec<VNode> = Vec::new();
-    for (index, label) in steps.iter().enumerate() {
-        let class = if index == current {
-            "admin-grant-step admin-grant-step--active".to_string()
-        } else if index < current {
-            "admin-grant-step admin-grant-step--completed".to_string()
-        } else {
-            "admin-grant-step".to_string()
-        };
-        let number = (index + 1).to_string();
-        let label = (*label).to_string();
-        nodes.push(rsx! {
-            div { class: class.as_str(),
-                span { class: "admin-grant-step__number", "{number}" }
-                span { class: "admin-grant-step__label", "{label}" }
-            }
-        });
-        if index + 1 < steps.len() {
-            let connector = if index < current {
-                "admin-grant-step__connector admin-grant-step__connector--completed"
+    let labels: Vec<VNode> = steps
+        .iter()
+        .enumerate()
+        .map(|(index, label)| {
+            let class = if index == current {
+                "adm-step-label adm-step-label--active"
+            } else if index < current {
+                "adm-step-label adm-step-label--done"
             } else {
-                "admin-grant-step__connector"
+                "adm-step-label"
             };
-            nodes.push(rsx! {
-                div { class: connector }
-            });
-        }
-    }
+            let text = format!("{}. {label}", index + 1);
+            rsx! {
+                span { class: class, "{text}" }
+            }
+        })
+        .collect();
     rsx! {
-        div { class: "admin-grant-steps", ..nodes }
+        div { class: "adm-step-strip",
+            {Stepper(StepperProps {
+                current,
+                total: steps.len(),
+                direction: StepperDirection::Horizontal,
+                class: "adm-step-strip__bar".to_string(),
+            })}
+            div { class: "adm-step-strip__labels", ..labels }
+        }
     }
 }
 
@@ -787,17 +786,18 @@ pub fn toast_host() -> VNode {
     }
 }
 
-/// 全屏加载遮罩（`AdminLayout` 的 `busy` 分支）。
+/// 全屏加载遮罩（`AdminLayout` 的 `busy` 分支）：hikari `LoadingVeil`。
+/// 根是 `.hk-loading-veil[role=status]`——浏览器套件按它断言「保存完成后
+/// 遮罩已撤」。
 pub fn fullscreen_overlay() -> VNode {
-    rsx! {
-        div { class: "admin-fullscreen-overlay",
-            div { class: "admin-fullscreen-overlay__spinner" }
-        }
-    }
+    LoadingVeil(LoadingVeilProps {
+        active: true,
+        label: "处理中…".to_string(),
+    })
 }
 
-/// `BoolField`：`button.admin-switch[.is-active]`（滑块开关，不是配置页的
-/// 双按钮 `toggle-group`）。
+/// `BoolField`：标签 + hikari `Switch`（滑块开关，不是配置页的双按钮
+/// `toggle-group`）。
 pub fn switch_input(
     label: &str,
     value: bool,
@@ -805,23 +805,17 @@ pub fn switch_input(
     disabled: bool,
     on_change: impl Fn(bool) + 'static,
 ) -> VNode {
-    let class = if value {
-        "admin-switch is-active"
-    } else {
-        "admin-switch"
-    };
-    let control = rsx! {
-        button {
-            class: class,
-            "type": "button",
-            disabled: disabled,
-            onclick: move |_: tairitsu_vdom::MouseEvent| on_change(!value),
-            span { class: "admin-switch__track",
-                span { class: "admin-switch__thumb" }
-            }
-        }
-    };
-    form_field(label, help.map(str::to_string), control)
+    form_field(
+        label,
+        help.map(str::to_string),
+        Switch(SwitchProps {
+            checked: value,
+            disabled,
+            aria_label: Some(label.to_string()),
+            on_change: Some(EventHandler::new(move |next: bool| on_change(next))),
+            ..Default::default()
+        }),
+    )
 }
 
 /// `AttributeInput`：`input.admin-input.admin-input--small`（无 step；越界

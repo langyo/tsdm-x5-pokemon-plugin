@@ -23,7 +23,7 @@
 use std::rc::Rc;
 
 use tairitsu_macros::rsx;
-use tairitsu_vdom::VNode;
+use tairitsu_vdom::{EventHandler, VNode};
 
 use crate::app_state::AppState;
 use crate::hk::{self, HkAction};
@@ -32,7 +32,9 @@ use crate::pages::{
     apply_list_filters_pub, load_more_list_pub, reload_list_pub, reset_list_filters_pub,
 };
 use crate::state::{EntitySpec, FilterKind, ListState};
-use hikari_components::{AdminTablePageProps, ButtonSize, ButtonVariant};
+use hikari_components::{
+    AdminTablePageProps, ButtonSize, ButtonVariant, LoadMore, LoadMoreProps, LoadMoreState,
+};
 
 /// Dioxus 表格的「新增」按钮：(文案, 点击回调)。文案是 dock 里图标按钮的
 /// title / aria-label（验收脚本按它找按钮：「新增宠物」「新增道具」「新增地图」）。
@@ -170,31 +172,26 @@ fn filter_field_row(
     } else {
         "text"
     };
-    let switch_class = if enabled {
-        "admin-switch is-active"
-    } else {
-        "admin-switch"
-    };
     let switch_ls = ls.clone();
     let operator_ls = ls.clone();
     let value_ls = ls.clone();
+    let switch_label = label.clone();
     rsx! {
         div { class: "filter-field",
             // 第一行：标题（左）和开关（右）
             div { class: "filter-field-header",
                 span { class: "field-label", "{label}" }
-                button {
-                    class: switch_class,
-                    "type": "button",
-                    disabled: disabled,
-                    onclick: move |_: tairitsu_vdom::MouseEvent| {
-                        switch_ls.set_filter_enabled(slot, !enabled);
+                {hikari_components::Switch(hikari_components::SwitchProps {
+                    checked: enabled,
+                    disabled,
+                    size: hikari_components::SwitchSize::Sm,
+                    aria_label: Some(switch_label),
+                    on_change: Some(EventHandler::new(move |next: bool| {
+                        switch_ls.set_filter_enabled(slot, next);
                         crate::request_remount();
-                    },
-                    span { class: "admin-switch__track",
-                        span { class: "admin-switch__thumb" }
-                    }
-                }
+                    })),
+                    ..Default::default()
+                })}
             }
             // 第二行：operator 下拉 + 值输入
             div { class: "filter-control-row filter-control-row--inline",
@@ -414,30 +411,28 @@ pub fn dx_table_page(
         },
     };
 
-    // ---- 加载更多触发器（bind_auto_load 读 data-can-load / data-loading）----
-    let loading_flag = if ls.busy.get() { "1" } else { "0" };
-    let can_load_flag = if has_more { "1" } else { "0" };
+    // ---- 加载更多：hikari LoadMore（ghost 按钮 / 自带 spinner / 到底提示）----
+    // 旧的 data-can-load / data-loading 哨兵无人读取（引用的 bind_auto_load 早已
+    // 不存在），一并退场。
     let more_node: VNode = if has_more {
         let more_spec = spec;
         let more_ls = ls.clone();
         let more_state = st.clone();
-        rsx! {
-            div { class: "admin-load-more-indicator",
-                div { class: "admin-table-loading__spinner" }
-                button {
-                    id: format!("{key}-load-more-trigger").as_str(),
-                    class: "admin-load-more-trigger",
-                    "data-can-load": can_load_flag,
-                    "data-loading": loading_flag,
-                    onclick: move |_: tairitsu_vdom::MouseEvent| {
-                        if !more_ls.busy.get() {
-                            load_more_list_pub(&more_state, more_spec, &more_ls);
-                        }
-                    },
-                    "load-more"
+        let state = if ls.busy.get() {
+            LoadMoreState::Loading
+        } else {
+            LoadMoreState::Idle
+        };
+        LoadMore(LoadMoreProps {
+            state,
+            shown: Some(loaded_count.min(u32::MAX as u64) as u32),
+            total: Some(total.min(u32::MAX as u64) as u32),
+            on_load_more: Some(EventHandler::new(move |_: ()| {
+                if !more_ls.busy.get() {
+                    load_more_list_pub(&more_state, more_spec, &more_ls);
                 }
-            }
-        }
+            })),
+        })
     } else {
         VNode::empty()
     };

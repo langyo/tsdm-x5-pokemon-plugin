@@ -31,8 +31,11 @@
 // 再加 <hikari>/packages/theme/styles（组件表里的主题 partial 以裸名 @use）。
 // hikari 的检出位置由 cargo metadata 给出，本文件不写死绝对路径。
 //
-// 唯一保留的 Gen-1 组件表是 icon：Icon 组件（.hk-icon）还是老实现，镜像壳的
-// 导航行与菜单行都在用它。
+// 保留两张 Gen-1 组件表：
+//   - icon：Icon 组件（.hk-icon）还是老实现，镜像壳的导航行与菜单行都在用它；
+//   - stepper：Stepper（.hk-step*）只有这一张表，vue-mirror 里没有对应物——
+//     后台发放向导的步骤条用它。两张都是纯 .hk-* 作用域、没有元素级选择器，
+//     不会碰到上面那条按钮基线的坑。
 @use "vue/src/styles/reset";
 @use "vue/src/styles/selection";
 @use "vue/src/styles/theme/channels";
@@ -40,3 +43,4 @@
 @use "vue/src/styles/theme/scrollbar";
 @use "vue/src/styles/theme-vars.css";
 @use "components/src/styles/components/icon";
+@use "components/src/styles/components/stepper";
