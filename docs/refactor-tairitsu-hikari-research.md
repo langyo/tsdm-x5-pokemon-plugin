@@ -973,6 +973,20 @@ Vec<String>, manage }`——**cells 是纯文本**，富单元格（宠物的属
    步骤条 / 搜索下拉 / 下钻区块 / 表单排版 / 标签与六维条——不是组件，是带类的 div）。
    partial 的 `styles-core` 相对路径多了一层 `../`。`rust/admin/` 彻底删除，`rust/` 下
    只剩 utils / game2 / admin2 / capprobe。
+1. 最后十五个自搓表单元素清零（#148）：`effect_data.rs` 6、`pages.rs` 5、`list_page.rs`
+   2、`hk.rs` 2（`small_number_input` 与搜索框自己的输入）。`hk.rs` 补三种回调模型包装
+   （`input_cb` / `textarea_input_cb` / `select_cb`）和两种「外壳由调用方画」的 bare
+   形态（`bare_input` / `bare_select`），id / testid / min / max / step / maxlength 经
+   `attrs` 透传，数字解析不了就不写回（原行为）。效果页的触发时机换成 hikari
+   `RadioGroup`：`RadioOption` 没有 per-option 属性槽，`effect-hook-*` testid 退场，
+   套件改成按标签文案点——`.hk-radio-input` 是 0 尺寸、`pointer-events: none` 的视觉
+   元素，用户点的本来就是标签。下拉走 `native: true`（真 `<select>`，套件用
+   `selectOption` 驱动）。
+
+   **一个反直觉的验收结论**：换成 hikari 之后效果编辑器「变样」了——输入框文字居中、
+   标签左置。先按退步处理，量了计算样式才发现 `.hk-input-box` / `.hk-input-element`
+   是 hikari Input 的标准外观，宠物编辑器（早就 hikari）一模一样。所以那不是退步，
+   是**最后一个异类被拉齐**：之前只有效果编辑器还在 `admin-input` 的旧皮上。
 
 **盘点纠偏**：最初估「dx.rs 26 件中 11 件在用」，实际在用的是 20 件 / 约 230 处——
 `user_data.rs` 的下钻弹窗树是最大消费者（`col` 33 / `number_input` 18 / `row` 16 …）。
