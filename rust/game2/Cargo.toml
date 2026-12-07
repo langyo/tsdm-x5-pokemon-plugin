@@ -21,10 +21,10 @@ crate-type = ["cdylib", "rlib"]
 #   与上面同一线，不会再出现两个 tairitsu-vdom 进同一张图的情况。
 
 [dependencies]
-tairitsu-vdom = { version = "^0.6.2", default-features = false }
-tairitsu-hooks = { version = "^0.6.2", default-features = false }
-tairitsu-macros = { version = "^0.6.2", default-features = false }
-tairitsu-web = { version = "^0.6.2", default-features = false, features = [
+tairitsu-vdom = { version = "0.6", default-features = false }
+tairitsu-hooks = { version = "0.6", default-features = false }
+tairitsu-macros = { version = "0.6", default-features = false }
+tairitsu-web = { version = "0.6", default-features = false, features = [
     "browser",
     "vdom",
     "wit-bindings",
