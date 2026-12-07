@@ -34,6 +34,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      # The metadata step runs `gh pr view`; reading PR objects needs this grant
+      # even at repo default permissions (hikari/arona/kirino grant it too).
+      pull-requests: read
     steps:
       - name: Checkout (full history for commit range)
         uses: actions/checkout@v7
