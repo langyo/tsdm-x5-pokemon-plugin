@@ -3,17 +3,28 @@
 # celestia-devtools. Hosted adaptation of the org workflow; the org's reusable
 # workflow is pinned to org self-hosted runners this repo cannot use.
 #
-# Triggers on every PR event that can introduce or edit commits/titles
-# (including synchronize — this job is cheap, unlike the CI build jobs).
+# Dispatch-only per the 2026-11-06 trigger policy: CI no longer runs on pull
+# requests. Commit-message format is held by review plus the squash subject;
+# this lane stays dispatchable so a PR's commits can still be checked on
+# demand, by number, from any runner (same shape as hikari/arona/kirino).
+#
+# 2026-12-07 (phase-1 G3): trigger aligned from `pull_request` to
+# `workflow_dispatch`. The previous form never produced a useful run here —
+# the farm does not run CI on pull requests, and on push events a
+# pull_request-only workflow surfaces as "workflow file issue" with no jobs.
 
 name: Commit Message Lint
 
 on:
-  pull_request:
-    types: [opened, edited, reopened, synchronize]
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: "Pull request number to lint"
+        required: true
+        type: string
 
 concurrency:
-  group: commit-msg-lint-${{ github.event.pull_request.number }}
+  group: commit-msg-lint-pr-${{ inputs.pr }}
   cancel-in-progress: true
 
 jobs:
@@ -23,6 +34,9 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      # The metadata step runs `gh pr view`; reading PR objects needs this grant
+      # even at repo default permissions (hikari/arona/kirino grant it too).
+      pull-requests: read
     steps:
       - name: Checkout (full history for commit range)
         uses: actions/checkout@v7
@@ -36,12 +50,29 @@ jobs:
       - name: Install celestia-devtools
         run: pip install git+https://github.com/celestia-island/celestia-devtools.git
 
+      - name: Resolve PR metadata (title / base / head)
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+        run: |
+          set -o pipefail
+          gh pr view "$PR" --repo "${{ github.repository }}" \
+            --json title,baseRefName,baseRefOid,headRefOid \
+            > pr.json
+          python3 - <<'EOF' >> "$GITHUB_OUTPUT"
+          import json
+          d = json.load(open("pr.json"))
+          for k, v in (("title", d["title"]), ("base", d["baseRefName"]),
+                       ("base_sha", d["baseRefOid"]), ("head_sha", d["headRefOid"])):
+              print(f"{k}={v}")
+          EOF
+
       - name: Lint PR title (squash merge subject)
-        if: github.actor != 'dependabot[bot]'
         env:
           # Passed via env so a user-controlled title is never interpolated
           # into shell syntax (quotes, $() and backticks are inert in env).
-          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_TITLE: ${{ steps.pr.outputs.title }}
         run: |
           set -o pipefail
           [ -n "$(printf '%s' "$PR_TITLE" | tr -d '[:space:]')" ] || { echo "empty PR title"; exit 1; }
@@ -50,19 +81,18 @@ jobs:
           celestia-devtools commit-msg-lint check --stdin-subjects
 
       - name: Lint all commits in the PR
-        if: github.actor != 'dependabot[bot]'
         env:
           # Passed via env: a branch name must never be interpolated into
           # shell syntax.
-          BASE_NAME: ${{ github.event.pull_request.base.ref }}
+          BASE_NAME: ${{ steps.pr.outputs.base }}
         run: |
           set -o pipefail
-          HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          HEAD_SHA="${{ steps.pr.outputs.head_sha }}"
           # The event snapshot of base.sha can go stale after squash merges
           # advance the base branch (the old base commit disappears from
           # history). Resolve the real fork point against the checked-out base
           # branch, falling back to the event snapshot.
-          BASE_REF="$(git rev-parse --verify -q "origin/${BASE_NAME}" || echo "${{ github.event.pull_request.base.sha }}")"
+          BASE_REF="$(git rev-parse --verify -q "origin/${BASE_NAME}" || echo "${{ steps.pr.outputs.base_sha }}")"
           MERGE_BASE="$(git merge-base "$BASE_REF" "$HEAD_SHA" 2>/dev/null || echo "$BASE_REF")"
           RANGE="${MERGE_BASE}..${HEAD_SHA}"
           echo "Linting commits in range: $RANGE"
