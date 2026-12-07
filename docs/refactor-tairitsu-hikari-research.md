@@ -1005,6 +1005,15 @@ Vec<String>, manage }`——**cells 是纯文本**，富单元格（宠物的属
    PR celestia-island/hikari#1818 修了（加了一条按文档顺序断言状态类的渲染测试；
    第一版只数个数，新旧逻辑都是 1/1/1，红不了，改成比顺序才红）。合入并 bump rev
    之前，`main.scss` 在 `.adm-step-strip` 里把两种外观对调，注释指向 PR。
+1. 页签 + 确认警示（#150）：放生 / 删除确认框的警示块 → hikari `Alert`（error，带标题，
+   info 和提示是 body）；下钻弹窗的页签 → hikari `Tabs` 的 DOM。
+
+   **Tabs 组件不能直接用**：它在内部 signal 里自持 `default_active`，而后台页签是受控的
+   （点击写 AppState、重挂载），两份状态会分叉。所以只借它的外观——
+   `.hk-tabs-header > .hk-tabs-nav[role=tablist] > button.hk-tab[.hk-tab-active]`。
+   `tabs.scss` 和 `stepper.scss` 一样是 Gen-1 表（不在 vue-mirror 那 161 张里），
+   `hikari.scss` 头部多 `@use` 一张。第一版把项包进了不存在的 `.hk-tabs-nav-list`，
+   页签**竖着排**——活栈截图抓到的，容器换成真实的 header + nav 才横过来。
 
 **盘点纠偏**：最初估「dx.rs 26 件中 11 件在用」，实际在用的是 20 件 / 约 230 处——
 `user_data.rs` 的下钻弹窗树是最大消费者（`col` 33 / `number_input` 18 / `row` 16 …）。
