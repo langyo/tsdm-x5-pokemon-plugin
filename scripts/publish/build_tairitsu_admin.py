@@ -152,9 +152,9 @@ def compile_admin_css() -> None:
 
 
 def compile_dx_css() -> None:
-    """编译 rust/admin2/styles/dx.scss → plugin/wasm/admin-dx.css。
+    """编译 rust/admin2/styles/fragments.scss → plugin/wasm/admin-dx.css。
 
-    dx.scss 复用 Dioxus 后台的 SCSS partial（按钮 / 表格 / 吐司 / 表单字段 /
+    fragments.scss 复用 Dioxus 后台的 SCSS partial（按钮 / 表格 / 吐司 / 表单字段 /
     弹窗 / 发放向导……），这些 partial 把作用域硬编码为 `#main`，而后台的挂载点
     是 `#app`：编译后把 `#main` 改写成 `#app` 再落盘。selector 里不会出现
     别的 `#main` 用法（partial 只写 `#main .xxx`），整串替换即安全。
@@ -163,7 +163,7 @@ def compile_dx_css() -> None:
     所以产物在维护机上编译并提交；目录缺失（CI）时沿用已提交的产物，不中断
     构建——与 Dioxus 版的 admin.css 同一套约定。
     """
-    source = ADMIN_DIR / "styles" / "dx.scss"
+    source = ADMIN_DIR / "styles" / "fragments.scss"
     output = OUT / "admin-dx.css"
     if not (ROOT / "styles-core").is_dir():
         if not output.exists():
@@ -175,7 +175,7 @@ build on a machine that has styles-core/ (see .gitignore)"
         return
     sass = shutil.which("sass")
     if not sass:
-        sys.exit("sass not found on PATH (needed for rust/admin2/styles/dx.scss)")
+        sys.exit("sass not found on PATH (needed for rust/admin2/styles/fragments.scss)")
     with tempfile.TemporaryDirectory() as td:
         compiled = Path(td) / "admin-dx.css"
         result = subprocess.run(
@@ -187,7 +187,7 @@ build on a machine that has styles-core/ (see .gitignore)"
             sys.exit(result.returncode)
         css = compiled.read_text(encoding="utf-8")
     if "#main" not in css:
-        sys.exit("dx.scss compiled without a single '#main' scope: the partials changed")
+        sys.exit("fragments.scss compiled without a single '#main' scope: the partials changed")
     css = css.replace("#main", "#app")
     output.write_text(css, encoding="utf-8", newline="\n")
     print(f"[admin] dx.css: Dioxus fragments rescoped to #app → {output.name} ({output.stat().st_size} bytes)")

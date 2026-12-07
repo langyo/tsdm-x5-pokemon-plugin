@@ -24,14 +24,14 @@ use hikari_components::feedback::popover::{
 use hikari_components::{
     AdminTablePage, AdminTablePageProps, Alert, AlertProps, AlertVariant, Button, ButtonProps,
     ButtonSize, ButtonVariant, Card, CardProps, FormField, FormFieldProps, Input, InputProps,
-    PageHeader, PageHeaderProps, SectionCard, SectionCardProps, Select, SelectOption, SelectProps,
-    Spinner, SpinnerProps, Switch, SwitchProps, Textarea, TextareaProps,
+    Modal, ModalProps, PageHeader, PageHeaderProps, SectionCard, SectionCardProps, Select,
+    SelectOption, SelectProps, Spinner, SpinnerProps, Switch, SwitchProps, Textarea, TextareaProps,
 };
 use tairitsu_macros::rsx;
 use tairitsu_vdom::{EventHandler, VNode, VText};
 
 use crate::app_state::AppState;
-use crate::state::{MenuAnchor, RowMenu};
+use crate::state::{AdminToast, MenuAnchor, RowMenu, ToastKind};
 
 /// 一个动作：标签 + 外观 + 按下后做什么（菜单行可带一个图标）。
 #[derive(Clone)]
@@ -116,6 +116,30 @@ pub fn icon_button(
         icon: Some(crate::lucide::lucide(icon, 16, "")),
         children: VNode::Text(VText::new(label)),
         onclick: Some(event_handler(Rc::new(run))),
+        ..Default::default()
+    })
+}
+
+/// 带无障碍名的 hikari `Button`（行内动作用：文案给眼睛、aria-label 给套件）。
+pub fn btn_labeled(
+    label: &str,
+    aria_label: &str,
+    variant: ButtonVariant,
+    disabled: bool,
+    testid: Option<&str>,
+    run: impl Fn() + 'static,
+) -> VNode {
+    let mut attrs = vec![("aria-label".to_string(), aria_label.to_string())];
+    if let Some(id) = testid {
+        attrs.push(("data-testid".to_string(), id.to_string()));
+    }
+    Button(ButtonProps {
+        variant,
+        size: ButtonSize::Sm,
+        disabled,
+        children: VNode::Text(VText::new(label)),
+        onclick: Some(event_handler(Rc::new(run))),
+        attrs,
         ..Default::default()
     })
 }
@@ -278,7 +302,7 @@ pub fn modal(
             div { class: "admin-form-actions", ..footer_nodes }
         }
     };
-    crate::dx::action_modal(title, wide, Rc::new(on_close), frame)
+    action_modal(title, wide, Rc::new(on_close), frame)
 }
 
 /// 量一个元素的视口矩形：从 `#app` 起按选择器找第一个命中。
@@ -577,6 +601,423 @@ impl FieldOpts {
 
 /// 不写回任何状态的 [`Setter`]：只读字段（禁用的 ID 框）用它。
 pub fn noop_setter(_: &AppState, _: &str, _: &str) {}
+
+/// 弹窗壳：hikari `Modal`，签名对齐旧的 `dx::action_modal`。内置 ✕ 关掉
+/// （`closable` 开着让遮罩可关，但内置 ✕ 的无障碍名是英文 "Close"——i18n 键在
+/// tairitsu 下查不到——后台是中文界面，所以 ✕ 放进 `header_actions` 自己画，
+/// 内置那个由 admin.css 藏掉）。
+pub fn action_modal(title: &str, wide: bool, on_close: Rc<dyn Fn()>, body: VNode) -> VNode {
+    let close_x = on_close.clone();
+    let title = title.to_string();
+    Modal(ModalProps {
+        open: true,
+        title: Some(title),
+        closable: true,
+        on_close: Some(EventHandler::new(move |_: tairitsu_vdom::MouseEvent| {
+            on_close()
+        })),
+        width: if wide {
+            "48rem".to_string()
+        } else {
+            "36rem".to_string()
+        },
+        header_actions: Some(rsx! {
+            button {
+                class: "adm-modal-close",
+                "type": "button",
+                "aria-label": "关闭",
+                onclick: move |_: tairitsu_vdom::MouseEvent| close_x(),
+                {crate::lucide::lucide(LucideIcon::X, 16, "")}
+            }
+        }),
+        children: body,
+        ..Default::default()
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 从 dx.rs 搬来的最后一批（dx.rs 已删除）：向导 / 步骤条 / 吐司 / 全屏遮罩 / 开关 /
+// 小数字框 / 页签 / 确认警示 / 搜索框。它们是后台自己的片段，不是 hikari 组件的
+// 对应物；内部全部走 hikari（action_modal / btn / FormField）。
+// ---------------------------------------------------------------------------
+
+/// `StepIndicator`。
+pub fn step_indicator(steps: &[&str], current: usize) -> VNode {
+    let mut nodes: Vec<VNode> = Vec::new();
+    for (index, label) in steps.iter().enumerate() {
+        let class = if index == current {
+            "admin-grant-step admin-grant-step--active".to_string()
+        } else if index < current {
+            "admin-grant-step admin-grant-step--completed".to_string()
+        } else {
+            "admin-grant-step".to_string()
+        };
+        let number = (index + 1).to_string();
+        let label = (*label).to_string();
+        nodes.push(rsx! {
+            div { class: class.as_str(),
+                span { class: "admin-grant-step__number", "{number}" }
+                span { class: "admin-grant-step__label", "{label}" }
+            }
+        });
+        if index + 1 < steps.len() {
+            let connector = if index < current {
+                "admin-grant-step__connector admin-grant-step__connector--completed"
+            } else {
+                "admin-grant-step__connector"
+            };
+            nodes.push(rsx! {
+                div { class: connector }
+            });
+        }
+    }
+    rsx! {
+        div { class: "admin-grant-steps", ..nodes }
+    }
+}
+
+// 参数与 Dioxus 组件的 props 逐项对应，不合并。
+#[allow(clippy::too_many_arguments)]
+pub fn wizard_modal(
+    title: &str,
+    steps: &[&str],
+    step: usize,
+    can_proceed: bool,
+    disabled: bool,
+    on_close: impl Fn() + 'static,
+    on_confirm: impl Fn() + 'static,
+    on_step_change: impl Fn(usize) + 'static,
+    children: Vec<VNode>,
+) -> VNode {
+    let on_close = Rc::new(on_close);
+    let overlay_close = on_close.clone();
+    let cancel_close = on_close.clone();
+    let mut actions_right: Vec<VNode> = Vec::new();
+    if step == 0 {
+        actions_right.push(btn("取消", "", disabled, None, move || cancel_close()));
+        actions_right.push(btn(
+            "下一步",
+            "admin-btn--primary",
+            disabled || !can_proceed,
+            None,
+            {
+                let change = Rc::new(on_step_change);
+                move || change(1)
+            },
+        ));
+    } else {
+        actions_right.push(btn("← 返回", "", disabled, None, {
+            let change = Rc::new(on_step_change);
+            move || change(0)
+        }));
+        actions_right.push(btn(
+            "确认",
+            "admin-btn--primary",
+            disabled,
+            None,
+            on_confirm,
+        ));
+    }
+    let actions = form_actions(Vec::new(), actions_right);
+    let steps_node = step_indicator(steps, step);
+    let body = rsx! {
+        div { class: "admin-form-editor admin-form-editor--compact",
+            {steps_node},
+            ..children,
+            {actions}
+        }
+    };
+    action_modal(title, false, overlay_close, body)
+}
+
+fn copy_to_clipboard(text: &str) {
+    tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::platform_helpers::copy_to_clipboard(
+        text,
+    );
+}
+
+/// `AdminToastItem`。
+fn toast_item(toast: AdminToast) -> VNode {
+    let is_error = toast.kind == ToastKind::Error;
+    let class = match toast.kind {
+        ToastKind::Success => "admin-toast admin-toast--success",
+        ToastKind::Error => "admin-toast admin-toast--error",
+        ToastKind::Info => "admin-toast admin-toast--info",
+    };
+    let id = toast.id;
+    let message = toast.message.clone();
+    let message_for_copy = toast.message.clone();
+    rsx! {
+        div {
+            class: class,
+            onclick: move |_: tairitsu_vdom::MouseEvent| crate::state::hide_toast(id),
+            span { class: "admin-toast__message", "{message}" }
+            if is_error {
+                button {
+                    class: "admin-toast__copy",
+                    "type": "button",
+                    title: "复制错误信息",
+                    onclick: move |event: tairitsu_vdom::MouseEvent| {
+                        event.stop_propagation();
+                        copy_to_clipboard(&message_for_copy);
+                    },
+                    {crate::lucide::lucide(LucideIcon::Copy, 14, "admin-icon admin-icon--sm")}
+                }
+            }
+            button {
+                class: "admin-toast__close",
+                "type": "button",
+                onclick: move |event: tairitsu_vdom::MouseEvent| {
+                    event.stop_propagation();
+                    crate::state::hide_toast(id);
+                },
+                {crate::lucide::lucide(LucideIcon::X, 14, "admin-icon admin-icon--sm")}
+            }
+        }
+    }
+}
+
+/// `AdminToastProvider`：`.admin-toast-container`，内容来自
+/// [`crate::state::toasts`]（Dioxus 版的 `ADMIN_TOASTS`）。
+pub fn toast_host() -> VNode {
+    let items: Vec<VNode> = crate::state::toasts().into_iter().map(toast_item).collect();
+    rsx! {
+        div { class: "admin-toast-container", ..items }
+    }
+}
+
+/// 全屏加载遮罩（`AdminLayout` 的 `busy` 分支）。
+pub fn fullscreen_overlay() -> VNode {
+    rsx! {
+        div { class: "admin-fullscreen-overlay",
+            div { class: "admin-fullscreen-overlay__spinner" }
+        }
+    }
+}
+
+/// `BoolField`：`button.admin-switch[.is-active]`（滑块开关，不是配置页的
+/// 双按钮 `toggle-group`）。
+pub fn switch_input(
+    label: &str,
+    value: bool,
+    help: Option<&str>,
+    disabled: bool,
+    on_change: impl Fn(bool) + 'static,
+) -> VNode {
+    let class = if value {
+        "admin-switch is-active"
+    } else {
+        "admin-switch"
+    };
+    let control = rsx! {
+        button {
+            class: class,
+            "type": "button",
+            disabled: disabled,
+            onclick: move |_: tairitsu_vdom::MouseEvent| on_change(!value),
+            span { class: "admin-switch__track",
+                span { class: "admin-switch__thumb" }
+            }
+        }
+    };
+    form_field(label, help.map(str::to_string), control)
+}
+
+/// `AttributeInput`：`input.admin-input.admin-input--small`（无 step；越界
+/// 取上界）。
+pub fn small_number_input(
+    label: &str,
+    value: u64,
+    max: u64,
+    disabled: bool,
+    on_change: impl Fn(u64) + 'static,
+) -> VNode {
+    let max_attr = max.to_string();
+    let value_text = value.to_string();
+    let control = rsx! {
+        input {
+            class: "admin-input admin-input--small",
+            "type": "number",
+            min: "0",
+            max: max_attr.as_str(),
+            value: value_text.as_str(),
+            disabled: disabled,
+            oninput: move |event: tairitsu_vdom::InputEvent| {
+                if let Ok(num) = event.value.trim().parse::<u64>() {
+                    on_change(num.min(max));
+                }
+            },
+        }
+    };
+    form_field(label, None, control)
+}
+
+/// `Tabs`（components/tabs.rs）：`div.admin-modal-tabs` 里一排
+/// `button.admin-modal-tab[.is-active]`。
+pub fn tabs(
+    options: &[(&str, &str)],
+    active: &str,
+    disabled: bool,
+    on_change: Rc<dyn Fn(&str)>,
+) -> VNode {
+    let mut nodes: Vec<VNode> = Vec::new();
+    for (value, label) in options {
+        let class = if *value == active {
+            "admin-modal-tab is-active"
+        } else {
+            "admin-modal-tab"
+        };
+        let value = (*value).to_string();
+        let label = (*label).to_string();
+        let change = on_change.clone();
+        nodes.push(rsx! {
+            button {
+                class: class,
+                "type": "button",
+                disabled: disabled,
+                onclick: move |_: tairitsu_vdom::MouseEvent| change(&value),
+                "{label}"
+            }
+        });
+    }
+    rsx! {
+        div { class: "admin-modal-tabs", ..nodes }
+    }
+}
+
+/// 确认对话框的警示块（`div.admin-confirm-dialog__warning`）：图标 + 标题 +
+/// 说明 + 提示。
+pub fn confirm_warning(title: &str, info: String, hint: &str) -> VNode {
+    rsx! {
+        div { class: "admin-confirm-dialog__warning",
+            div { class: "admin-confirm-dialog__icon", "!" }
+            div { class: "admin-confirm-dialog__content",
+                p { class: "admin-confirm-dialog__title", "{title}" }
+                p { class: "admin-confirm-dialog__info", "{info}" }
+                p { class: "admin-confirm-dialog__hint", "{hint}" }
+            }
+        }
+    }
+}
+
+/// `SearchBox` 的受控输入（components/search_box.rs）。
+///
+/// 防抖、焦点延迟收起、下拉定位都是调用方的事（状态在 `GrantState`）：
+/// 这里只按传入的值画出 Dioxus 的 DOM——输入框、加载圈、已选中卡片与
+/// `position: fixed` 的下拉（`.admin-search-dropdown-portal`）。
+pub struct SearchBox {
+    pub placeholder: String,
+    pub disabled: bool,
+    pub loading: bool,
+    pub value: String,
+    pub focused: bool,
+    pub results: Vec<(u64, String)>,
+    pub selected: Option<(u64, String)>,
+    /// 下拉展开时给出 (left, top, min-width)。
+    pub dropdown: Option<(i32, i32, u32)>,
+    pub on_focus: Rc<dyn Fn()>,
+    pub on_blur: Rc<dyn Fn()>,
+    pub on_input: Rc<dyn Fn(String)>,
+    pub on_select: Rc<dyn Fn(u64, String)>,
+    pub on_clear: Option<Rc<dyn Fn()>>,
+}
+
+pub fn search_box(props: SearchBox) -> VNode {
+    let input_class = if props.focused {
+        "admin-input admin-search-box__input admin-search-box__input--active"
+    } else {
+        "admin-input admin-search-box__input"
+    };
+    let placeholder = props.placeholder.clone();
+    let value = props.value.clone();
+    let focus = props.on_focus.clone();
+    let blur = props.on_blur.clone();
+    let input = props.on_input.clone();
+    let input_node = rsx! {
+        input {
+            class: input_class,
+            "type": "text",
+            placeholder: placeholder.as_str(),
+            disabled: props.disabled,
+            value: value.as_str(),
+            onfocus: move |_: tairitsu_vdom::FocusEvent| focus(),
+            onblur: move |_: tairitsu_vdom::FocusEvent| blur(),
+            oninput: move |event: tairitsu_vdom::InputEvent| input(event.value.clone()),
+        }
+    };
+    let loading = if props.loading {
+        rsx! {
+            div { class: "admin-search-box__loading",
+                div { class: "admin-search-box__spinner" }
+            }
+        }
+    } else {
+        VNode::empty()
+    };
+    let selected = match props.selected.clone() {
+        Some((id, name)) => {
+            let clear = props.on_clear.clone();
+            let clear_node = match clear {
+                Some(clear) => rsx! {
+                    button {
+                        class: "admin-grant-selected__clear",
+                        "type": "button",
+                        onclick: move |_: tairitsu_vdom::MouseEvent| clear(),
+                        "×"
+                    }
+                },
+                None => VNode::empty(),
+            };
+            // 元素内的文本子节点只认「整段就是一个 {expr}」的写法，夹在文字里
+            // 的花括号不会插值——先 format! 再当动态子节点放进去。
+            let picked = format!("#{id} {name}");
+            rsx! {
+                div { class: "admin-grant-selected",
+                    span { class: "admin-grant-selected__label", "已选择:" }
+                    span { class: "admin-grant-selected__name", "{picked}" }
+                    {clear_node}
+                }
+            }
+        }
+        None => VNode::empty(),
+    };
+    let dropdown = match props.dropdown {
+        Some((x, y, width)) => {
+            let style = format!("left: {x}px; top: {y}px; min-width: {width}px;");
+            let mut items: Vec<VNode> = Vec::new();
+            for (id, name) in props.results.iter().take(8) {
+                let id = *id;
+                let name = name.clone();
+                let id_text = format!("#{id}");
+                let name_text = name.clone();
+                let select = props.on_select.clone();
+                items.push(rsx! {
+                    button {
+                        class: "admin-search-dropdown-portal__item",
+                        "type": "button",
+                        onclick: move |_: tairitsu_vdom::MouseEvent| select(id, name.clone()),
+                        span { class: "admin-search-dropdown-portal__id", "{id_text}" }
+                        span { class: "admin-search-dropdown-portal__name", "{name_text}" }
+                    }
+                });
+            }
+            rsx! {
+                div { class: "admin-search-dropdown-portal", style: style.as_str(), ..items }
+            }
+        }
+        None => VNode::empty(),
+    };
+    rsx! {
+        div { class: "admin-search-box",
+            div { class: "admin-search-box__input-wrapper",
+                {input_node}
+                {loading}
+            }
+            {selected}
+            {dropdown}
+        }
+    }
+}
 
 // ---------------------------------------------------------------------------
 // 回调模型的表单件：签名与旧 dx 件逐一相同（标签 / 值 / 提示 / 禁用 / on_change），

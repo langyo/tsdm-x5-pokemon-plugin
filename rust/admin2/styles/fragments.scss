@@ -1,0 +1,48 @@
+// Dioxus 后台片段（crate::dx 复刻件）的样式。
+//
+// dx.rs 把 Dioxus 后台「验收脚本会摸到」的片段按原 markup 复刻（按钮、输入框、
+// 表格、吐司、表单字段、搜索框、弹窗、确认框、步骤条、发放向导……），这些类
+// 的样式直接复用 Dioxus 后台的 SCSS partial——它们把作用域硬编码为 `#main`，
+// 后台的挂载点是 `#app`，所以由构建脚本编译后把 `#main` 改写成 `#app`，
+// 输出 plugin/wasm/admin-dx.css（见 build_tairitsu_admin.py 的 compile_dx_css）。
+//
+// 只收 dx 复刻件用到的 partial。Dioxus 壳自己的布局（layout/shell、layout/page …）
+// 不收：后台的壳是 hikari 的 AdminShell。data/list 在这里是底部 dock 的家
+// （`position: sticky`、`order: 999`、`margin-top: auto` 都在那儿）——漏收时 dock
+// 退化成流式元素排到表单末尾，而页面又不可滚，保存 / 重置按钮就不可达。
+// base/animations 只有 @keyframes（转圈 / 淡入 / 脉冲），吐司与加载态都要用。
+//
+// 这些 partial `@use` 的 styles-core/ 是维护机上的本地共享变量目录（见仓库根
+// .gitignore），CI 上不存在——所以 admin-dx.css 在维护机上编译并提交，CI 的
+// 构建脚本在目录缺失时沿用已提交的产物。
+@use './dioxus/base/animations';
+@use './dioxus/base/buttons';
+@use './dioxus/base/inputs';
+// dock / 表格在窄视口下的响应式覆盖（只覆盖类选择器，不带壳布局）。
+@use './dioxus/base/responsive';
+@use './dioxus/data/list';
+@use './dioxus/data/table';
+@use './dioxus/effects/admin-tag';
+@use './dioxus/effects/pokemon-kind-tag';
+@use './dioxus/effects/pokemon-stat';
+@use './dioxus/feedback/loading';
+@use './dioxus/feedback/notice';
+@use './dioxus/feedback/toast';
+@use './dioxus/form/form-field';
+@use './dioxus/form/form-editor';
+@use './dioxus/form/search-box';
+// 页面级布局：.admin-page 是弹性列、.admin-data-page 相对定位，底部 dock
+// （position: sticky; order: 999; margin-top: auto）和内联筛选面板
+// （position: absolute）都依赖它们。它把 .admin-page-header 设成 display:none——
+// 这正是 Dioxus 的行为（配置页没有 h2），需要页头的页面像 Dioxus 一样内联
+// style="display:flex"（见 effect_data.rs）。
+@use './dioxus/layout/card';
+@use './dioxus/layout/page';
+@use './dioxus/layout/section';
+@use './dioxus/modal/action-modal';
+@use './dioxus/modal/confirm-dialog';
+// 数据页的折叠筛选面板（admin-inline-filter* / filter-field*：遮罩、字段行、开关、页脚）。
+@use './dioxus/modal/filter-modal';
+@use './dioxus/navigation/icon-button';
+@use './dioxus/navigation/step-indicator';
+@use './dioxus/pages/grant-form';

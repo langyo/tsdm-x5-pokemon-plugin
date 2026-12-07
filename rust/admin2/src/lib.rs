@@ -23,7 +23,6 @@ pub mod api;
 pub mod app_state;
 /// Dioxus 后台标记的复刻件（ActionModal / 表单字段 / 提示 / 两步向导）。
 #[cfg(target_family = "wasm")]
-pub mod dx;
 /// 效果管理页：模板列表 + 类型化参数编辑器。
 #[cfg(target_family = "wasm")]
 pub mod effect_data;

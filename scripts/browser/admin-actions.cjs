@@ -193,7 +193,7 @@ async function openUser(page, uid) {
     await expect.poll(()=>state.rows.item_type?.length).toBeGreaterThan(0);
     assert.equal(state.rows.item_type.length,1);
     await expect(page.locator('.admin-fullscreen-overlay')).toHaveCount(0);
-    await expect(page.locator('.admin-action-modal')).toHaveCount(0);
+    await expect(page.locator('.hk-modal-content')).toHaveCount(0);
   });
   await run('item-rejected-save',async(page,state)=>{
     await openCreate(page,'道具数据','新增道具');
@@ -201,12 +201,12 @@ async function openUser(page, uid) {
     state.fail='insert::item_type';
     await page.getByRole('button',{name:'创建记录',exact:true}).click();
     await expect(page.locator('.admin-toast--error')).toContainText('proof rejected save');
-    await expect(page.locator('.admin-action-modal')).toHaveCount(1);
+    await expect(page.locator('.hk-modal-content')).toHaveCount(1);
     await expect(page.getByPlaceholder('道具名称',{exact:true})).toHaveValue('unsaved important draft');
     state.fail=null;
     await page.getByRole('button',{name:'创建记录',exact:true}).click();
     await expect.poll(()=>state.rows.item_type?.length).toBe(1);
-    await expect(page.locator('.admin-action-modal')).toHaveCount(0);
+    await expect(page.locator('.hk-modal-content')).toHaveCount(0);
   });
   await run('user-related-wrong-owner',async(page,state)=>{
     seedUsers(state);
@@ -215,7 +215,7 @@ async function openUser(page, uid) {
     await page.locator('tbody tr').filter({hasText:'Trainer1'}).click();
     await expect(page.locator('.admin-table--user-item-info tbody tr')).toContainText('100');
     await page.locator('.admin-table--user-item-info tbody tr').click();
-    const itemModal=page.locator('.admin-action-modal').filter({has:page.getByRole('heading',{name:'编辑物品 #100 - Potion #1',exact:true})});
+    const itemModal=page.locator('.hk-modal-content').filter({has:page.getByRole('heading',{name:'编辑物品 #100 - Potion #1',exact:true})});
     await itemModal.locator('input[type=number]').fill('6');
     state.hold=p=>p.action==='list::pokemon_info' && p.uid==='1';
     await itemModal.getByRole('button',{name:'保存修改',exact:true}).click();
@@ -229,7 +229,7 @@ async function openUser(page, uid) {
     state.hold=null;state.releases.splice(0).forEach(resolve=>resolve());
     await expect.poll(()=>state.completed.filter(p=>p.action==='list::item_info' && p.uid==='1').length).toBe(2);
     await page.waitForTimeout(100);
-    await expect(page.locator('.admin-action-modal__header')).toContainText('用户 #2');
+    await expect(page.locator('.hk-modal-header')).toContainText('用户 #2');
     await expect(page.locator('.admin-table--user-item-info tbody tr')).toContainText('200');
     await page.locator('.admin-table--user-item-info tbody tr').click();
     await page.getByRole('button',{name:'保存修改',exact:true}).click();
@@ -248,13 +248,13 @@ async function openUser(page, uid) {
     await page.locator('.admin-table--user-item-info tbody tr').click();
     await page.getByRole('button',{name:'保存修改',exact:true}).click();
     await expect(page.locator('.admin-toast--error')).toContainText('数据不属于当前用户');
-    await expect(page.locator('.admin-action-modal')).toHaveCount(2);
+    await expect(page.locator('.hk-modal-content')).toHaveCount(2);
     assert.equal(state.requests.filter(p=>p.action==='set::item_info').length,0);
     await page.getByRole('button',{name:'删除物品',exact:true}).click();
     // 页脚按钮是 hikari Button：danger 变体的类名是 hk-btn-danger。
     await page.locator('.admin-confirm-dialog .admin-form-actions .hk-btn-danger').click();
     assert.equal(state.requests.filter(p=>p.action==='delete::item_info'||p.action==='set::item_info').length,0);
-    await expect(page.locator('.admin-action-modal')).toHaveCount(2);
+    await expect(page.locator('.hk-modal-content')).toHaveCount(2);
   });
   await run('user-close-clears-other-owner-confirmations',async(page,state)=>{
     seedUsers(state);
@@ -263,12 +263,12 @@ async function openUser(page, uid) {
     await openUser(page,1);
     await page.locator('.admin-table--user-item-info tbody tr').click();
     await page.getByRole('button',{name:'删除物品',exact:true}).click();
-    await expect(page.locator('.admin-action-modal')).toHaveCount(2);
+    await expect(page.locator('.hk-modal-content')).toHaveCount(2);
     await page.getByRole('button',{name:'关闭',exact:true}).first().focus();
     await page.keyboard.press('Enter');
-    await expect(page.locator('.admin-action-modal')).toHaveCount(0);
+    await expect(page.locator('.hk-modal-content')).toHaveCount(0);
     await openUser(page,2);
-    await expect(page.locator('.admin-action-modal')).toHaveCount(1);
+    await expect(page.locator('.hk-modal-content')).toHaveCount(1);
     await expect(page.locator('.admin-table--user-item-info tbody tr')).toContainText('200');
     assert.equal(state.requests.filter(p=>p.action.startsWith('delete::')).length,0);
     await page.getByRole('button',{name:'关闭',exact:true}).click();
@@ -311,7 +311,7 @@ async function openUser(page, uid) {
     await page.getByPlaceholder('输入物品名称搜索...',{exact:true}).fill('Potion');
     await page.locator('.admin-search-dropdown-portal__item').filter({hasText:'Potion'}).click();
     await page.getByRole('button',{name:'下一步',exact:true}).click();
-    const grant=page.locator('.admin-action-modal').filter({has:page.getByRole('heading',{name:'给予物品给用户 #1',exact:true})});
+    const grant=page.locator('.hk-modal-content').filter({has:page.getByRole('heading',{name:'给予物品给用户 #1',exact:true})});
     await grant.locator('input[type=number]').fill('7');
     state.hold='insert::item_info';state.fail='insert::item_info';
     const confirm=grant.getByRole('button',{name:'确认',exact:true});await expect(confirm).toBeEnabled();
