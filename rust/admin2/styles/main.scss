@@ -382,6 +382,25 @@ html {
 
     &:hover { color: #333; }
   }
+  // 弹窗壳是 hikari Modal（hk::action_modal）。内置 ✕ 的无障碍名是英文 "Close"
+  // （i18n 键在 tairitsu 下查不到），后台自己画了中文「关闭」放进 header_actions，
+  // 内置的那个藏掉；遮罩点击仍由 hikari 的 closable 响应。
+  .hk-modal-close.hk-window-close { display: none; }
+  .adm-modal-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: rgb(var(--color-text-secondary));
+    cursor: pointer;
+    &:hover { background: rgb(var(--color-background-secondary)); color: rgb(var(--color-text)); }
+  }
+  .adm-modal-body { display: flex; flex-direction: column; gap: 12px; }
+
   // 列表页（list_page.rs）：壳是 hikari AdminTablePage——页头 / 筛选槽 / 三态
   // 都由它出。这里只管页面片段：页面本体是弹性列（表格卡片在剩余空间里
   // 滚动），筛选行横排，卡片内表格贴边。

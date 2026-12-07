@@ -13,7 +13,6 @@ use tairitsu_macros::rsx;
 use tairitsu_vdom::VNode;
 
 use crate::app_state::AppState;
-use crate::dx;
 use crate::hk;
 use crate::state::ToastKind;
 
@@ -675,24 +674,10 @@ pub fn page(st: &AppState) -> VNode {
                     td { "{hooks_text}" }
                     td { "{description}" }
                     td {
-                        button {
-                            class: "admin-btn",
-                            "type": "button",
-                            "data-testid": edit_testid.as_str(),
-                            "aria-label": edit_label.as_str(),
-                            disabled: busy,
-                            onclick: move |_: tairitsu_vdom::MouseEvent| open_edit(&edit_state, id),
-                            "编辑"
-                        }
-                        button {
-                            class: "admin-btn",
-                            "type": "button",
-                            "data-testid": delete_testid.as_str(),
-                            "aria-label": delete_label.as_str(),
-                            disabled: busy,
-                            onclick: move |_: tairitsu_vdom::MouseEvent| open_delete(&delete_state, id),
-                            "删除"
-                        }
+                        // 行内动作是 hikari Button：无障碍名经 attrs 落在 <button> 上
+                        // （套件按「编辑效果 #N」/「删除效果 #N」找）。
+                        {hk::btn_labeled("编辑", edit_label.as_str(), hikari_components::ButtonVariant::Outline, busy, Some(edit_testid.as_str()), move || open_edit(&edit_state, id))}
+                        {hk::btn_labeled("删除", delete_label.as_str(), hikari_components::ButtonVariant::Danger, busy, Some(delete_testid.as_str()), move || open_delete(&delete_state, id))}
                     }
                 }
             });
@@ -1103,7 +1088,7 @@ fn editor_modal(st: &AppState) -> VNode {
             ..vec![basic, settings, error_node, actions]
         }
     };
-    dx::action_modal(
+    hk::action_modal(
         &title,
         false,
         std::rc::Rc::new(move || close_editor(&close_state)),
@@ -1153,7 +1138,7 @@ fn delete_modal(st: &AppState) -> VNode {
             )}
         }
     };
-    dx::action_modal(
+    hk::action_modal(
         &title,
         false,
         std::rc::Rc::new(move || close_delete(&close_state)),

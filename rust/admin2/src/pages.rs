@@ -5111,7 +5111,7 @@ fn config_form_sections(st: &AppState) -> Vec<VNode> {
                 }
             }
         };
-        sections.push(crate::dx::action_modal(
+        sections.push(hk::action_modal(
             &title,
             false,
             std::rc::Rc::new(move || close_announcement(&close_state)),

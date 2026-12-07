@@ -21,7 +21,6 @@ use tairitsu_macros::rsx;
 use tairitsu_vdom::{VNode, VText};
 
 use crate::app_state::AppState;
-use crate::dx;
 use crate::hk::{self, IconBtnSize};
 use crate::lucide::LucideIcon;
 use crate::state::{GrantPokeDraft, ToastKind, USER_SPEC};
@@ -979,9 +978,11 @@ fn with_timeout(run: impl FnOnce() + 'static, ms: i32) {
     }
 }
 
-/// 量一下聚焦中的搜索框，下拉贴着它展开。
+/// 量一下聚焦中的搜索框，下拉贴着它展开。弹窗壳是 hikari Modal，面板靠
+/// transform 居中、是 fixed 后代的包含块，所以用 `measure_fixed` 把矩形折算到
+/// 面板坐标系（视口坐标会把下拉定位到面板外）。
 fn update_search_position(st: &AppState) {
-    if let Some(anchor) = crate::hk::measure(".admin-search-box__input--active") {
+    if let Some(anchor) = crate::hk::measure_fixed(".admin-search-box__input--active") {
         st.grant.dropdown_pos.inner().set((
             anchor.x as i32,
             (anchor.y + anchor.height) as i32,
@@ -1126,7 +1127,7 @@ fn drill_modal(st: &AppState, uid: u64) -> VNode {
             {item_section(st, uid)}
         }
     };
-    dx::action_modal(
+    hk::action_modal(
         &title,
         true,
         Rc::new(move || close_drill(&close_state)),
@@ -1145,7 +1146,7 @@ fn pokemon_section(st: &AppState, uid: u64) -> VNode {
     let grant_state = st.clone();
     let header = rsx! {
         div { class: "admin-modal-section-header",
-            {dx::tabs(
+            {hk::tabs(
                 PM_TABS,
                 &tab,
                 busy,
@@ -1253,7 +1254,7 @@ fn item_section(st: &AppState, uid: u64) -> VNode {
     let grant_state = st.clone();
     let header = rsx! {
         div { class: "admin-modal-section-header",
-            {dx::tabs(
+            {hk::tabs(
                 ITEM_TABS,
                 &tab,
                 busy,
@@ -1529,7 +1530,7 @@ fn attributes_editor(st: &AppState, group: &'static str, max: u64, busy: bool) -
             let set_state = st.clone();
             cols.push(hk::col(
                 4,
-                vec![dx::small_number_input(
+                vec![hk::small_number_input(
                     STAT_LABELS[index],
                     pm_attr(&draft, group, index),
                     max,
@@ -1584,7 +1585,7 @@ fn pokemon_editor_modal(st: &AppState, uid: u64) -> VNode {
                     ),
                     hk::col(
                         4,
-                        vec![dx::switch_input("闪光", shiny, None, busy, {
+                        vec![hk::switch_input("闪光", shiny, None, busy, {
                             let set_state = st.clone();
                             move |value: bool| set_pm_bool(&set_state, "is_shiny", value)
                         })],
@@ -1724,7 +1725,7 @@ fn pokemon_editor_modal(st: &AppState, uid: u64) -> VNode {
             ..vec![basic, stats, ivs, evs, actions]
         }
     };
-    dx::action_modal(
+    hk::action_modal(
         &title,
         false,
         Rc::new(move || {
@@ -1835,7 +1836,7 @@ fn item_editor_modal(st: &AppState, uid: u64) -> VNode {
             ..vec![form, actions]
         }
     };
-    dx::action_modal(
+    hk::action_modal(
         &title,
         false,
         Rc::new(move || {
@@ -1869,7 +1870,7 @@ fn release_modal(st: &AppState, uid: u64) -> VNode {
     let confirm_info = info.clone();
     let body = rsx! {
         div { class: "admin-confirm-dialog",
-            {dx::confirm_warning("确定要放生这只宠物吗？", info_text, "此操作不可撤销！")}
+            {hk::confirm_warning("确定要放生这只宠物吗？", info_text, "此操作不可撤销！")}
             div { class: "admin-form-actions",
                 {hk::btn("取消", "", busy, None, move || {
                     close_state.drill.release_pm.inner().set(None);
@@ -1885,7 +1886,7 @@ fn release_modal(st: &AppState, uid: u64) -> VNode {
         }
     };
     let overlay_close = st.clone();
-    dx::action_modal(
+    hk::action_modal(
         "确认放生宠物",
         false,
         Rc::new(move || {
@@ -1979,7 +1980,7 @@ fn delete_item_modal(st: &AppState, uid: u64) -> VNode {
         }
     };
     let overlay_close = st.clone();
-    dx::action_modal(
+    hk::action_modal(
         &title,
         false,
         Rc::new(move || {
@@ -2017,7 +2018,7 @@ fn grant_search_step(
     let input_state = st.clone();
     let select_state = st.clone();
     let clear_state = st.clone();
-    let box_node = dx::search_box(dx::SearchBox {
+    let box_node = hk::search_box(hk::SearchBox {
         placeholder: placeholder.to_string(),
         disabled: busy,
         loading: g.searching.get(),
@@ -2111,7 +2112,7 @@ fn grant_pokemon_modal(st: &AppState, uid: u64) -> VNode {
     let close_state = st.clone();
     let confirm_state = st.clone();
     let change_state = st.clone();
-    dx::wizard_modal(
+    hk::wizard_modal(
         &title,
         &["搜索宠物", "设置属性"],
         step,
@@ -2234,7 +2235,7 @@ fn grant_pokemon_configure(st: &AppState, draft: &GrantPokeDraft, busy: bool) ->
                     ),
                     hk::col(
                         4,
-                        vec![dx::switch_input(
+                        vec![hk::switch_input(
                             "闪光",
                             draft.is_shiny,
                             Some("是否为闪光宠物"),
@@ -2418,7 +2419,7 @@ fn grant_item_modal(st: &AppState, uid: u64) -> VNode {
     let close_state = st.clone();
     let confirm_state = st.clone();
     let change_state = st.clone();
-    dx::wizard_modal(
+    hk::wizard_modal(
         &title,
         &["选择物品", "设置数量"],
         step,

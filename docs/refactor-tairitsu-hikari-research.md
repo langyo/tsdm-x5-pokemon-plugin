@@ -907,7 +907,7 @@ applier 把 DOM 节点换对了，但 `init_runtime` 的 `root_ref` 仍指向**�
 确认 patch 解析到哪个 checkout**（`grep Cargo.lock` 的 `source =`），以及**每次
 改完看截图 / 看 DOM，不凭代码推断**。
 
-#### 后台彻底 hikari 化：以 shittim-chest 为规格（2026-12-06，进行中）
+#### 后台彻底 hikari 化：以 shittim-chest 为规格（2026-12-06 → 12-07，已完成）
 
 用户看过后台后指出：「你给后台新增了一个页面，但风格上和别人居然还不一样」——
 列表页是 Dioxus 式的「h2 + 底部 dock + 折叠筛选 + 裸表格」，而 hikari 生态的后台
@@ -940,25 +940,48 @@ Vec<String>, manage }`——**cells 是纯文本**，富单元格（宠物的属
 `textarea_field` / switch / `select_field` / `form_field` / `anchored_menu` …`），宠物编辑器
 早已全用 `hk::`——**admin2 是两套并存**，这就是风格不一致的根源。
 
-**分步**（每步独立 PR，全量回归 + CI 后合入）：
+**分步**（PR #143 + #144 + #145，每步全量回归 + CI 后合入）：
 
-1. 技能编辑器 `dx::` → `hk::`（PR #143）：`form_section / row / col / number_input /
+1. 技能编辑器 `dx::` → `hk::`（#143）：`form_section / row / col / number_input /
    `textarea_input` / `form_actions` / `bool_input`` 全换 hikari Input / Textarea / Switch；
    `hk.rs` 加 `FieldOpts { placeholder, attrs, disabled }` 让包装能透传 testid。
    发现：`hk::section_card` **没有任何已发布的样式**（所有 bundle 里都没有
    `.hk-section-header*` 规则），用了会渲染成无样式的 h3——所以编辑器沿用宠物编辑器
    的 `adm-editor-section-title + adm-editor-grid` 模式。
-1. 列表页 `dx_table_page` → `AdminTablePage`（进行中）：页头右侧 刷新/新增、`filter`
-   槽放筛选、纯文本页用 `rows + manageable + on_manage`（⋯ 打开现有的 hikari
-   `row_menu_overlay`），宠物页用 `body` 槽保留富单元格。
-1. `dx::action_modal` → hikari `Modal` + 回归套件钩子迁移（`.admin-action-modal` →
-   `.hk-modal`）。注意 `hk.rs:101-108` 的注释：弹窗壳故意保留 Dioxus DOM，是因为
-   浏览器套件按那些类名找——**组件替换和验收钩子迁移必须同一步做**。
-1. 删 `dx.rs / dx.scss / admin-dx.css / rust/admin/styles`（35 个 Dioxus SCSS，是
-   删 Dioxus 时唯一暂留的资产）。
+1. 列表页 `dx_table_page` → `AdminTablePage`（#144）：页头 title + 计数、`刷新 / 新增`
+   hikari Button 在页头右侧、筛选在 `filter` 槽、表格 + 加载更多在 `body` 槽的 hikari
+   Card 里；loading / error / empty 由脚手架出。**七张列表页一条代码路径**——每行的
+   富内容（标签、六维条、点行打开编辑器）都是调用方的 VNode，所以永远走 body 槽；
+   `AdminTablePage` 只在 `row_count > 0` 时进 Body 分支，非空时要带一个占位 TableRow。
+1. 按钮 → hikari `Button`（#144）：28 处 `dx::btn` + 6 处 `dx::icon_button`。`data-testid`
+   走 `ButtonProps.attrs`（hikari 的 `$attrs` fallthrough 镜像）落到 `<button>` 上，套件的
+   `toBeDisabled` 继续读真实属性。钩子迁移：类名是 `hk-btn-{variant}`（**单横线**，不是
+   BEM 的 `--`）——第一次按 BEM 写超时，看 DOM 才抓到。
+1. 下钻表单 → hikari Input / Select / FormField（#144，101 处）：`number_input / text_input`
+   用**回调模型**（`oninput`，沿用调用方原有的 `on_change`）；`select` 走 hikari 的
+   `native: true` 分支（真 `<select>`，套件的 `selectOption` 认它；自定义面板要管开合锚点，
+   回调模型没有那份状态）；`row / col / form_section` 是带类的 div，不是组件，原样搬进
+   `hk.rs`。
+1. 弹窗壳 → hikari `Modal` + 删 `dx.rs`（#145）：`closable: true`（遮罩可关），但内置 ✕
+   的无障碍名钉死在 i18n 键 `hikari::modal.close`（tairitsu 下查不到，落英文 "Close"）——
+   后台是中文界面，「关闭」这个名字是产品的一部分，所以 ✕ 放进 `header_actions` 自己画，
+   内置的由 admin.css 藏掉。套件钩子 `.admin-action-modal` → `.hk-modal-content`（11 处）。
+   `dx.rs` 删除；剩余 9 个片段（向导 / 步骤条 / 吐司 / 遮罩 / 开关 / 小数字框 / 页签 /
+   确认警示 / 搜索框）搬进 `hk.rs`——它们是后台自己的片段，内部已全走 hikari。
+1. 样式资产收编（#145）：`rust/admin/styles`（35 个 Dioxus SCSS partial）→
+   `rust/admin2/styles/dioxus/`，`dx.scss` → `fragments.scss`（只管页面片段：表格 / 吐司 /
+   步骤条 / 搜索下拉 / 下钻区块 / 表单排版 / 标签与六维条——不是组件，是带类的 div）。
+   partial 的 `styles-core` 相对路径多了一层 `../`。`rust/admin/` 彻底删除，`rust/` 下
+   只剩 utils / game2 / admin2 / capprobe。
+
+**盘点纠偏**：最初估「dx.rs 26 件中 11 件在用」，实际在用的是 20 件 / 约 230 处——
+`user_data.rs` 的下钻弹窗树是最大消费者（`col` 33 / `number_input` 18 / `row` 16 …）。
+一个 subagent 接下列表页改造时**零改动失败退出**，这块最后是自己做的。
 
 教训：**"一个页面风格不一样"不是 CSS 问题，是两套组件体系并存**——只换皮肤
-（第 1 步）不会让它"像别人"，要换骨架（第 2 步）。
+（第 1 步）不会让它"像别人"，要换骨架（第 2 步）。而**换骨架和换验收钩子必须同一个
+commit 落地，且带重建产物**：shipped-bundle job 跑的是已提交的 `plugin/wasm`，钩子改了
+产物没跟上就红（#144 第二个 commit 踩过一次）。
 
 #### 删除 Dioxus 前端：一次差点断掉整个后台的迁移（2026-12-06）
 

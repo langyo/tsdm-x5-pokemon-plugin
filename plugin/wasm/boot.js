@@ -8,7 +8,7 @@
   'use strict';
 
   var BUILD_ID = '1796550421';
-  var GLUE_CORE_ID = '1796574836';
+  var GLUE_CORE_ID = '1796629767';
   var BASE = '/source/plugin/pokemon/wasm';
 
   // importmap 必须在任何 module 载入前注册，且每页只能有一个。

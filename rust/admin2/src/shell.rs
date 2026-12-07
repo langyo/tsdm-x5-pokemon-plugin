@@ -413,9 +413,9 @@ pub fn render(state: &AppState, content: VNode, mut overlays: Vec<VNode>) -> VNo
     }
     // 提示栈与全屏忙遮罩（Dioxus `AdminToastProvider` / `AdminLayout` 的 busy
     // 分支）：压在其余浮层之上。
-    overlays.push(crate::dx::toast_host());
+    overlays.push(crate::hk::toast_host());
     if state.busy.get() {
-        overlays.push(crate::dx::fullscreen_overlay());
+        overlays.push(crate::hk::fullscreen_overlay());
     }
 
     let mobile_state = sh.clone();
