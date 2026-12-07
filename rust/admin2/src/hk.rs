@@ -850,8 +850,11 @@ pub fn small_number_input(
     )
 }
 
-/// `Tabs`（components/tabs.rs）：`div.admin-modal-tabs` 里一排
-/// `button.admin-modal-tab[.is-active]`。
+/// 下钻弹窗的页签：hikari `Tabs` 的 DOM（`.hk-tabs-header > .hk-tabs-nav` 里一排
+/// `button.hk-tab[.hk-tab-active]`），样式走 hikari 的 tabs 表。
+///
+/// 不直接用 `Tabs` 组件：它在内部 signal 里自持 `default_active`，而后台的页签是
+/// 受控的（点击写 AppState、重挂载），两份状态会分叉。这里只借它的外观。
 pub fn tabs(
     options: &[(&str, &str)],
     active: &str,
@@ -860,10 +863,11 @@ pub fn tabs(
 ) -> VNode {
     let mut nodes: Vec<VNode> = Vec::new();
     for (value, label) in options {
-        let class = if *value == active {
-            "admin-modal-tab is-active"
+        let is_active = *value == active;
+        let class = if is_active {
+            "hk-tab hk-tab-active"
         } else {
-            "admin-modal-tab"
+            "hk-tab"
         };
         let value = (*value).to_string();
         let label = (*label).to_string();
@@ -872,30 +876,34 @@ pub fn tabs(
             button {
                 class: class,
                 "type": "button",
+                "role": "tab",
+                "aria-selected": if is_active { "true" } else { "false" },
                 disabled: disabled,
                 onclick: move |_: tairitsu_vdom::MouseEvent| change(&value),
-                "{label}"
+                span { class: "hk-tabs-tab-label", "{label}" }
             }
         });
     }
     rsx! {
-        div { class: "admin-modal-tabs", ..nodes }
+        div { class: "hk-tabs-header adm-tabs",
+            div { class: "hk-tabs-nav", "role": "tablist", ..nodes }
+        }
     }
 }
 
-/// 确认对话框的警示块（`div.admin-confirm-dialog__warning`）：图标 + 标题 +
-/// 说明 + 提示。
+/// 确认对话框的警示块：hikari `Alert`（error，带标题），正文是说明 + 提示
+/// 两行。
 pub fn confirm_warning(title: &str, info: String, hint: &str) -> VNode {
-    rsx! {
-        div { class: "admin-confirm-dialog__warning",
-            div { class: "admin-confirm-dialog__icon", "!" }
-            div { class: "admin-confirm-dialog__content",
-                p { class: "admin-confirm-dialog__title", "{title}" }
-                p { class: "admin-confirm-dialog__info", "{info}" }
-                p { class: "admin-confirm-dialog__hint", "{hint}" }
-            }
-        }
-    }
+    Alert(AlertProps {
+        variant: AlertVariant::Error,
+        title: Some(title.to_string()),
+        message: String::new(),
+        body: Some(rsx! {
+            p { class: "adm-confirm-info", "{info}" }
+            p { class: "adm-confirm-hint", "{hint}" }
+        }),
+        ..Default::default()
+    })
 }
 
 /// `SearchBox` 的受控输入（components/search_box.rs）。

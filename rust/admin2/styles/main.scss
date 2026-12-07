@@ -432,6 +432,11 @@ html {
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   }
 
+  // 下钻弹窗的页签条（hk::tabs）：hikari Tabs 的 header + nav，紧贴弹窗内容区的
+  // 左右内边距对齐。
+  .adm-tabs.hk-tabs-header { margin: 0 -4px; }
+  .adm-tabs .hk-tab { cursor: pointer; }
+
   // 列表页（list_page.rs）：壳是 hikari AdminTablePage——页头 / 筛选槽 / 三态
   // 都由它出。这里只管页面片段：页面本体是弹性列（表格卡片在剩余空间里
   // 滚动），筛选行横排，卡片内表格贴边。
