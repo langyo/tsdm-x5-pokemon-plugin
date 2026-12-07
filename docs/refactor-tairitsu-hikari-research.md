@@ -987,6 +987,24 @@ Vec<String>, manage }`——**cells 是纯文本**，富单元格（宠物的属
    标签左置。先按退步处理，量了计算样式才发现 `.hk-input-box` / `.hk-input-element`
    是 hikari Input 的标准外观，宠物编辑器（早就 hikari）一模一样。所以那不是退步，
    是**最后一个异类被拉齐**：之前只有效果编辑器还在 `admin-input` 的旧皮上。
+1. 开关 / 加载更多 / 遮罩 / 步骤条（#149）：筛选项的启用开关与下钻页的 `BoolField`
+   → hikari `Switch`；列表页「加载更多」→ hikari `LoadMore`（旧按钮上的
+   `data-can-load` / `data-loading` 哨兵是给一个早已不存在的 `bind_auto_load` 留的，
+   全仓无人读取，随之退场）；全屏忙遮罩 → hikari `LoadingVeil`（根是
+   `.hk-loading-veil[role=status]`，套件 28 处「遮罩已撤」断言同步迁移）；向导步骤条 →
+   hikari `Stepper` + 一行标签（`Steps` 已在上游并入 `Stepper`，shim 不再表达标题）。
+
+   **Stepper 是 Gen-1 组件，样式表不在 vue-mirror 那 161 张里**——
+   `components/src/styles/components/stepper.scss` 从没被任何构建发布，第一次渲染只剩
+   裸数字。处理同 `icon`：`hikari.scss` 头部多 `@use` 这一张（纯 `.hk-*` 作用域、
+   0 个元素级选择器，不会把文件开头避开的 Gen-1 按钮基线带进来）。`SectionCard`
+   「没有任何已发布的样式」也是同一回事——不是组件坏了，是构建只收 vue-mirror。
+
+   **渲染出来才看见的上游 bug**：hikari 把 `current` **之后**的步标成 `finished`
+   （成功绿）、之前的标成 `pending`——一个刚开始的两步向导第二步就是绿的。上游
+   PR celestia-island/hikari#1818 修了（加了一条按文档顺序断言状态类的渲染测试；
+   第一版只数个数，新旧逻辑都是 1/1/1，红不了，改成比顺序才红）。合入并 bump rev
+   之前，`main.scss` 在 `.adm-step-strip` 里把两种外观对调，注释指向 PR。
 
 **盘点纠偏**：最初估「dx.rs 26 件中 11 件在用」，实际在用的是 20 件 / 约 230 处——
 `user_data.rs` 的下钻弹窗树是最大消费者（`col` 33 / `number_input` 18 / `row` 16 …）。
