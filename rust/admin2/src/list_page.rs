@@ -160,15 +160,11 @@ fn filter_field_row(
     } else {
         effective
     };
-    let mut option_nodes: Vec<VNode> = Vec::new();
-    for (key, text) in operator_options(kind) {
-        let key = (*key).to_string();
-        let text = (*text).to_string();
-        let selected = key == current;
-        option_nodes.push(rsx! {
-            option { value: key.as_str(), selected: selected, "{text}" }
-        });
-    }
+    // operator 选项：hikari Select 的 native 分支自己画 <option>、自己标 selected。
+    let operator_pairs: Vec<(String, String)> = operator_options(kind)
+        .iter()
+        .map(|(key, text)| ((*key).to_string(), (*text).to_string()))
+        .collect();
     let input_type = if kind == FilterKind::Number {
         "number"
     } else {
@@ -202,26 +198,28 @@ fn filter_field_row(
             }
             // 第二行：operator 下拉 + 值输入
             div { class: "filter-control-row filter-control-row--inline",
-                select {
-                    class: "admin-input admin-input--operator admin-input--compact",
-                    disabled: control_disabled,
-                    value: current.as_str(),
-                    onchange: move |event: tairitsu_vdom::ChangeEvent| {
-                        operator_ls.set_filter_operator(slot, Some(event.value.clone()));
+                {hk::bare_select(
+                    current.as_str(),
+                    &operator_pairs,
+                    "admin-input admin-input--operator admin-input--compact",
+                    Vec::new(),
+                    control_disabled,
+                    move |picked: String| {
+                        operator_ls.set_filter_operator(slot, Some(picked));
                         crate::request_remount();
                     },
-                    ..option_nodes
-                }
-                input {
-                    class: "admin-input",
-                    id: id.as_str(),
-                    "type": input_type,
-                    disabled: control_disabled,
-                    value: value.as_str(),
-                    oninput: move |event: tairitsu_vdom::InputEvent| {
-                        set_slot_value(&value_ls, slot, event.value.clone())
+                )}
+                {hk::bare_input(
+                    value.as_str(),
+                    input_type,
+                    "admin-input",
+                    hk::FieldOpts {
+                        attrs: vec![("id".to_string(), id.clone())],
+                        disabled: control_disabled,
+                        ..Default::default()
                     },
-                }
+                    move |text: String| set_slot_value(&value_ls, slot, text),
+                )}
             }
         }
     }

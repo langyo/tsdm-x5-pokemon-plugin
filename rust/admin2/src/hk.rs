@@ -24,8 +24,9 @@ use hikari_components::feedback::popover::{
 use hikari_components::{
     AdminTablePage, AdminTablePageProps, Alert, AlertProps, AlertVariant, Button, ButtonProps,
     ButtonSize, ButtonVariant, Card, CardProps, FormField, FormFieldProps, Input, InputProps,
-    Modal, ModalProps, PageHeader, PageHeaderProps, SectionCard, SectionCardProps, Select,
-    SelectOption, SelectProps, Spinner, SpinnerProps, Switch, SwitchProps, Textarea, TextareaProps,
+    Modal, ModalProps, PageHeader, PageHeaderProps, RadioDirection, RadioGroup, RadioGroupProps,
+    RadioOption, SectionCard, SectionCardProps, Select, SelectOption, SelectProps, Spinner,
+    SpinnerProps, Switch, SwitchProps, Textarea, TextareaProps,
 };
 use tairitsu_macros::rsx;
 use tairitsu_vdom::{EventHandler, VNode, VText};
@@ -832,24 +833,27 @@ pub fn small_number_input(
     disabled: bool,
     on_change: impl Fn(u64) + 'static,
 ) -> VNode {
-    let max_attr = max.to_string();
-    let value_text = value.to_string();
-    let control = rsx! {
-        input {
-            class: "admin-input admin-input--small",
-            "type": "number",
-            min: "0",
-            max: max_attr.as_str(),
-            value: value_text.as_str(),
-            disabled: disabled,
-            oninput: move |event: tairitsu_vdom::InputEvent| {
-                if let Ok(num) = event.value.trim().parse::<u64>() {
+    form_field(
+        label,
+        None,
+        Input(InputProps {
+            bare: true,
+            input_type: Some("number".to_string()),
+            model_value: value.to_string(),
+            disabled,
+            class: "admin-input admin-input--small".to_string(),
+            attrs: vec![
+                ("min".to_string(), "0".to_string()),
+                ("max".to_string(), max.to_string()),
+            ],
+            oninput: Some(EventHandler::new(move |text: String| {
+                if let Ok(num) = text.trim().parse::<u64>() {
                     on_change(num.min(max));
                 }
-            },
-        }
-    };
-    form_field(label, None, control)
+            })),
+            ..Default::default()
+        }),
+    )
 }
 
 /// `Tabs`（components/tabs.rs）：`div.admin-modal-tabs` 里一排
@@ -933,18 +937,25 @@ pub fn search_box(props: SearchBox) -> VNode {
     let focus = props.on_focus.clone();
     let blur = props.on_blur.clone();
     let input = props.on_input.clone();
-    let input_node = rsx! {
-        input {
-            class: input_class,
-            "type": "text",
-            placeholder: placeholder.as_str(),
-            disabled: props.disabled,
-            value: value.as_str(),
-            onfocus: move |_: tairitsu_vdom::FocusEvent| focus(),
-            onblur: move |_: tairitsu_vdom::FocusEvent| blur(),
-            oninput: move |event: tairitsu_vdom::InputEvent| input(event.value.clone()),
-        }
-    };
+    // 输入框是 hikari Input 的 bare 分支：class 落在元素本身，搜索框自己的
+    // 外观（.admin-search-box__input[--active]）与焦点/失焦接线都保留——
+    // 下拉定位按 .admin-search-box__input--active 量元素。
+    let input_node = Input(InputProps {
+        bare: true,
+        model_value: value,
+        input_type: Some("text".to_string()),
+        placeholder: Some(placeholder),
+        disabled: props.disabled,
+        class: input_class.to_string(),
+        onfocus: Some(EventHandler::new(move |_: tairitsu_vdom::FocusEvent| {
+            focus()
+        })),
+        onblur: Some(EventHandler::new(move |_: tairitsu_vdom::FocusEvent| {
+            blur()
+        })),
+        oninput: Some(EventHandler::new(move |v: String| input(v))),
+        ..Default::default()
+    });
     let loading = if props.loading {
         rsx! {
             div { class: "admin-search-box__loading",
@@ -1151,6 +1162,160 @@ pub fn bool_input(
             }
         }
     }
+}
+
+/// 回调模型的输入框：标签 + hikari `Input`。`opts.attrs` 透传 testid / id /
+/// min / max / step / maxlength；解析失败怎么处理由调用方在 `on_change` 里定
+/// （数字字段解析不了就不写回，与旧行为一致）。
+pub fn input_cb(
+    label: &str,
+    value: &str,
+    input_type: &'static str,
+    opts: FieldOpts,
+    on_change: impl Fn(String) + 'static,
+) -> VNode {
+    form_field(
+        label,
+        None,
+        Input(InputProps {
+            model_value: value.to_string(),
+            input_type: Some(input_type.to_string()),
+            placeholder: opts.placeholder,
+            disabled: opts.disabled,
+            attrs: opts.attrs,
+            oninput: Some(EventHandler::new(move |v: String| on_change(v))),
+            ..Default::default()
+        }),
+    )
+}
+
+/// 不带标签的 hikari `Input`（外壳由调用方画）：`bare` 让 `class` 落在元素
+/// 本身、不带 hikari 的盒子，`attrs` 照常透传。筛选值与搜索框用。
+pub fn bare_input(
+    value: &str,
+    input_type: &'static str,
+    class: &str,
+    opts: FieldOpts,
+    on_change: impl Fn(String) + 'static,
+) -> VNode {
+    Input(InputProps {
+        bare: true,
+        model_value: value.to_string(),
+        input_type: Some(input_type.to_string()),
+        placeholder: opts.placeholder,
+        disabled: opts.disabled,
+        attrs: opts.attrs,
+        class: class.to_string(),
+        oninput: Some(EventHandler::new(move |v: String| on_change(v))),
+        ..Default::default()
+    })
+}
+
+/// 回调模型的下拉框：标签 + hikari `Select`（native 分支：真 `<select>`）。
+/// 选项是 (值, 文案, 禁用)；`attrs` 透传 id / testid。
+pub fn select_cb(
+    label: &str,
+    value: &str,
+    options: &[(String, String, bool)],
+    attrs: Vec<(String, String)>,
+    disabled: bool,
+    on_change: impl Fn(String) + 'static,
+) -> VNode {
+    form_field(
+        label,
+        None,
+        Select(SelectProps {
+            native: true,
+            model_value: value.to_string(),
+            options: options
+                .iter()
+                .map(|(v, l, d)| SelectOption {
+                    value: v.clone(),
+                    label: l.clone(),
+                    disabled: *d,
+                })
+                .collect(),
+            disabled,
+            attrs,
+            on_value_change: Some(EventHandler::new(move |v: String| on_change(v))),
+            ..Default::default()
+        }),
+    )
+}
+
+/// hikari `RadioGroup`：一组单选项（值 / 文案），纵向排布。
+///
+/// hikari 的 `RadioOption` 没有 per-option 属性槽，所以整组只能带一个标记；
+/// 定位单选项按无障碍名（`getByRole('radio', { name })`）。
+pub fn radio_group(
+    value: &str,
+    options: &[(&str, &str)],
+    disabled: bool,
+    on_change: impl Fn(String) + 'static,
+) -> VNode {
+    RadioGroup(RadioGroupProps {
+        value: Some(value.to_string()),
+        options: options
+            .iter()
+            .map(|(v, l)| RadioOption::new(*v, *l))
+            .collect(),
+        disabled,
+        direction: RadioDirection::Vertical,
+        on_change: Some(EventHandler::new(move |v: String| on_change(v))),
+        ..Default::default()
+    })
+}
+
+/// 不带标签的 hikari `Select`（native 分支：真 `<select>`，`class` 与 attrs 落在
+/// 元素上）。筛选行的 operator 下拉用。
+pub fn bare_select(
+    value: &str,
+    options: &[(String, String)],
+    class: &str,
+    attrs: Vec<(String, String)>,
+    disabled: bool,
+    on_change: impl Fn(String) + 'static,
+) -> VNode {
+    Select(SelectProps {
+        native: true,
+        model_value: value.to_string(),
+        options: options
+            .iter()
+            .map(|(v, l)| SelectOption {
+                value: v.clone(),
+                label: l.clone(),
+                disabled: false,
+            })
+            .collect(),
+        disabled,
+        class: class.to_string(),
+        attrs,
+        on_value_change: Some(EventHandler::new(move |v: String| on_change(v))),
+        ..Default::default()
+    })
+}
+
+/// 回调模型的多行框：标签 + hikari `Textarea`。
+pub fn textarea_input_cb(
+    label: &str,
+    value: &str,
+    rows: u32,
+    opts: FieldOpts,
+    on_change: impl Fn(String) + 'static,
+) -> VNode {
+    form_field(
+        label,
+        None,
+        Textarea(TextareaProps {
+            model_value: value.to_string(),
+            rows,
+            placeholder: opts.placeholder,
+            disabled: opts.disabled,
+            attrs: opts.attrs,
+            oninput: Some(EventHandler::new(move |v: String| on_change(v))),
+            ..Default::default()
+        }),
+    )
 }
 
 /// 回调模型的文本字段（旧 `dx::text_input`）。

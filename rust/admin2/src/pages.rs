@@ -4059,15 +4059,14 @@ fn skill_editor_modal(st: &AppState) -> VNode {
     });
 
     // ---- 附加效果模板 ----
-    let mut option_nodes: Vec<VNode> = Vec::new();
-    option_nodes.push(rsx! {
-        option { value: "0", selected: selected_effect_id == 0, "不绑定附加效果" }
-    });
+    let mut options: Vec<(String, String, bool)> =
+        vec![("0".to_string(), "不绑定附加效果".to_string(), false)];
     if selected_effect_id > 0 && selected_template.is_none() {
-        let text = format!("已有绑定 #{selected_effect_id}（保留）");
-        option_nodes.push(rsx! {
-            option { value: "{selected_effect_id}", selected: true, "{text}" }
-        });
+        options.push((
+            selected_effect_id.to_string(),
+            format!("已有绑定 #{selected_effect_id}（保留）"),
+            false,
+        ));
     }
     if let Some(Ok(items)) = &templates {
         for effect in items {
@@ -4077,31 +4076,22 @@ fn skill_editor_modal(st: &AppState) -> VNode {
             let text = format!("#{effect_id} {code} — {usage}");
             let disabled = effect_id != selected_effect_id
                 && crate::effect_data::binding_error(effect, current_power).is_some();
-            let selected = effect_id == selected_effect_id;
-            let value_text = effect_id.to_string();
-            option_nodes.push(rsx! {
-                option { value: value_text.as_str(), selected: selected, disabled: disabled, "{text}" }
-            });
+            options.push((effect_id.to_string(), text, disabled));
         }
     }
     let effect_value = selected_effect_id.to_string();
     let bind_state = st.clone();
-    let select_node = rsx! {
-        div { class: "admin-field",
-            label { class: "admin-field__label", "绑定效果" }
-            select {
-                class: "admin-input",
-                id: "skill-effect-id",
-                "data-testid": "skill-effect-id",
-                disabled: busy,
-                value: effect_value.as_str(),
-                onchange: move |event: tairitsu_vdom::ChangeEvent| {
-                    set_skill_editor_field(&bind_state, "effect_id", &event.value)
-                },
-                ..option_nodes
-            }
-        }
-    };
+    let select_node = hk::select_cb(
+        "绑定效果",
+        effect_value.as_str(),
+        &options,
+        vec![
+            ("id".to_string(), "skill-effect-id".to_string()),
+            ("data-testid".to_string(), "skill-effect-id".to_string()),
+        ],
+        busy,
+        move |picked: String| set_skill_editor_field(&bind_state, "effect_id", &picked),
+    );
     let template_nodes: Vec<VNode> = vec![
         select_node,
         rsx! {
@@ -4988,18 +4978,23 @@ fn config_form_sections(st: &AppState) -> Vec<VNode> {
                     let suffix = config_number_suffix(key);
                     rsx! {
                         div { class: "field-input-row",
-                            input {
-                                class: "admin-input",
-                                "type": "number",
-                                min: "0",
-                                max: "18446744073709551615",
-                                value: value.as_str(),
-                                oninput: move |event: tairitsu_vdom::InputEvent| {
-                                    if let Ok(num) = event.value.trim().parse::<u64>() {
+                            {hk::bare_input(
+                                value.as_str(),
+                                "number",
+                                "admin-input",
+                                hk::FieldOpts {
+                                    attrs: vec![
+                                        ("min".to_string(), "0".to_string()),
+                                        ("max".to_string(), "18446744073709551615".to_string()),
+                                    ],
+                                    ..Default::default()
+                                },
+                                move |text: String| {
+                                    if let Ok(num) = text.trim().parse::<u64>() {
                                         set_config_field(&field_state, &field_key, &num.to_string(), false);
                                     }
                                 },
-                            }
+                            )}
                             if !suffix.is_empty() {
                                 span { class: "field-suffix", "{suffix}" }
                             }
@@ -5007,17 +5002,18 @@ fn config_form_sections(st: &AppState) -> Vec<VNode> {
                     }
                 } else {
                     let placeholder = config_placeholder(key);
-                    rsx! {
-                        input {
-                            class: "admin-input",
-                            "type": "text",
-                            value: value.as_str(),
-                            placeholder: placeholder,
-                            oninput: move |event: tairitsu_vdom::InputEvent| {
-                                set_config_field(&field_state, &field_key, &event.value, false);
-                            },
-                        }
-                    }
+                    hk::bare_input(
+                        value.as_str(),
+                        "text",
+                        "admin-input",
+                        hk::FieldOpts {
+                            placeholder: Some(placeholder.to_string()),
+                            ..Default::default()
+                        },
+                        move |text: String| {
+                            set_config_field(&field_state, &field_key, &text, false);
+                        },
+                    )
                 };
                 let hint_node = match config_field_hint(hint) {
                     Some(node) => node,
@@ -5081,30 +5077,26 @@ fn config_form_sections(st: &AppState) -> Vec<VNode> {
         let ann_url = cf.ann_url.get();
         let form = rsx! {
             div { class: "admin-news-announcements__modal-form",
-                div { class: "admin-field",
-                    label { class: "admin-field__label", "公告标题" }
-                    input {
-                        class: "admin-input",
-                        "type": "text",
-                        value: ann_title.as_str(),
-                        placeholder: "输入公告标题",
-                        oninput: move |event: tairitsu_vdom::InputEvent| {
-                            set_announcement_field(&title_field, "title", &event.value)
-                        },
-                    }
-                }
-                div { class: "admin-field",
-                    label { class: "admin-field__label", "链接地址（可选）" }
-                    input {
-                        class: "admin-input",
-                        "type": "text",
-                        value: ann_url.as_str(),
-                        placeholder: "https://...",
-                        oninput: move |event: tairitsu_vdom::InputEvent| {
-                            set_announcement_field(&url_field, "url", &event.value)
-                        },
-                    }
-                }
+                {hk::input_cb(
+                    "公告标题",
+                    ann_title.as_str(),
+                    "text",
+                    hk::FieldOpts {
+                        placeholder: Some("输入公告标题".to_string()),
+                        ..Default::default()
+                    },
+                    move |text: String| set_announcement_field(&title_field, "title", &text),
+                )}
+                {hk::input_cb(
+                    "链接地址（可选）",
+                    ann_url.as_str(),
+                    "text",
+                    hk::FieldOpts {
+                        placeholder: Some("https://...".to_string()),
+                        ..Default::default()
+                    },
+                    move |text: String| set_announcement_field(&url_field, "url", &text),
+                )}
                 div { class: "admin-actions",
                     {hk::btn("取消", "", false, None, move || close_announcement(&cancel_state))}
                     {hk::btn("保存", "admin-btn--primary", false, None, move || save_announcement(&save_state))}

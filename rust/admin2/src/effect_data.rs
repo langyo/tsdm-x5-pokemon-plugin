@@ -791,28 +791,20 @@ fn editor_modal(st: &AppState) -> VNode {
             p { "role": "status", {format!("已有配置：{hooks_value}。请选择当前支持的单一时机。")} }
         });
     }
-    for (key, text) in hook_options.iter().copied() {
-        let hook_key = key.to_string();
-        let element_id = format!("effect-hook-{key}");
-        let checked = hooks_value == *key;
+    {
+        // 时机是单选：hikari RadioGroup（纵向）。套件按无障碍名定位单选项
+        // （「命中后（威力大于 0 的伤害技）」）——hikari 的选项没有 per-option
+        // 属性槽，旧的 effect-hook-* testid 随之退场。
         let hook_state = st.clone();
-        hook_nodes.push(rsx! {
-            label {
-                input {
-                    "type": "radio",
-                    name: "effect-hook",
-                    id: element_id.as_str(),
-                    "data-testid": element_id.as_str(),
-                    checked: checked,
-                    disabled: busy,
-                    onchange: move |_: tairitsu_vdom::ChangeEvent| {
-                        hook_state.effect_editor.hooks.inner().set(vec![hook_key.clone()]);
-                        crate::request_remount();
-                    },
-                }
-                "{text}"
-            }
-        });
+        hook_nodes.push(hk::radio_group(
+            hooks_value.as_str(),
+            &hook_options,
+            busy,
+            move |picked: String| {
+                hook_state.effect_editor.hooks.inner().set(vec![picked]);
+                crate::request_remount();
+            },
+        ));
     }
 
     let params_kind = ed.params_kind.get();
@@ -834,30 +826,34 @@ fn editor_modal(st: &AppState) -> VNode {
                         crate::request_remount();
                     },
                 ),
-                rsx! {
-                    div { class: "admin-field",
-                        label { class: "admin-field__label", "变化阶级（-6 至 6，不能为 0）" }
-                        input {
-                            class: "admin-input",
-                            id: "effect-stages",
-                            "data-testid": "effect-stages",
-                            "type": "number",
-                            min: "-6",
-                            max: "6",
-                            step: "1",
-                            value: stages_value.as_str(),
-                            disabled: busy,
-                            oninput: move |event: tairitsu_vdom::InputEvent| {
-                                if let Ok(value) = event.value.trim().parse::<i8>() {
-                                    stages_state.effect_editor.stages_input.inner().set(value.to_string());
-                                } else {
-                                    stages_state.effect_editor.stages_input.inner().set(event.value.clone());
-                                }
-                                crate::request_remount();
-                            },
+                hk::input_cb(
+                    "变化阶级（-6 至 6，不能为 0）",
+                    stages_value.as_str(),
+                    "number",
+                    hk::FieldOpts {
+                        attrs: vec![
+                            ("id".to_string(), "effect-stages".to_string()),
+                            ("data-testid".to_string(), "effect-stages".to_string()),
+                            ("min".to_string(), "-6".to_string()),
+                            ("max".to_string(), "6".to_string()),
+                            ("step".to_string(), "1".to_string()),
+                        ],
+                        disabled: busy,
+                        ..Default::default()
+                    },
+                    move |value: String| {
+                        if let Ok(parsed) = value.trim().parse::<i8>() {
+                            stages_state
+                                .effect_editor
+                                .stages_input
+                                .inner()
+                                .set(parsed.to_string());
+                        } else {
+                            stages_state.effect_editor.stages_input.inner().set(value);
                         }
-                    }
-                },
+                        crate::request_remount();
+                    },
+                ),
                 choice(
                     "目标",
                     &ed.target.get(),
@@ -892,29 +888,33 @@ fn editor_modal(st: &AppState) -> VNode {
                         crate::request_remount();
                     },
                 ),
-                rsx! {
-                    div { class: "admin-field",
-                        label { class: "admin-field__label", "触发概率（%）" }
-                        input {
-                            class: "admin-input",
-                            id: "effect-chance",
-                            "data-testid": "effect-chance",
-                            "type": "number",
-                            min: "0",
-                            max: "100",
-                            value: chance_value.as_str(),
-                            disabled: busy,
-                            oninput: move |event: tairitsu_vdom::InputEvent| {
-                                if let Ok(value) = event.value.trim().parse::<u8>() {
-                                    chance_state.effect_editor.chance_input.inner().set(value.to_string());
-                                } else {
-                                    chance_state.effect_editor.chance_input.inner().set(event.value.clone());
-                                }
-                                crate::request_remount();
-                            },
+                hk::input_cb(
+                    "触发概率（%）",
+                    chance_value.as_str(),
+                    "number",
+                    hk::FieldOpts {
+                        attrs: vec![
+                            ("id".to_string(), "effect-chance".to_string()),
+                            ("data-testid".to_string(), "effect-chance".to_string()),
+                            ("min".to_string(), "0".to_string()),
+                            ("max".to_string(), "100".to_string()),
+                        ],
+                        disabled: busy,
+                        ..Default::default()
+                    },
+                    move |value: String| {
+                        if let Ok(parsed) = value.trim().parse::<u8>() {
+                            chance_state
+                                .effect_editor
+                                .chance_input
+                                .inner()
+                                .set(parsed.to_string());
+                        } else {
+                            chance_state.effect_editor.chance_input.inner().set(value);
                         }
-                    }
-                },
+                        crate::request_remount();
+                    },
+                ),
                 rsx! {
                     p { class: "admin-field__help", "需要威力大于 0 的伤害技；命中后对对手施加状态，已有异常状态时不会覆盖。" }
                 },
@@ -941,24 +941,24 @@ fn editor_modal(st: &AppState) -> VNode {
         "基本信息",
         vec![
             hk::row2(
-                rsx! {
-                    div { class: "admin-field",
-                        label { class: "admin-field__label", "效果标识" }
-                        input {
-                            class: "admin-input",
-                            id: "effect-code",
-                            "data-testid": "effect-code",
-                            "type": "text",
-                            maxlength: "40",
-                            value: code_value.as_str(),
-                            disabled: busy,
-                            oninput: move |event: tairitsu_vdom::InputEvent| {
-                                code_state.effect_editor.code.inner().set(event.value.clone());
-                                crate::request_remount();
-                            },
-                        }
-                    }
-                },
+                hk::input_cb(
+                    "效果标识",
+                    code_value.as_str(),
+                    "text",
+                    hk::FieldOpts {
+                        attrs: vec![
+                            ("id".to_string(), "effect-code".to_string()),
+                            ("data-testid".to_string(), "effect-code".to_string()),
+                            ("maxlength".to_string(), "40".to_string()),
+                        ],
+                        disabled: busy,
+                        ..Default::default()
+                    },
+                    move |value: String| {
+                        code_state.effect_editor.code.inner().set(value);
+                        crate::request_remount();
+                    },
+                ),
                 choice(
                     "来源",
                     &ed.kind.get(),
@@ -974,42 +974,42 @@ fn editor_modal(st: &AppState) -> VNode {
                     },
                 ),
             ),
-            rsx! {
-                div { class: "admin-field",
-                    label { class: "admin-field__label", "描述" }
-                    textarea {
-                        class: "admin-textarea",
-                        id: "effect-description",
-                        "data-testid": "effect-description",
-                        rows: "2",
-                        maxlength: "255",
-                        value: desc_value.as_str(),
-                        disabled: busy,
-                        oninput: move |event: tairitsu_vdom::InputEvent| {
-                            desc_state.effect_editor.description.inner().set(event.value.clone());
-                            crate::request_remount();
-                        },
-                    }
-                }
-            },
-            rsx! {
-                div { class: "admin-field",
-                    label { class: "admin-field__label", "版本" }
-                    input {
-                        class: "admin-input",
-                        id: "effect-version",
-                        "data-testid": "effect-version",
-                        "type": "number",
-                        min: "1",
-                        value: version_value.as_str(),
-                        disabled: busy,
-                        oninput: move |event: tairitsu_vdom::InputEvent| {
-                            version_state.effect_editor.version_input.inner().set(event.value.clone());
-                            crate::request_remount();
-                        },
-                    }
-                }
-            },
+            hk::textarea_input_cb(
+                "描述",
+                desc_value.as_str(),
+                2,
+                hk::FieldOpts {
+                    attrs: vec![
+                        ("id".to_string(), "effect-description".to_string()),
+                        ("data-testid".to_string(), "effect-description".to_string()),
+                        ("maxlength".to_string(), "255".to_string()),
+                    ],
+                    disabled: busy,
+                    ..Default::default()
+                },
+                move |value: String| {
+                    desc_state.effect_editor.description.inner().set(value);
+                    crate::request_remount();
+                },
+            ),
+            hk::input_cb(
+                "版本",
+                version_value.as_str(),
+                "number",
+                hk::FieldOpts {
+                    attrs: vec![
+                        ("id".to_string(), "effect-version".to_string()),
+                        ("data-testid".to_string(), "effect-version".to_string()),
+                        ("min".to_string(), "1".to_string()),
+                    ],
+                    disabled: busy,
+                    ..Default::default()
+                },
+                move |value: String| {
+                    version_state.effect_editor.version_input.inner().set(value);
+                    crate::request_remount();
+                },
+            ),
         ],
     );
 

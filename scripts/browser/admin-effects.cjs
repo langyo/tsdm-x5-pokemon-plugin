@@ -30,7 +30,9 @@ async function run() {
     await page.getByTestId('effect-create').click();
     await expect(page.getByTestId('effect-save')).toBeDisabled();
     await page.getByTestId('effect-code').fill('browser_attack_drop');
-    await page.getByTestId('effect-hook-on_hit').check();
+    // 时机单选是 hikari RadioGroup：input 是 0 尺寸的视觉隐藏元素（.hk-radio-input），
+  // 点它点不动——用户点的是标签，所以按标签文案点（没有 per-option testid）。
+  await page.getByText('命中后（威力大于 0 的伤害技）', { exact: true }).click();
     await page.getByTestId('effect-stat').selectOption('atk');
     await page.getByTestId('effect-stages').fill('-1');
     await page.getByTestId('effect-target').selectOption('opponent');
