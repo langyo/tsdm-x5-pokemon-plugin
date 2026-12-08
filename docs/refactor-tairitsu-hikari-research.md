@@ -1014,6 +1014,30 @@ Vec<String>, manage }`——**cells 是纯文本**，富单元格（宠物的属
    `tabs.scss` 和 `stepper.scss` 一样是 Gen-1 表（不在 vue-mirror 那 161 张里），
    `hikari.scss` 头部多 `@use` 一张。第一版把项包进了不存在的 `.hk-tabs-nav-list`，
    页签**竖着排**——活栈截图抓到的，容器换成真实的 header + nav 才横过来。
+1. 最后几个按钮（#152）：技能表格里的技能名（Ghost 按钮，点它开编辑器且不能连带触发整行
+   的 onclick → `hk::btn_labeled_stop`）、发放向导的「重新选择」→ hikari `Button`；
+   弹窗的「关闭」、吐司的复制 / 关闭、已选项的清除 → hikari `IconButton`
+   （`hk::icon_button_lucide`）。`IconButton` 的 `icon` 只收 MDI，而后台图标是 lucide
+   （#139），所以字形走 `children` 默认槽；旧的 `.admin-toast__copy` / `__close` /
+   `admin-grant-selected__clear` 类不再传（它们把 `background:none` 压在 hikari 的
+   hover 底色上），`main.scss` 里失效的 `.adm-modal-close` 块删掉。
+
+   **剩下 4 个 `<button>` 是 hikari 自己的 DOM 契约**，已在代码里标注：`button.hk-menu-row`
+   （Menu 的行节点，两处）、`button.hk-tab`（受控页签条）、异步搜索下拉的选项行
+   （hikari `Select` 的选项是它内部渲染的，不接外部数据源）。它们不是「自搓组件」，
+   是照 hikari 的形状画。
+
+**与目标清单的逐项对照**（点名组件 → 实际处置）：
+
+| 目标点名 | 处置 | 说明 |
+| --- | --- | --- |
+| AdminShell / AdminHeader | 已用 | 壳、页头、侧栏、底部状态栏都是 hikari 镜像件 |
+| AdminTablePage | 已用 | 七张列表页一条路径（页头 + filter 槽 + body 槽 + 三态） |
+| PageHeader / Alert / Button / Input / Select / Textarea / Switch / RadioGroup / Modal / Spinner / Card / FormField / Stepper / LoadingVeil / LoadMore / IconButton | 已用 | `hk.rs` 的导入清单就是这张表 |
+| Table | **不能换**（上游限制） | hikari 的 Rust `Table` 没有 per-cell 槽（`data/table.rs` 第 90 行自述「no per-cell slot content」），富单元格（属性标签、六维条、行内按钮）无法表达；后台全部走 `AdminTablePage` 的 `body` 槽——shittim-chest 的 `HkTable` 也是这个用法 |
+| FilterPanel | **未换**（语义不同） | hikari 的是「自由条件数组 + 增删条件行」（`FilterState = Vec<FilterCondition>`，同字段可多条）；后台是「固定槽位 + 每槽启用开关 + 操作符/值」，对应服务端 `filter::` 协议的固定条件形态。换它要改列表状态层与查询拼装，是行为变更而非换皮；当前筛选面板由 hikari `Input` / `Select` / `Switch` 组合而成 |
+| ConfirmDialog | **未换**（表达力不够） | hikari 的只接 `message: String`；「删除道具」那类确认框里还要填数量、选是否返还，装不下。用户页的两个确认框用 hikari `Modal` + `Alert` + `Button` 组合 |
+| CopyBadge | **无用例** | 后台没有「可复制徽章」的场景；唯一与复制有关的是吐司的「复制错误信息」，那是 `IconButton` |
 
 **盘点纠偏**：最初估「dx.rs 26 件中 11 件在用」，实际在用的是 20 件 / 约 230 处——
 `user_data.rs` 的下钻弹窗树是最大消费者（`col` 33 / `number_input` 18 / `row` 16 …）。
