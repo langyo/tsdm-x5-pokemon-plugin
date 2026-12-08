@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// game2（tairitsu 版）浏览器回归脚本：真实浏览器点击 → 断言 DOM。
+// game（tairitsu 版）浏览器回归脚本：真实浏览器点击 → 断言 DOM。
 //
 // 背景：整树重挂架构对每次交互都重建 DOM，Playwright 式的外部等待/句柄
 // 复用会频繁失联（本仓库验证一律走「页面内 evaluate 派发真实事件」）。
@@ -164,7 +164,7 @@ async function launchBrowser() {
     /* 端口空着：正常 */
   }
 
-  const profile = mkdtempSync(join(tmpdir(), 'game2-verify-'));
+  const profile = mkdtempSync(join(tmpdir(), 'game-verify-'));
   const child = spawn(
     exe,
     [
@@ -1202,7 +1202,7 @@ let browserProc;
 let profileDir;
 
 try {
-  console.log(`game2 浏览器回归 → ${BASE}`);
+  console.log(`game 浏览器回归 → ${BASE}`);
   ({ child: browserProc, profile: profileDir } = await launchBrowser());
   const tabWs = await newTab();
   cdp = await Cdp.connect(tabWs);

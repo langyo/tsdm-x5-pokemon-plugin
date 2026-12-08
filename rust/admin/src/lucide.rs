@@ -4,12 +4,12 @@
 //!
 //! The tairitsu backend has no JS runtime to run createIcons, so the glyphs are
 //! inlined here instead. Every admin icon goes through this module; the filled
-//! MDI glyphs are not used anywhere in admin2.
+//! MDI glyphs are not used anywhere in admin.
 
 use tairitsu_macros::rsx;
 use tairitsu_vdom::VNode;
 
-/// The icons admin2 draws. The first thirteen are Dioxus's IconName verbatim
+/// The icons admin draws. The first thirteen are Dioxus's IconName verbatim
 /// (rust/admin/src/dioxus/components/icon.rs); the rest serve the account menu.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LucideIcon {

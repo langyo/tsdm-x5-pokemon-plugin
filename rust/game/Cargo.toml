@@ -1,5 +1,5 @@
 [package]
-name = "_game2"
+name = "_game"
 version = "0.1.33"
 edition = "2021"
 publish = false
@@ -15,7 +15,7 @@ crate-type = ["cdylib", "rlib"]
 #   tairitsu-vdom 0.6.0 类型。
 # - hikari 还没发版（crates.io 上仍是上个 0.6.x，没有 `attrs` / `bare` / `native`），
 #   所以仍按 git rev 锁到 master `25fd33c3`——六个 PR（#1633–#1638）合并后的那一个提交。
-# - 本地迭代：在 rust/game2/.cargo/config.toml（不提交）里用 [patch] 把这两个
+# - 本地迭代：在 rust/game/.cargo/config.toml（不提交）里用 [patch] 把这两个
 #   crate 指向工作副本，见 docs/refactor-tairitsu-hikari-research.md §10。
 # - 不再需要 [patch.crates-io]：hikari 的 master 已声明 tairitsu `^0.6.0`，
 #   与上面同一线，不会再出现两个 tairitsu-vdom 进同一张图的情况。

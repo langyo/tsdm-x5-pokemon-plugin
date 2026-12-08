@@ -1,4 +1,4 @@
-// tairitsu 前端（wasm/game2）跨引擎冒烟：chromium / firefox / webkit。
+// tairitsu 前端（wasm/game）跨引擎冒烟：chromium / firefox / webkit。
 //
 // readiness 前置条件 3（多浏览器抽测）的无人值守实现：verify_game2.mjs 深度
 // 绑定 CDP（Firefox 无 CDP，Safari 无 Windows 版），本套件改走 Playwright，
@@ -30,7 +30,7 @@ const prefix = '/source/plugin/pokemon/wasm/';
 const artifacts = path.join(__dirname, 'artifacts/tairitsu-smoke');
 const port = 18923 + ['chromium', 'firefox', 'webkit'].indexOf(engineName);
 
-// game2 的 API 面：/plugin.php?id=pokemon:pokemon&endpoint=...&action=...
+// game 的 API 面：/plugin.php?id=pokemon:pokemon&endpoint=...&action=...
 // 冒烟只要求"合法 JSON + 不 500"，字段级对齐交给 verify_game2 的活栈回归。
 function mockApi(url) {
   const endpoint = (url.searchParams.get('endpoint') || '').toLowerCase();

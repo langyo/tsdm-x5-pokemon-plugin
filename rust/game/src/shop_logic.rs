@@ -2,7 +2,7 @@
 //!
 //! 从 shop.rs 拆出：分页窗口算法、悬浮详情定位。两处都与 Dioxus 版
 //! 逐行为对齐（rust/game/src/pages/shop.rs），测试也一并移植，
-//! `cargo test -p _game2` 直接跑。
+//! `cargo test -p _game` 直接跑。
 
 /// 页码窗口：总页数不多时全部展示，否则保留首尾页并给出省略号。
 pub fn windowed_pages(current: usize, total: usize) -> Vec<Option<usize>> {

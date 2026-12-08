@@ -3,7 +3,7 @@
 version = 4
 
 [[package]]
-name = "_admin2"
+name = "_admin"
 version = "0.1.0"
 dependencies = [
  "anyhow",

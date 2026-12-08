@@ -6,7 +6,7 @@
 
   1. cargo build -p _capprobe --target wasm32-wasip2 --release
   2. jco transpile 到临时目录，仅拷贝 _capprobe* 到 component-wrapper/
-     （与 _game2* 共存，互不覆盖）
+     （与 _game* 共存，互不覆盖）
   3. 写 cap-boot.js / cap-manifest.json（入口页 admin_v2.inc.php 用）
 
 用法与 poc 脚本一致：--skip-build / --skip-vendor。
@@ -64,7 +64,7 @@ def cargo_build(skip: bool) -> Path:
 
 
 def jco_transpile_admin(wasm: Path) -> None:
-    """转译到临时目录后只拷贝 _capprobe*（component-wrapper 与 _game2 共存）。"""
+    """转译到临时目录后只拷贝 _capprobe*（component-wrapper 与 _game 共存）。"""
     wrapper = OUT / "component-wrapper"
     wrapper.mkdir(parents=True, exist_ok=True)
     npx = shutil.which("npx") or "npx.cmd"
@@ -109,7 +109,7 @@ def write_boot_assets(build_id: str) -> None:
         "由 scripts/publish/build_tairitsu_cap.py 生成（模板：boot.js）",
     )
     boot = boot.replace(
-        "import(BASE + '/component-wrapper/_game2.js?b=' + BUILD_ID)",
+        "import(BASE + '/component-wrapper/_game.js?b=' + BUILD_ID)",
         "import(BASE + '/component-wrapper/_capprobe.js?b=' + BUILD_ID)",
     )
     (OUT / "cap-boot.js").write_text(boot, encoding="utf-8")
