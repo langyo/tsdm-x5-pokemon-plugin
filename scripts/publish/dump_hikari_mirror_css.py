@@ -17,7 +17,7 @@ hikari 的样式有两条路：
 **只补缺的**：拿 `admin-hikari.css` 里已有的 `.hk-*` 类名做底，逐块问 helper
 要那些点名的前缀，产出一份 `admin-mirror.css`。
 
-用法：python -I scripts/publish/dump_hikari_mirror_css.py [--kernel rust/admin2]
+用法：python -I scripts/publish/dump_hikari_mirror_css.py [--kernel rust/admin]
 """
 
 import argparse
@@ -40,7 +40,7 @@ MIRROR_ONLY_PREFIXES = (
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--kernel", default="rust/admin2")
+    parser.add_argument("--kernel", default="rust/admin")
     args = parser.parse_args()
 
     kernel = ROOT / args.kernel

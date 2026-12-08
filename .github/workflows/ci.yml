@@ -215,7 +215,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # game2 / admin2 / capprobe are excluded from the root workspace: they
+      # game / admin / capprobe are excluded from the root workspace: they
       # only build for wasm32-wasip2 as WASM components (see Cargo.toml).
       - uses: dtolnay/rust-toolchain@1.99.0
         with:
@@ -226,10 +226,10 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            rust/game2/target
-            rust/admin2/target
+            rust/game/target
+            rust/admin/target
             rust/capprobe/target
-          key: ${{ runner.os }}-cargo-wasip2-${{ hashFiles('rust/game2/Cargo.lock', 'rust/admin2/Cargo.lock', 'rust/capprobe/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-wasip2-${{ hashFiles('rust/game/Cargo.lock', 'rust/admin/Cargo.lock', 'rust/capprobe/Cargo.lock') }}
           restore-keys: ${{ runner.os }}-cargo-wasip2-
 
       - uses: actions/setup-node@v6
@@ -247,15 +247,15 @@ jobs:
       # rust job's `cargo fmt --all` never sees them.
       - name: rustfmt the component crates
         run: |
-          cargo fmt --manifest-path rust/game2/Cargo.toml -- --check
-          cargo fmt --manifest-path rust/admin2/Cargo.toml -- --check
+          cargo fmt --manifest-path rust/game/Cargo.toml -- --check
+          cargo fmt --manifest-path rust/admin/Cargo.toml -- --check
           cargo fmt --manifest-path rust/capprobe/Cargo.toml -- --check
 
       # Same for clippy: `just lint` covers the root workspace only.
       - name: clippy the component crates for wasm32-wasip2
         run: |
-          cargo clippy --manifest-path rust/game2/Cargo.toml --target wasm32-wasip2 -- -D warnings
-          cargo clippy --manifest-path rust/admin2/Cargo.toml --target wasm32-wasip2 -- -D warnings
+          cargo clippy --manifest-path rust/game/Cargo.toml --target wasm32-wasip2 -- -D warnings
+          cargo clippy --manifest-path rust/admin/Cargo.toml --target wasm32-wasip2 -- -D warnings
           cargo clippy --manifest-path rust/capprobe/Cargo.toml --target wasm32-wasip2 -- -D warnings
 
       # The vendored glue and wasi shim in plugin/wasm/ are tracked, so the

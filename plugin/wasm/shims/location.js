@@ -1,5 +1,5 @@
 // shim for tairitsu-browser:full/location
-import { INTERFACES } from '../glue/html/index.js?v=1796728190';
+import { INTERFACES } from '../glue/html/index.js?v=1796733154';
 const obj = INTERFACES['@tairitsu-glue/location'];
 export const assign = obj.assign;
 export const getAncestorOrigins = obj.getAncestorOrigins;

@@ -287,7 +287,7 @@ fn patch_variant(p: &tairitsu_vdom::Patch) -> &'static str {
 #[cfg(target_family = "wasm")]
 fn run_app() -> Result<()> {
     std::panic::set_hook(Box::new(|info| {
-        let msg = format!("[admin2] PANIC: {info}");
+        let msg = format!("[admin] PANIC: {info}");
         {
             use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::element::set_attribute;
             if let Some(app) = get_element_by_id(0, "app") {
@@ -384,7 +384,7 @@ fn run_app() -> Result<()> {
                             if let Err(e) = platform.apply_patches(&root, &patches) {
                                 let msg: String = format!("{e:?}").chars().take(400).collect();
                                 dbg_attr("data-patch-error", &msg);
-                                eprintln!("[admin2] apply_patches failed: {msg}");
+                                eprintln!("[admin] apply_patches failed: {msg}");
                             }
                         },
                     );
@@ -401,7 +401,7 @@ fn run_app() -> Result<()> {
 #[unsafe(no_mangle)]
 pub extern "C" fn run() {
     if let Err(err) = run_app() {
-        eprintln!("[admin2] run failed: {err:?}");
+        eprintln!("[admin] run failed: {err:?}");
     }
 }
 

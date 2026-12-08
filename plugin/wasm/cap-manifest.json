@@ -1,8 +1,8 @@
 {
-  "build_id": "1796455393",
+  "build_id": "1796733154",
   "base": "/source/plugin/pokemon/wasm",
-  "entry": "/source/plugin/pokemon/wasm/cap-boot.js?v=1796455393",
-  "component": "/source/plugin/pokemon/wasm/component-wrapper/_capprobe.js?b=1796455393",
+  "entry": "/source/plugin/pokemon/wasm/cap-boot.js?v=1796733154",
+  "component": "/source/plugin/pokemon/wasm/component-wrapper/_capprobe.js?b=1796733154",
   "interfaces": [
     "canvas-fill-stroke-styles",
     "canvas-rect",

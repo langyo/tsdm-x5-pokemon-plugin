@@ -407,7 +407,7 @@ pub fn run_app() -> Result<()> {
     // "Not a valid OutputStream resource"——panic hook 里的 eprintln 自身
     // 崩掉，把真正的 panic 信息整个吞掉。DOM 属性在任何线程都能写，先写它。
     std::panic::set_hook(Box::new(|info| {
-        let msg = format!("[game2] PANIC: {info}");
+        let msg = format!("[game] PANIC: {info}");
         {
             use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::element::set_attribute;
             if let Some(app) = get_element_by_id(0, "app") {
@@ -456,7 +456,7 @@ pub fn run_app() -> Result<()> {
 #[unsafe(no_mangle)]
 pub extern "C" fn run() {
     if let Err(err) = run_app() {
-        eprintln!("[game2] run failed: {err:?}");
+        eprintln!("[game] run failed: {err:?}");
     }
 }
 

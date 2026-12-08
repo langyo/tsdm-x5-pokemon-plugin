@@ -11,7 +11,7 @@
  * 是 git tag latest-dioxus。
  *
  * 本文件只做三件事：权限门禁、把页面数据挂到
- * #app 的 data-* 上、挂样式与启动脚本。样式归前端（rust/admin2/styles/，
+ * #app 的 data-* 上、挂样式与启动脚本。样式归前端（rust/admin/styles/，
  * 由 scripts/publish/build_tairitsu_admin.py 编译），这里不写一行 CSS。
  */
 
@@ -37,7 +37,7 @@ $build_id = is_array($manifest) && isset($manifest['build_id'])
 $boot_url = $wasm_path . '/admin-boot.js?v=' . $build_id;
 $has_bundle = is_file(__DIR__ . '/wasm/admin-boot.js');
 
-// 页面数据：前端的外壳（rust/admin2）从 #app 的 data-pm-* 读取——站点名、
+// 页面数据：前端的外壳（rust/admin）从 #app 的 data-pm-* 读取——站点名、
 // 登录者、插件版本，以及头像菜单和状态栏要跳转的几个地址。
 $plugin_meta_file = __DIR__ . '/discuz_plugin_pokemon.json';
 $plugin_meta = is_file($plugin_meta_file)

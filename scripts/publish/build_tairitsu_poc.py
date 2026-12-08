@@ -2,7 +2,7 @@
 """Build the tairitsu+hikari POC bundle into plugin/wasm/.
 
 Phase 1 POC pipeline (docs/refactor-tairitsu-hikari-research.md §7):
-  1. cargo build -p _game2 --target wasm32-wasip2 --release
+  1. cargo build -p _game --target wasm32-wasip2 --release
   2. jco transpile the component into plugin/wasm/component-wrapper/
   3. vendor glue domain modules + wasi browser shims (from npm tarballs,
      unpacked location set via TAIRITSU_POC_NPM_VENDOR)
@@ -38,9 +38,9 @@ OUT = ROOT / "plugin" / "wasm"
 OUT_REL = "source/plugin/pokemon/wasm"
 OUT_REL_URL = "/" + OUT_REL
 
-# 组件构建产物（game2 被排除在根 workspace 之外，有独立的 target/）。
+# 组件构建产物（game 被排除在根 workspace 之外，有独立的 target/）。
 WASM_ARTIFACT = (
-    ROOT / "rust" / "game2" / "target" / "wasm32-wasip2" / "release" / "_game2.wasm"
+    ROOT / "rust" / "game" / "target" / "wasm32-wasip2" / "release" / "_game.wasm"
 )
 
 # glue/wasi 产物目录：glue 来自本地 tairitsu checkout 重编译后的 npm dist
@@ -125,7 +125,7 @@ WASI_VENDOR_URL = (
 )
 
 # 组件实际 import 的 tairitsu-browser 接口 → 覆盖它的 glue 域模块 + 函数清单。
-# 函数清单以 component-wrapper/_game2.js 顶部 import 语句为准（构建后核对）。
+# 函数清单以 component-wrapper/_game.js 顶部 import 语句为准（构建后核对）。
 INTERFACE_MAP = {
     "css-style-declaration": ("css", ["getPropertyValue", "setProperty"]),
     "document": ("dom", [
@@ -236,19 +236,19 @@ HANDLE_COUNTERS = [
 
 
 def cargo_build(skip: bool) -> Path:
-    # game2 被排除在根 workspace 之外（见根 Cargo.toml 的 exclude），
-    # 因此必须显式指定 manifest，产物落在 game2 自己的 target/ 下。
+    # game 被排除在根 workspace 之外（见根 Cargo.toml 的 exclude），
+    # 因此必须显式指定 manifest，产物落在 game 自己的 target/ 下。
     #
-    # cwd 必须是 game2 目录：cargo 只从「当前目录向上」读取 .cargo/config.toml，
-    # 在仓库根跑会拿到根 workspace 的配置，看不到 game2 的本地 [patch]
+    # cwd 必须是 game 目录：cargo 只从「当前目录向上」读取 .cargo/config.toml，
+    # 在仓库根跑会拿到根 workspace 的配置，看不到 game 的本地 [patch]
     # （指向 ../../celestia 工作副本），于是解析到 git rev 的 tairitsu/hikari。
-    manifest = ROOT / "rust" / "game2" / "Cargo.toml"
-    game2_dir = ROOT / "rust" / "game2"
+    manifest = ROOT / "rust" / "game" / "Cargo.toml"
+    game_dir = ROOT / "rust" / "game"
     wasm = WASM_ARTIFACT
     if skip and wasm.exists():
         print("[poc] skip cargo build")
         return wasm
-    # 固定参数列表：cargo build --manifest-path rust/game2/Cargo.toml
+    # 固定参数列表：cargo build --manifest-path rust/game/Cargo.toml
     #             --target wasm32-wasip2 --release
     result = subprocess.run(
         [
@@ -257,7 +257,7 @@ def cargo_build(skip: bool) -> Path:
             "--target", "wasm32-wasip2",
             "--release",
         ],
-        cwd=str(game2_dir),
+        cwd=str(game_dir),
         check=False,
         shell=False,
     )
@@ -270,11 +270,11 @@ def cargo_build(skip: bool) -> Path:
 
 def jco_transpile(wasm: Path) -> None:
     wrapper = OUT / "component-wrapper"
-    # component-wrapper/ 是多个组件共用的目录：admin2 / capprobe 也放在这里，
-    # 且后台默认就走 admin2。整目录 rmtree 会连带删掉它们的产物（构建完
-    # game2 后台就 404），所以只清理本次要重写的 _game2* 与 interfaces/。
+    # component-wrapper/ 是多个组件共用的目录：admin / capprobe 也放在这里，
+    # 且后台默认就走 admin。整目录 rmtree 会连带删掉它们的产物（构建完
+    # game 后台就 404），所以只清理本次要重写的 _game* 与 interfaces/。
     wrapper.mkdir(parents=True, exist_ok=True)
-    for stale in wrapper.glob("_game2*"):
+    for stale in wrapper.glob("_game*"):
         if stale.is_file():
             stale.unlink()
     interfaces = wrapper / "interfaces"
@@ -301,9 +301,9 @@ def bust_wrapper_cache(build_id: str) -> None:
     jco 产物 URL 固定，浏览器启发式缓存会让新 wasm 永远加载不到
     （POC 排查时最大的坑）。
     """
-    wrapper = OUT / 'component-wrapper' / '_game2.js'
+    wrapper = OUT / 'component-wrapper' / '_game.js'
     js = wrapper.read_text(encoding='utf-8')
-    js = js.replace('./_game2.core.wasm', './_game2.core.wasm?v=' + build_id)
+    js = js.replace('./_game.core.wasm', './_game.core.wasm?v=' + build_id)
     wrapper.write_text(js, encoding='utf-8')
 
 
@@ -331,8 +331,8 @@ def verify_imports() -> None:
     "does not provide an export named …"，整页起不来（上游 Rust 侧开始调用
     create-element-ns 时实测踩到）。
 
-    game2 / admin2 / capprobe 三份产物共用同一套 shim，所以三份都要对账：
-    后台外壳用 location.setHref 跳转那次，漏的正是 admin2 独有的一条导入。
+    game / admin / capprobe 三份产物共用同一套 shim，所以三份都要对账：
+    后台外壳用 location.setHref 跳转那次，漏的正是 admin 独有的一条导入。
     """
     wrappers = sorted((OUT / "component-wrapper").glob("_*.js"))
     if not wrappers:
@@ -728,7 +728,7 @@ def write_boot_assets() -> None:
   // 挂载点：#app 由 PHP 模板预置。组件自身会往 #app 里渲染第一层。
   window.__tairitsuBoot = function () {{
     return loadGlueCore().then(function () {{
-      return import(BASE + '/component-wrapper/_game2.js?b=' + BUILD_ID);
+      return import(BASE + '/component-wrapper/_game.js?b=' + BUILD_ID);
     }}).then(function (mod) {{
       globalThis.__setWasmExports(mod);
       var start = findStart(mod);
@@ -761,7 +761,7 @@ def write_boot_assets() -> None:
         "build_id": build_id,
         "base": OUT_REL_URL,
         "entry": f"{OUT_REL_URL}/boot.js?v={build_id}",
-        "component": f"{OUT_REL_URL}/component-wrapper/_game2.js?b={build_id}",
+        "component": f"{OUT_REL_URL}/component-wrapper/_game.js?b={build_id}",
         "interfaces": sorted(INTERFACE_MAP),
     }
     (OUT / "manifest.json").write_text(
@@ -796,7 +796,7 @@ body {{ margin: 0; background: #f7f9fa; font-family: "Noto Sans SC", system-ui, 
 const BUILD_ID = '__BUILD_ID__';
 // POC boot：静态 import 经 importmap 解析 glue/wasi，随后调用组件导出的 lifecycle.start。
 globalThis.__setWasmExports = globalThis.__setWasmExports || ((e) => {{ globalThis.__wasmExports = e; }});
-const mod = await import('./component-wrapper/_game2.js?b=' + BUILD_ID);
+const mod = await import('./component-wrapper/_game.js?b=' + BUILD_ID);
 
 globalThis.__setWasmExports(mod);
 
@@ -829,7 +829,7 @@ console.log('[poc] component started');
 </html>
 """
     # poc.html 的独立启动脚本里也写着构建戳占位符：不替换的话页面会按
-    # `_game2.js?b=__BUILD_ID__` 取模块，浏览器每轮都命中同一个陈旧缓存键。
+    # `_game.js?b=__BUILD_ID__` 取模块，浏览器每轮都命中同一个陈旧缓存键。
     html = html.replace("'__BUILD_ID__'", repr(build_id))
     (OUT / "poc.html").write_text(html, encoding="utf-8")
     print("[poc] wrote poc.html, boot.js, manifest.json")
@@ -867,12 +867,12 @@ def root_custom_properties(css: str) -> dict[str, str]:
 # hikari 容器里包着的旧版内容，和带着旧类名、观感全归 game.css 的 hikari 元素：根、它的
 # 后代，去掉（嵌套的）hikari 组件及其内容，都算宿主内容。根自己是不是 hikari 的元素
 # 不要紧——`_host_content_root` 只排除根里面带 hk- 类的后代，不排除根本身。
-#   - hikari `Modal` 的正文（`rust/game2/src/modal.rs`）；
+#   - hikari `Modal` 的正文（`rust/game/src/modal.rs`）；
 #   - 弹出菜单的菜单本体 `.popup-menu`，和承载它的 `Popover` 面板 `.popup-container`
-#     （`rust/game2/src/popup.rs`）：面板带着旧类名，hikari 的面板表在它上面什么都不画；
+#     （`rust/game/src/popup.rs`）：面板带着旧类名，hikari 的面板表在它上面什么都不画；
 #   - 悬浮提示 `.equipment-tooltip-inline` / `.shop-tile-tooltip` /
 #     `.battle-item-tooltip`，同样是 `Popover` 面板带旧类名
-#     （`rust/game2/src/hover_tip.rs`）。
+#     （`rust/game/src/hover_tip.rs`）。
 # 以后若用别的 hikari 容器组件（ThemeProvider 之类）包住旧版内容，往这里加一项：
 # 那类容器自己带 hk- 类，不加的话里面的旧内容会被当成 hikari 的（撤销层不撤它，
 # 令牌也是 hikari 的）。
@@ -898,7 +898,7 @@ def _host_content_root(root: str) -> str:
 
 
 # 带着旧类名、观感全归 game.css 的 hikari 元素本身（`Button` 的 `.hk-btn`、`Badge` 的
-# `.hk-badge.badge`，见 rust/game2/src/button.rs 与 badge.rs）：它和它的内容都算宿主内容。
+# `.hk-badge.badge`，见 rust/game/src/button.rs 与 badge.rs）：它和它的内容都算宿主内容。
 HOST_CONTENT_HIKARI = (".hk-btn", ".hk-badge.badge")
 
 
@@ -1048,15 +1048,15 @@ def token_restore_rule(game: dict[str, str], hikari: dict[str, str]) -> str:
 
 
 def compile_skin_css() -> None:
-    """编译 tairitsu 版专用皮肤 rust/game2/styles/main.scss → plugin/wasm/hikari.css。
+    """编译 tairitsu 版专用皮肤 rust/game/styles/main.scss → plugin/wasm/hikari.css。
 
     页面组件仍与 Dioxus 版共用 game.css；这份皮肤只放「hikari 标准件 → 旧版
     观感」的适配，由 v2 页面排在 game.css 之后加载。
 
     **还要带上 hikari 组件的样式表本身。** 早先这里只编皮肤，靠 game.css 里
-    的旧规则凑合——那时 game2 用到的 hikari 组件恰好都有旧样式兜着。换成上游
+    的旧规则凑合——那时 game 用到的 hikari 组件恰好都有旧样式兜着。换成上游
     `ToastStore` + `Toast` 之后，容器 `.hk-toast-container` 的定位规则只存在于
-    hikari 的总表里，所以这里复用 admin2 构建脚本的组装逻辑（同一份
+    hikari 的总表里，所以这里复用 admin 构建脚本的组装逻辑（同一份
     `hikari.scss` 基础层 + 全部 vue-mirror 组件表），把组件表接到皮肤前面。
 
     **组件表整表在 `@layer hikari` 里。** hikari 的表和 game.css 是两套体系，
@@ -1075,7 +1075,7 @@ def compile_skin_css() -> None:
     game.css 的值，由它们算出来的派生令牌也跟着坏掉。所以在 hikari 自己的元素上把
     hikari 的令牌整体重新声明——从编译产物里读出来，不手抄。
     """
-    # admin2 的构建脚本已经有一份「hikari 组件表怎么组装」的实现；直接借它，
+    # admin 的构建脚本已经有一份「hikari 组件表怎么组装」的实现；直接借它，
     # 免得两处各维护一遍清单。
     import importlib.util
 
@@ -1084,15 +1084,15 @@ def compile_skin_css() -> None:
     admin = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(admin)
 
-    source = ROOT / "rust" / "game2" / "styles" / "main.scss"
+    source = ROOT / "rust" / "game" / "styles" / "main.scss"
     output = OUT / "hikari.css"
     sass = shutil.which("sass")
     if not sass:
-        sys.exit("sass not found on PATH (needed for rust/game2/styles/main.scss)")
+        sys.exit("sass not found on PATH (needed for rust/game/styles/main.scss)")
     packages = admin.hikari_packages_dir()
     head = [
         line
-        for line in (ROOT / "rust" / "admin2" / "styles" / "hikari.scss")
+        for line in (ROOT / "rust" / "admin" / "styles" / "hikari.scss")
         .read_text(encoding="utf-8")
         .splitlines()
         if line.startswith("@use ") or line.startswith("@import ")

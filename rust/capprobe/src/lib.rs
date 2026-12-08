@@ -8,7 +8,7 @@
 //! 守护定时器 5s 兜底（测试挂死记 Fail(timeout) 后继续）。事件类测试
 //! 需要 CDP 侧派发（wasm 无法自发合成事件），探针渲染触发元素 + 计数
 //! 单元，由采集脚本点击/派发后读计数翻牌。状态用 ReactiveSignal，
-//! 渲染走 admin2/game2 同款 diff/patch 管线（顺带持续回归该管线）。
+//! 渲染走 admin/game 同款 diff/patch 管线（顺带持续回归该管线）。
 
 #[cfg(target_family = "wasm")]
 use anyhow::Result;
@@ -1480,7 +1480,7 @@ fn form_probe(state: &CapState) -> tairitsu_vdom::VNode {
 }
 
 // ---------------------------------------------------------------------------
-// 启动（与 admin2/game2 同款管线脚手架）
+// 启动（与 admin/game 同款管线脚手架）
 // ---------------------------------------------------------------------------
 
 #[cfg(target_family = "wasm")]

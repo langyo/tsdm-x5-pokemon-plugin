@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""构建 tairitsu 版管理后台（_admin2）到 plugin/wasm/。
+"""构建 tairitsu 版管理后台（_admin）到 plugin/wasm/。
 
 复用 build_tairitsu_poc.py 的 vendor/glue/shim 装配（同一份共享资产），
 只生成 admin 自己的组件产物与启动脚本：
 
-  1. cargo build -p _admin2 --target wasm32-wasip2 --release
-  2. jco transpile 到临时目录，仅拷贝 _admin2* 到 component-wrapper/
-     （与 _game2* 共存，互不覆盖）
+  1. cargo build -p _admin --target wasm32-wasip2 --release
+  2. jco transpile 到临时目录，仅拷贝 _admin* 到 component-wrapper/
+     （与 _game* 共存，互不覆盖）
   3. 写 admin-boot.js / admin-manifest.json（入口页 admin_v2.inc.php 用）
 
 用法与 poc 脚本一致：--skip-build / --skip-vendor。
@@ -36,9 +36,9 @@ OUT_REL = poc.OUT_REL
 OUT_REL_URL = poc.OUT_REL_URL
 INTERFACE_MAP = poc.INTERFACE_MAP
 
-ADMIN_DIR = ROOT / "rust" / "admin2"
-WASM_ARTIFACT = ADMIN_DIR / "target" / "wasm32-wasip2" / "release" / "_admin2.wasm"
-COMPONENT = "_admin2"
+ADMIN_DIR = ROOT / "rust" / "admin"
+WASM_ARTIFACT = ADMIN_DIR / "target" / "wasm32-wasip2" / "release" / "_admin.wasm"
+COMPONENT = "_admin"
 
 # hikari-components 的 styles/index.scss 里一行 vue-mirror 组件表导入。
 MIRROR_IMPORT_RE = re.compile(r"^\s*@import\s+'(\./vue-mirror/[^']+)'\s*;", re.MULTILINE)
@@ -68,7 +68,7 @@ def cargo_build(skip: bool) -> Path:
 
 
 def jco_transpile_admin(wasm: Path) -> None:
-    """转译到临时目录后只拷贝 _admin2*（component-wrapper 与 _game2 共存）。"""
+    """转译到临时目录后只拷贝 _admin*（component-wrapper 与 _game 共存）。"""
     wrapper = OUT / "component-wrapper"
     wrapper.mkdir(parents=True, exist_ok=True)
     npx = shutil.which("npx") or "npx.cmd"
@@ -99,7 +99,7 @@ def bust_wrapper_cache(build_id: str) -> None:
 
 
 # 导入对账用 poc 脚本的同一份（逐函数、三份产物全查，见其 verify_imports）：
-# admin2 独有的导入（如 location.setHref）以前不在接口级对账的视野里。
+# admin 独有的导入（如 location.setHref）以前不在接口级对账的视野里。
 
 
 def write_boot_assets(build_id: str) -> None:
@@ -114,8 +114,8 @@ def write_boot_assets(build_id: str) -> None:
         "由 scripts/publish/build_tairitsu_admin.py 生成（模板：boot.js）",
     )
     boot = boot.replace(
-        "import(BASE + '/component-wrapper/_game2.js?b=' + BUILD_ID)",
-        "import(BASE + '/component-wrapper/_admin2.js?b=' + BUILD_ID)",
+        "import(BASE + '/component-wrapper/_game.js?b=' + BUILD_ID)",
+        "import(BASE + '/component-wrapper/_admin.js?b=' + BUILD_ID)",
     )
     (OUT / "admin-boot.js").write_text(boot, encoding="utf-8")
 
@@ -132,7 +132,7 @@ def write_boot_assets(build_id: str) -> None:
 
 
 def compile_admin_css() -> None:
-    """编译 rust/admin2/styles/main.scss → plugin/wasm/admin.css。
+    """编译 rust/admin/styles/main.scss → plugin/wasm/admin.css。
 
     后台样式归前端：以前这段 CSS 内联在 admin_v2.inc.php 里，PHP 改样式、
     `<style>` 还直接落在论坛页面上。现在由这里产出，入口页只挂 `<link>`。
@@ -141,7 +141,7 @@ def compile_admin_css() -> None:
     output = OUT / "admin.css"
     sass = shutil.which("sass")
     if not sass:
-        sys.exit("sass not found on PATH (needed for rust/admin2/styles/main.scss)")
+        sys.exit("sass not found on PATH (needed for rust/admin/styles/main.scss)")
     result = subprocess.run(
         [sass, "--style=compressed", "--no-source-map", "--quiet", str(source), str(output)],
         check=False,
@@ -152,7 +152,7 @@ def compile_admin_css() -> None:
 
 
 def compile_dx_css() -> None:
-    """编译 rust/admin2/styles/fragments.scss → plugin/wasm/admin-dx.css。
+    """编译 rust/admin/styles/fragments.scss → plugin/wasm/admin-dx.css。
 
     fragments.scss 复用 Dioxus 后台的 SCSS partial（按钮 / 表格 / 吐司 / 表单字段 /
     弹窗 / 发放向导……），这些 partial 把作用域硬编码为 `#main`，而后台的挂载点
@@ -175,7 +175,7 @@ build on a machine that has styles-core/ (see .gitignore)"
         return
     sass = shutil.which("sass")
     if not sass:
-        sys.exit("sass not found on PATH (needed for rust/admin2/styles/fragments.scss)")
+        sys.exit("sass not found on PATH (needed for rust/admin/styles/fragments.scss)")
     with tempfile.TemporaryDirectory() as td:
         compiled = Path(td) / "admin-dx.css"
         result = subprocess.run(
@@ -240,7 +240,7 @@ def compile_hikari_css() -> None:
     后台整壳用 hikari 标准件（AdminShell / AdminHeader / NavSidebar / Modal …），
     组件样式不再手写皮肤。入口分两段：
 
-    - 头部：rust/admin2/styles/hikari.scss 里的静态 @use（Vue 侧的规范基础层）；
+    - 头部：rust/admin/styles/hikari.scss 里的静态 @use（Vue 侧的规范基础层）；
     - 尾部：hikari 的全部 vue-mirror 组件表（见 hikari_mirror_imports）。
 
     有意不走 hikari-components 自己的 styles/index.scss 整表——那张表还带着
@@ -251,7 +251,7 @@ def compile_hikari_css() -> None:
     output = OUT / "admin-hikari.css"
     sass = shutil.which("sass")
     if not sass:
-        sys.exit("sass not found on PATH (needed for rust/admin2/styles/hikari.scss)")
+        sys.exit("sass not found on PATH (needed for rust/admin/styles/hikari.scss)")
     packages = hikari_packages_dir()
     # 只取入口里的 @use / @import 行；注释留在源文件里给读的人。
     head = [

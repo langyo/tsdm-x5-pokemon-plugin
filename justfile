@@ -90,7 +90,7 @@ rebuild:
 test-php:
     @python3 scripts/test/run.py
 
-# Rebuild the tairitsu components (game2 / admin2 / capprobe) into plugin/wasm.
+# Rebuild the tairitsu components (game / admin / capprobe) into plugin/wasm.
 build-wasm *ARGS='':
     @python3 scripts/publish/build.py --build-wasm {{ARGS}}
 
