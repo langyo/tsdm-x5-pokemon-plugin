@@ -102,6 +102,10 @@ jobs:
     # package this job installs; 24.04 still ships it.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    needs: tairitsu
+    # !cancelled(): run the contracts even when the tairitsu job's browser
+    # suites fail — the wasm artifact is uploaded right after the build.
+    if: ${{ !cancelled() }}
     permissions:
       contents: read
     services:
@@ -122,6 +126,11 @@ jobs:
       TSDM_API_CONTRACT_FIXTURES: ${{ github.workspace }}/target/api-contract-fixtures.json
     steps:
       - uses: actions/checkout@v7
+      - name: Download the assembled plugin/wasm
+        uses: actions/download-artifact@v6
+        with:
+          name: plugin-wasm
+          path: plugin/wasm
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
@@ -177,35 +186,6 @@ jobs:
           path: scripts/browser/artifacts/live-player/
           retention-days: 7
 
-  # The committed plugin/wasm bundles (as opposed to the fresh build the
-  # tairitsu job tests): a stale or half-committed bundle shows up here.
-  game-browser:
-    name: Game and admin browser regressions on shipped bundles
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v6
-        with:
-          node-version: '22'
-          cache: npm
-          cache-dependency-path: scripts/browser/package-lock.json
-      - name: Install browser test dependencies
-        working-directory: scripts/browser
-        run: npm ci && npx playwright install --with-deps chromium
-      - name: Test the shipped frontend bundles
-        working-directory: scripts/browser
-        run: npm run test:tairitsu
-      - name: Save browser diagnostics
-        if: failure()
-        uses: actions/upload-artifact@v6
-        with:
-          name: game-browser-failure
-          path: scripts/browser/artifacts/
-          retention-days: 7
-
   tairitsu:
     name: tairitsu components (wasm32-wasip2) lint, build, smoke and browser regression suites
     runs-on: ubuntu-latest
@@ -258,16 +238,25 @@ jobs:
           cargo clippy --manifest-path rust/admin/Cargo.toml --target wasm32-wasip2 -- -D warnings
           cargo clippy --manifest-path rust/capprobe/Cargo.toml --target wasm32-wasip2 -- -D warnings
 
-      # The vendored glue and wasi shim in plugin/wasm/ are tracked, so the
-      # build scripts re-assemble the shims and boot files around them.
-      # styles-core/ (the shared SCSS variables) is maintainer-only, so the
-      # build keeps the committed admin-dx.css instead of recompiling it.
+      # plugin/wasm/ is an output directory (gitignored): the build assembles
+      # the three components, boot scripts and compiled CSS into it from
+      # rust/{game,admin,capprobe} plus the vendored glue/ and wasi/ trees —
+      # --skip-vendor reuses those, so no npm glue build is needed here.
+      # styles-core/ is committed source, so fragments.scss compiles everywhere.
       - name: Build the three tairitsu components and assemble plugin/wasm
         run: |
           python scripts/publish/build_tairitsu_poc.py --skip-vendor
           python scripts/publish/build_tairitsu_admin.py --skip-vendor
           python scripts/publish/build_tairitsu_cap.py --skip-vendor
 
+      # The assembled output is an artifact, not committed content: the
+      # database-contracts job consumes it for the live game-WASM run.
+      - name: Upload the assembled plugin/wasm
+        uses: actions/upload-artifact@v6
+        with:
+          name: plugin-wasm
+          path: plugin/wasm/
+          retention-days: 7
       - name: Install Chromium
         working-directory: scripts/browser
         run: |

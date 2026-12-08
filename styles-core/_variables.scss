@@ -1,0 +1,244 @@
+// =============================================================================
+// TSDM Pokemon Plugin - Design Variables
+// 基于设计稿像素分析
+// =============================================================================
+
+// --- 主色 (设计稿 header 天蓝色) ---
+$color-primary: #5cb8e6;
+$color-primary-light: #8ed1f0;
+$color-primary-lighter: #d4eef9;
+$color-primary-dark: #3a9fd4;
+$color-primary-hover: #4aa8d8;
+
+// --- 主色渐变 ---
+$color-primary-gradient: linear-gradient(135deg, #8ed1f0, #5cb8e6);
+
+// --- 辅助色 ---
+$color-secondary: #f5a623;
+$color-secondary-dark: #e5930a;
+$color-accent: #43cf7c;
+$color-accent-dark: #2fba68;
+$color-danger: #e74c3c;
+$color-danger-light: #f5a9a9;
+$color-danger-dark: #df2e1b;
+$color-success: #43cf7c;
+$color-success-light: #a8e6c1;
+$color-info: #2a82e4;
+$color-warning: #f8d030;
+$color-orange-link: #e68a00;
+
+// --- 灰度 ---
+$color-white: #ffffff;
+$color-gray-50: #f8f9fa;
+$color-gray-100: #f2f4f5;
+$color-gray-200: #e7e7e7;
+$color-gray-300: #dee2e6;
+$color-gray-400: #ced4da;
+$color-gray-500: #adb5bd;
+$color-gray-600: #6c757d;
+$color-gray-700: #495057;
+$color-gray-800: #343a40;
+$color-gray-900: #212529;
+$color-black: #000000;
+
+// --- 宝可梦属性颜色 ---
+$type-normal: #A8A77A;
+$type-fire: #EE8130;
+$type-water: #6390F0;
+$type-electric: #F7D02C;
+$type-grass: #7AC74C;
+$type-ice: #96D9D6;
+$type-fighting: #C22E28;
+$type-poison: #A33EA1;
+$type-ground: #E2BF65;
+$type-flying: #A98FF3;
+$type-psychic: #F95587;
+$type-bug: #A6B91A;
+$type-rock: #B6A136;
+$type-ghost: #735797;
+$type-dragon: #6F35FC;
+$type-dark: #705746;
+$type-steel: #B7B7CE;
+$type-fairy: #D685AD;
+
+// --- 字体 (Bilibili 风格字体族) ---
+$font-family-base: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans CN', 'Microsoft YaHei', 'WenQuanYi Micro Hei', sans-serif;
+$font-family-title: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica, Arial, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans CJK SC', 'Source Han Sans CN', 'Microsoft YaHei', 'WenQuanYi Micro Hei', sans-serif;
+$font-size-xs: 12px;
+$font-size-sm: 13px;
+$font-size-base: 14px;
+$font-size-lg: 16px;
+$font-size-xl: 18px;
+$font-size-2xl: 20px;
+$font-size-3xl: 24px;
+$font-size-4xl: 32px;
+
+// --- 间距 ---
+$spacing-xs: 4px;
+$spacing-sm: 8px;
+$spacing-md: 12px;
+$spacing-base: 16px;
+$spacing-lg: 20px;
+$spacing-xl: 24px;
+$spacing-2xl: 32px;
+$spacing-3xl: 48px;
+
+// --- 圆角 ---
+$radius-xs: 2px;
+$radius-sm: 4px;
+$radius-base: 6px;
+$radius-md: 8px;
+$radius-lg: 12px;
+$radius-xl: 16px;
+$radius-round: 50%;
+
+// --- 阴影 ---
+$shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.06);
+$shadow-base: 0 2px 6px rgba(0, 0, 0, 0.08);
+$shadow-md: 0 4px 12px rgba(0, 0, 0, 0.1);
+$shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.12);
+$shadow-card: 0 2px 8px rgba(0, 0, 0, 0.06);
+
+// --- 过渡 ---
+$transition-fast: 150ms ease;
+$transition-base: 200ms ease;
+$transition-slow: 300ms ease;
+
+// =============================================================================
+// Z-Index 层级系统
+// 统一管理所有元素的堆叠顺序，避免覆盖问题
+//
+// 层级规则：
+// - 层级之间保持足够间隔，便于未来扩展
+// - 避免在容器元素上设置z-index，除非确实需要创建层叠上下文
+// - tooltip等浮动元素需要能够"逃出"父容器的层叠上下文
+// =============================================================================
+
+// Z-Index 层级常量（用于CSS变量输出）
+$z-default: 0;           // 默认层
+$z-dock: 100;            // 停靠栏、底部状态栏
+$z-sticky-header: 200;   // 粘性表头
+$z-fab: 300;             // 浮动操作按钮
+$z-button-active: 400;   // 激活/hover状态的按钮
+$z-dropdown: 500;        // 下拉菜单
+$z-filter-modal: 600;    // 筛选弹出层
+$z-tooltip: 700;         // 提示框
+$z-modal: 1000;          // 模态框
+$z-overlay: 2000;        // 全屏加载覆盖
+$z-toast: 3000;          // 全局通知消息
+
+// --- 布局 —— 设计稿 ~70%+~28% 两栏 ---
+$layout-max-width: 1200px;
+$layout-content-width: 72%;
+$layout-sidebar-width: 26%;
+$layout-header-height: 64px;
+
+// =============================================================================
+// CSS Custom Properties (CSS Variables) Output
+// 用于运行时动态访问和主题切换
+// =============================================================================
+:root {
+  // --- 主色 ---
+  --color-primary: #{$color-primary-gradient};
+  --color-primary-base: #{$color-primary};
+  --color-primary-light: #{$color-primary-light};
+  --color-primary-lighter: #{$color-primary-lighter};
+  --color-primary-dark: #{$color-primary-dark};
+  --color-primary-hover: #{$color-primary-hover};
+  --color-primary-bg: #{$color-primary-lighter};
+
+  // --- 辅助色 ---
+  --color-secondary: #{$color-secondary};
+  --color-secondary-dark: #{$color-secondary-dark};
+  --color-accent: #{$color-accent};
+  --color-accent-dark: #{$color-accent-dark};
+  --color-danger: #{$color-danger};
+  --color-danger-dark: #{$color-danger-dark};
+  --color-warning: #{$color-warning};
+  --color-info: #{$color-info};
+
+  // --- 文字颜色 ---
+  --color-text-primary: #{$color-gray-900};
+  --color-text-secondary: #{$color-gray-800};
+  --color-text-muted: #{$color-gray-600};
+  --color-text-hint: #{$color-gray-500};
+  --color-text-white: #{$color-white};
+
+  // --- 背景颜色 ---
+  --color-bg-primary: #{$color-white};
+  --color-bg-secondary: #{$color-gray-50};
+  --color-bg-tertiary: #{$color-gray-100};
+  --color-bg-overlay: rgba(0, 0, 0, 0.5);
+
+  // --- 边框颜色 ---
+  --color-border: #{$color-gray-200};
+  --color-border-light: #{$color-gray-300};
+  --color-border-lighter: #{$color-gray-400};
+
+  // --- 状态颜色 ---
+  --color-success-bg: #f0fdf4;
+  --color-success-text: #166534;
+  --color-success-border: #bbf7d0;
+  --color-error-bg: #fef2f2;
+  --color-error-text: #dc2626;
+  --color-error-border: #fecaca;
+
+  // --- HP/EXP 渐变 ---
+  --color-hp-high: linear-gradient(90deg, #43cf7c, #2ecc71);
+  --color-hp-mid: linear-gradient(90deg, #f1c40f, #e67e22);
+  --color-hp-low: linear-gradient(90deg, #e74c3c, #c0392b);
+  --color-exp: linear-gradient(90deg, #3498db, #2980b9);
+
+  // --- 特殊效果 ---
+  --color-gold-medal: linear-gradient(135deg, #fbbf24, #f59e0b);
+
+  // --- 战斗场景 ---
+  --color-battle-scene-bg: linear-gradient(180deg, #87CEEB 0%, #98FB98 100%);
+
+  // --- 宝可梦状态背景 ---
+  --color-pokemon-healthy: linear-gradient(135deg, #f8fff8 0%, #e8ffe8 100%);
+  --color-pokemon-warning: linear-gradient(135deg, #fffbf0 0%, #fff8e8 100%);
+  --color-pokemon-danger: linear-gradient(135deg, #fff0f0 0%, #ffe8e8 100%);
+  --color-pokemon-critical: linear-gradient(135deg, #ffe0e0 0%, #ffd0d0 100%);
+  --color-pokemon-critical-border: #ff9999;
+
+  // --- 阴影 ---
+  --shadow-sm: #{$shadow-sm};
+  --shadow-md: #{$shadow-card};
+  --shadow-lg: #{$shadow-md};
+  --shadow-xl: #{$shadow-lg};
+
+  // --- Z-Index 层级 ---
+  --z-default: #{$z-default};
+  --z-dock: #{$z-dock};
+  --z-sticky-header: #{$z-sticky-header};
+  --z-fab: #{$z-fab};
+  --z-button-active: #{$z-button-active};
+  --z-dropdown: #{$z-dropdown};
+  --z-filter-modal: #{$z-filter-modal};
+  --z-tooltip: #{$z-tooltip};
+  --z-modal: #{$z-modal};
+  --z-overlay: #{$z-overlay};
+  --z-toast: #{$z-toast};
+
+  // --- 辅助变量 ---
+  --color-text-secondary-alt: #{$color-gray-700};
+  --color-bg-pokemon-storage: #{$color-white};
+  --color-border-pokemon-slot: #e0e0e0;
+  --color-text-pokemon-level: #666;
+  --color-bg-hp-bar: #e9ecef;
+  --color-text-hp-bar: #999;
+  --color-bg-context-menu: #{$color-white};
+  --color-border-context-menu: #eee;
+  --color-bg-context-menu-hover: #f5f5f5;
+  --color-text-context-menu: #333;
+  --color-text-context-menu-release: #dc3545;
+  --color-bg-context-menu-release-hover: #fff5f5;
+  --color-bg-toast-success: #d4edda;
+  --color-text-toast-success: #155724;
+  --color-border-toast-success: #c3e6cb;
+  --color-bg-toast-error: #f8d7da;
+  --color-text-toast-error: #721c24;
+  --color-border-toast-error: #f5c6cb;
+  --color-text-medal: #78350f;
+}

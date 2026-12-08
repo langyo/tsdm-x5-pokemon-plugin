@@ -1143,3 +1143,28 @@ Dioxus 版注入的字节一致。新增 `rust/admin2/src/lucide.rs`：`LucideIc
    这是 wasm component 世界的一个真实缺口，值得上游补 `crypto-get-random-values`。
 1. hikari 的 Modal 遮罩是面板的**兄弟**节点而非父节点，`.modal-overlay` 不能直接
    套（game.css 的 `z-index:1000` 会盖住面板）；用例只断言其数量为 0。
+
+#### 编译产物出库：plugin/wasm 停止入库，styles-core 入库（2026-12-08）
+
+用户指出 `.js / .mjs / .css` 这类编译产物不该出现在仓库提交里。处置：
+
+- **`plugin/wasm/` 整目录出库**（`git rm -r --cached` + 根 .gitignore 忽略），磁盘上
+  路径不变——dev 栈的容器挂载、打包白名单（build.py 的 DEV_WASM_NAMES 早已排除
+  `.gitignore`）和浏览器套件都指着它，变的只是"不再跟踪"。目录里唯一的非产物文件
+  （手写的 `plugin/wasm/.gitignore`）随之删除，整目录忽略后它没有意义。
+- **`styles-core/_variables.scss` 入库**（8.3KB 设计令牌，此前 gitignore、只在维护机
+  存在）。这是"产物被迫入库"的根源：CI 没有 styles-core 就编译不了
+  `fragments.scss`，只能沿用已提交的 `admin-dx.css`。设计令牌是**源码**，入库后
+  任何检出都能全量编译；`build_tairitsu_admin.py` 里"styles-core 缺失 → 沿用已提交
+  产物"的回退随之删除（缺失即报错）。
+- **CI 的 `game-browser` job（shipped bundles）删除**。它存在的唯一理由是测试
+  "已提交的产物"（抓忘重建/忘提交）；产物出库后没有 shipped bundle，`tairitsu`
+  job 的新构建套件全覆盖。组装出的 `plugin/wasm` 改以 **artifact 交接**给
+  database-contracts job（它的活栈游戏回归需要产物）：构建完即上传，
+  `needs + !cancelled()` 让套件失败也不截断契约测试。
+- 开发者新克隆后需要先构建（`python scripts/publish/build_tairitsu_poc.py` 等）
+  才有 `plugin/wasm/`；game.inc.php 对 boot.js 缺失早有"请先运行构建"的提示。
+
+教训延续：**"哪些文件该入库"看的是它是不是源码，不是它会不会变**。styles-core
+之前被忽略是因为"共享、会漂移"，但这恰恰逼着仓库提交编译产物并维护
+shipped-bundle 测试——两件更贵的事。令牌入库、产物出库，依赖方向才正确。

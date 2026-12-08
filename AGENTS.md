@@ -218,7 +218,7 @@ Three workflows exist:
 - `ci.yml` — the **basic gate**: markdown format check, PHP syntax + static
   tests, Rust fmt/clippy/test, WASM build with Playwright browser regressions,
   and MariaDB-backed database-contract checks (live PHP routes decoded by the
-  Rust models, plus shipped-bundle browser regressions). Triggers: `pull_request`
+  Rust models, plus browser regression suites against the freshly built bundles). Triggers: `pull_request`
   types `[opened, reopened, ready_for_review]`, `push` to `master`
   (post-merge verification), and manual `workflow_dispatch`. PR-push rebuilds
   are intentionally NOT triggered (PR numbers and minutes are finite); use

@@ -53,9 +53,6 @@ scripts/backup/
 dist/
 
 # === 本地私有目录（不入库） ===
-# styles-core/: 共享设计变量, 供 rust/{game,admin}/styles 的 SCSS 编译使用;
-#   模板参考 tsdm-pokemon-plugin 仓库的 dev/styles-core/_variables.scss
-styles-core/
 # Mimosa 安全插件的工作状态与本地安全策略
 .mimosa/
 
@@ -63,3 +60,21 @@ styles-core/
 rust/game/.cargo/
 rust/admin/.cargo/
 rust/capprobe/.cargo/
+
+# === Build outputs ===
+# plugin/wasm/ is assembled by scripts/publish/build_tairitsu_*.py from
+# rust/{game,admin,capprobe,utils} + styles-core: compiled components, jco glue,
+# generated boot scripts and compiled CSS. It is an output directory, not source;
+# build before the dev stack or the browser suites (see AGENTS.md).
+plugin/wasm/*
+# game.css is hand-maintained source (the game page loads it, and the poc
+# build reads its :root tokens for the hikari layering) — keep it tracked.
+!plugin/wasm/game.css
+# glue/ and wasi/ are vendored third-party outputs (the tairitsu npm glue at
+# the locked rev + the wasi browser shims); they change only on a rev bump
+# and CI reuses them via --skip-vendor. component-wrapper/, shims/, the boot
+# scripts, manifests and compiled CSS are our own outputs and stay ignored.
+!plugin/wasm/glue
+!plugin/wasm/glue/**
+!plugin/wasm/wasi
+!plugin/wasm/wasi/**
