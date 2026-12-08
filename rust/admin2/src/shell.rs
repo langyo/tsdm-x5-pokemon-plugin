@@ -141,6 +141,8 @@ fn menu_row(
     on_pick: impl Fn() + 'static,
 ) -> VNode {
     rsx! {
+        // hikari Menu 的行节点就是 button.hk-menu-row（Vue 的 HkMenuItem 同款 DOM），
+        // 不是自搓按钮：外观由 hikari 的 menu 表给。
         button {
             "type": "button",
             class: "hk-menu-row",

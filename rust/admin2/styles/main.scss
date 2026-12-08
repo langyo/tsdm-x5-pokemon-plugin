@@ -383,22 +383,10 @@ html {
     &:hover { color: #333; }
   }
   // 弹窗壳是 hikari Modal（hk::action_modal）。内置 ✕ 的无障碍名是英文 "Close"
-  // （i18n 键在 tairitsu 下查不到），后台自己画了中文「关闭」放进 header_actions，
-  // 内置的那个藏掉；遮罩点击仍由 hikari 的 closable 响应。
+  // （i18n 键在 tairitsu 下查不到），后台自己放了一个中文「关闭」的 hikari
+  // IconButton 在 header_actions，内置的那个藏掉；遮罩点击仍由 hikari 的
+  // closable 响应。
   .hk-modal-close.hk-window-close { display: none; }
-  .adm-modal-close {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 28px;
-    height: 28px;
-    border: 0;
-    border-radius: 6px;
-    background: transparent;
-    color: rgb(var(--color-text-secondary));
-    cursor: pointer;
-    &:hover { background: rgb(var(--color-background-secondary)); color: rgb(var(--color-text)); }
-  }
   .adm-modal-body { display: flex; flex-direction: column; gap: 12px; }
 
   // 向导步骤条（hk::step_indicator）：hikari Stepper 画数字 + 连接线，标题在

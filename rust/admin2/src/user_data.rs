@@ -2080,12 +2080,8 @@ fn readonly_picked(
         div { class: "admin-grant-selected admin-grant-selected--readonly",
             span { class: "admin-grant-selected__label", "{label}" }
             span { class: "admin-grant-selected__name", "{picked}" }
-            button {
-                class: "admin-btn-link",
-                "type": "button",
-                onclick: move |_: tairitsu_vdom::MouseEvent| on_reselect(),
-                "重新选择"
-            }
+            // 「重新选择」是 hikari Ghost Button（小号）——hikari 的 Link 是纯 <a>，没有回调。
+            {hk::btn("重新选择", "hk-btn--text", false, None, on_reselect)}
         }
     }
 }
