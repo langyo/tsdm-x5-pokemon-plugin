@@ -1,5 +1,5 @@
 // shim for tairitsu-browser:full/media-query-list
-import { INTERFACES } from '../glue/html/index.js?v=1796722171';
+import { INTERFACES } from '../glue/html/index.js?v=1796728190';
 const obj = INTERFACES['@tairitsu-glue/media-query-list'];
 export const addListener = obj.addListener;
 export const getMatches = obj.getMatches;
