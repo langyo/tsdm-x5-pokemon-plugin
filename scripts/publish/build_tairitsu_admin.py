@@ -159,20 +159,16 @@ def compile_dx_css() -> None:
     是 `#app`：编译后把 `#main` 改写成 `#app` 再落盘。selector 里不会出现
     别的 `#main` 用法（partial 只写 `#main .xxx`），整串替换即安全。
 
-    partial `@use` 的 styles-core/ 只在维护机上存在（见仓库根 .gitignore），
-    所以产物在维护机上编译并提交；目录缺失（CI）时沿用已提交的产物，不中断
-    构建——与 Dioxus 版的 admin.css 同一套约定。
+    partial `@use` 的 styles-core/_variables.scss 是仓库内的源文件（设计令牌），
+    所以任何检出上都能直接编译——plugin/wasm/ 下的产物不入库（见仓库根 .gitignore）。
     """
     source = ADMIN_DIR / "styles" / "fragments.scss"
     output = OUT / "admin-dx.css"
     if not (ROOT / "styles-core").is_dir():
-        if not output.exists():
-            sys.exit(
-                "styles-core/ is absent and plugin/wasm/admin-dx.css is missing: \
-build on a machine that has styles-core/ (see .gitignore)"
-            )
-        print("[admin] styles-core/ absent: keeping the committed admin-dx.css")
-        return
+        sys.exit(
+            "styles-core/ is missing: it is committed source (design tokens),\
+ needed to compile fragments.scss"
+        )
     sass = shutil.which("sass")
     if not sass:
         sys.exit("sass not found on PATH (needed for rust/admin/styles/fragments.scss)")
