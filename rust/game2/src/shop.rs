@@ -373,7 +373,7 @@ fn ShopCard(state: Box<ShopState>, app: Box<AppState>) -> VNode {
                     ..vec![crate::battle::battle_disabled_overlay("战斗中无法使用商店")]
                 }
                 div { class: "shop-card-header",
-                    Icon { name: Some(IconName::Shoppingcart), size: Some(18), class: Some("header-icon".to_string()) }
+                    {Icon(IconProps { name: Some(IconName::Shoppingcart), size: Some(18), class: Some("header-icon".to_string()) })}
                     span { "道具商店" }
                 }
                 div { class: "shop-card-body",
@@ -543,7 +543,7 @@ fn FilterPopover(state: Box<ShopState>) -> VNode {
                     { crate::button::hooked(tairitsu_macros::rsx! { Button {
                         class: ("shop-filter-clear").to_string(),
                         onclick: crate::button::click(move || reload_from_filter(&clear_state, "")),
-                        Icon { name: Some(IconName::X), size: Some(12), class: Some("lucide-icon".to_string()) }
+                        {Icon(IconProps { name: Some(IconName::X), size: Some(12), class: Some("lucide-icon".to_string()) })}
                                         } }, [
                         ("id", "shop-filter-clear".to_string()),
                         ("type", "button".to_string()),
@@ -687,7 +687,7 @@ fn ItemTile(state: Box<ShopState>, app: Box<AppState>, item: ShopItem) -> VNode 
             }
             div { class: "shop-tile-foot",
                 div { class: "item-price",
-                    Icon { name: Some(IconName::Coins), size: Some(12), class: Some("price-icon".to_string()) }
+                    {Icon(IconProps { name: Some(IconName::Coins), size: Some(12), class: Some("price-icon".to_string()) })}
                     span { class: "price-value", "{price}" }
                 }
                 Button {
@@ -822,7 +822,7 @@ fn PetTile(state: Box<ShopState>, app: Box<AppState>, pet: ShopPet) -> VNode {
             div { class: "shop-tile-meta", ..meta_badges }
             div { class: "shop-tile-foot",
                 div { class: "item-price",
-                    Icon { name: Some(IconName::Coins), size: Some(12), class: Some("price-icon".to_string()) }
+                    {Icon(IconProps { name: Some(IconName::Coins), size: Some(12), class: Some("price-icon".to_string()) })}
                     span { class: "price-value", "{price}" }
                 }
                 Button {
@@ -920,7 +920,7 @@ fn Paginator(state: Box<ShopState>) -> VNode {
                 onclick: crate::button::click(move || {
                     goto_page(&prev_state, prev_state.page.get().saturating_sub(1).max(1))
                 }),
-                Icon { name: Some(IconName::ChevronLeft), size: Some(14), class: Some("lucide-icon".to_string()) }
+                {Icon(IconProps { name: Some(IconName::ChevronLeft), size: Some(14), class: Some("lucide-icon".to_string()) })}
                         }
             for i in 0..entries.len() {
                 {
@@ -950,7 +950,7 @@ fn Paginator(state: Box<ShopState>) -> VNode {
                 disabled: current >= total,
                 aria_label: Some("下一页".to_string()),
                 onclick: crate::button::click(move || goto_page(&next_state, next_state.page.get() + 1)),
-                Icon { name: Some(IconName::ChevronRight), size: Some(14), class: Some("lucide-icon".to_string()) }
+                {Icon(IconProps { name: Some(IconName::ChevronRight), size: Some(14), class: Some("lucide-icon".to_string()) })}
                         }
         }
     }
