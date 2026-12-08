@@ -23,11 +23,12 @@ use hikari_components::feedback::popover::{
 };
 use hikari_components::{
     AdminTablePage, AdminTablePageProps, Alert, AlertProps, AlertVariant, Button, ButtonProps,
-    ButtonSize, ButtonVariant, Card, CardProps, FormField, FormFieldProps, Input, InputProps,
-    LoadingVeil, LoadingVeilProps, Modal, ModalProps, PageHeader, PageHeaderProps, RadioDirection,
-    RadioGroup, RadioGroupProps, RadioOption, SectionCard, SectionCardProps, Select, SelectOption,
-    SelectProps, Spinner, SpinnerProps, Stepper, StepperDirection, StepperProps, Switch,
-    SwitchProps, Textarea, TextareaProps,
+    ButtonSize, ButtonVariant, Card, CardProps, FormField, FormFieldProps, IconButton,
+    IconButtonProps, IconButtonSize, IconButtonVariant, Input, InputProps, LoadingVeil,
+    LoadingVeilProps, Modal, ModalProps, PageHeader, PageHeaderProps, RadioDirection, RadioGroup,
+    RadioGroupProps, RadioOption, SectionCard, SectionCardProps, Select, SelectOption, SelectProps,
+    Spinner, SpinnerProps, Stepper, StepperDirection, StepperProps, Switch, SwitchProps, Textarea,
+    TextareaProps,
 };
 use tairitsu_macros::rsx;
 use tairitsu_vdom::{EventHandler, VNode, VText};
@@ -141,6 +142,66 @@ pub fn btn_labeled(
         disabled,
         children: VNode::Text(VText::new(label)),
         onclick: Some(event_handler(Rc::new(run))),
+        attrs,
+        ..Default::default()
+    })
+}
+
+/// 带 lucide 字形的 hikari `IconButton`。
+///
+/// hikari 的 `icon` 属性只收 MDI，而后台图标统一走 lucide（见 `crate::lucide`），
+/// 所以字形走 `children` 默认槽。`class` 非空时叠在 hikari 的尺寸 / 变体类之后；
+/// 点击不冒泡（它们是行 / 卡片内部的动作）。
+pub fn icon_button_lucide(
+    icon: LucideIcon,
+    aria_label: &str,
+    variant: IconButtonVariant,
+    size: IconButtonSize,
+    class: &str,
+    title: Option<String>,
+    run: Rc<dyn Fn()>,
+) -> VNode {
+    IconButton(IconButtonProps {
+        variant,
+        size,
+        class: class.to_string(),
+        aria_label: Some(aria_label.to_string()),
+        title,
+        children: crate::lucide::lucide(icon, size.glyph_px(), ""),
+        onclick: Some(EventHandler::new(
+            move |event: tairitsu_vdom::MouseEvent| {
+                event.stop_propagation();
+                run();
+            },
+        )),
+        ..Default::default()
+    })
+}
+
+/// 同 [`btn_labeled`]，但点击不冒泡（表格行自己也有 onclick 时用）。
+pub fn btn_labeled_stop(
+    label: &str,
+    aria_label: &str,
+    variant: ButtonVariant,
+    disabled: bool,
+    testid: Option<&str>,
+    run: impl Fn() + 'static,
+) -> VNode {
+    let mut attrs = vec![("aria-label".to_string(), aria_label.to_string())];
+    if let Some(id) = testid {
+        attrs.push(("data-testid".to_string(), id.to_string()));
+    }
+    Button(ButtonProps {
+        variant,
+        size: ButtonSize::Sm,
+        disabled,
+        children: VNode::Text(VText::new(label)),
+        onclick: Some(EventHandler::new(
+            move |event: tairitsu_vdom::MouseEvent| {
+                event.stop_propagation();
+                run();
+            },
+        )),
         attrs,
         ..Default::default()
     })
@@ -388,6 +449,7 @@ pub fn anchored_menu(anchor: MenuAnchor, actions: Vec<HkAction>, class: &str) ->
                 }
             });
             rsx! {
+                // 同上：hikari Menu 的行节点。
                 button {
                     "type": "button",
                     class: "hk-menu-row",
@@ -623,14 +685,18 @@ pub fn action_modal(title: &str, wide: bool, on_close: Rc<dyn Fn()>, body: VNode
         } else {
             "36rem".to_string()
         },
+        // 中文「关闭」是 hikari IconButton + lucide 字形（IconButton 的 icon 属性
+        // 只收 MDI，后台图标统一走 lucide，所以字形走 children 默认槽）。
         header_actions: Some(rsx! {
-            button {
-                class: "adm-modal-close",
-                "type": "button",
-                "aria-label": "关闭",
-                onclick: move |_: tairitsu_vdom::MouseEvent| close_x(),
-                {crate::lucide::lucide(LucideIcon::X, 16, "")}
-            }
+            {icon_button_lucide(
+                LucideIcon::X,
+                "关闭",
+                IconButtonVariant::Ghost,
+                IconButtonSize::S24,
+                "",
+                None,
+                Rc::new(move || close_x()),
+            )}
         }),
         children: body,
         ..Default::default()
@@ -753,26 +819,25 @@ fn toast_item(toast: AdminToast) -> VNode {
             onclick: move |_: tairitsu_vdom::MouseEvent| crate::state::hide_toast(id),
             span { class: "admin-toast__message", "{message}" }
             if is_error {
-                button {
-                    class: "admin-toast__copy",
-                    "type": "button",
-                    title: "复制错误信息",
-                    onclick: move |event: tairitsu_vdom::MouseEvent| {
-                        event.stop_propagation();
-                        copy_to_clipboard(&message_for_copy);
-                    },
-                    {crate::lucide::lucide(LucideIcon::Copy, 14, "admin-icon admin-icon--sm")}
-                }
+                {icon_button_lucide(
+                    LucideIcon::Copy,
+                    "复制错误信息",
+                    IconButtonVariant::Ghost,
+                    IconButtonSize::S24,
+                    "",
+                    Some("复制错误信息".to_string()),
+                    Rc::new(move || copy_to_clipboard(&message_for_copy)),
+                )}
             }
-            button {
-                class: "admin-toast__close",
-                "type": "button",
-                onclick: move |event: tairitsu_vdom::MouseEvent| {
-                    event.stop_propagation();
-                    crate::state::hide_toast(id);
-                },
-                {crate::lucide::lucide(LucideIcon::X, 14, "admin-icon admin-icon--sm")}
-            }
+            {icon_button_lucide(
+                LucideIcon::X,
+                "关闭提示",
+                IconButtonVariant::Ghost,
+                IconButtonSize::S24,
+                "",
+                None,
+                Rc::new(move || crate::state::hide_toast(id)),
+            )}
         }
     }
 }
@@ -971,14 +1036,15 @@ pub fn search_box(props: SearchBox) -> VNode {
         Some((id, name)) => {
             let clear = props.on_clear.clone();
             let clear_node = match clear {
-                Some(clear) => rsx! {
-                    button {
-                        class: "admin-grant-selected__clear",
-                        "type": "button",
-                        onclick: move |_: tairitsu_vdom::MouseEvent| clear(),
-                        "×"
-                    }
-                },
+                Some(clear) => icon_button_lucide(
+                    LucideIcon::X,
+                    "清除已选项",
+                    IconButtonVariant::Ghost,
+                    IconButtonSize::S24,
+                    "",
+                    None,
+                    Rc::new(move || clear()),
+                ),
                 None => VNode::empty(),
             };
             // 元素内的文本子节点只认「整段就是一个 {expr}」的写法，夹在文字里
@@ -1005,6 +1071,9 @@ pub fn search_box(props: SearchBox) -> VNode {
                 let name_text = name.clone();
                 let select = props.on_select.clone();
                 items.push(rsx! {
+                    // 异步搜索下拉的选项行：hikari 的 Select 选项是它内部渲染的，
+                    // 不接外部数据源，所以这一层是后台自己的片段（class 来自
+                    // .admin-search-dropdown-portal，随搜索框一起）。
                     button {
                         class: "admin-search-dropdown-portal__item",
                         "type": "button",

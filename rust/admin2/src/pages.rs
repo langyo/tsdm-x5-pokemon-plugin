@@ -1235,17 +1235,16 @@ fn skill_data_page(st: &AppState) -> VNode {
                             },
                             td { "{id_text}" }
                             td {
-                                button {
-                                    class: "admin-btn",
-                                    "type": "button",
-                                    "data-testid": edit_testid.as_str(),
-                                    "aria-label": edit_label.as_str(),
-                                    onclick: move |event: tairitsu_vdom::MouseEvent| {
-                                        event.stop_propagation();
-                                        open_skill_edit(&name_edit_state, id)
-                                    },
-                                    "{name}"
-                                }
+                                // 技能名是 hikari Ghost Button（点它编辑；事件不冒泡到
+                                // 整行的 onclick）。
+                                {hk::btn_labeled_stop(
+                                    &name,
+                                    edit_label.as_str(),
+                                    hikari_components::ButtonVariant::Ghost,
+                                    false,
+                                    Some(edit_testid.as_str()),
+                                    move || open_skill_edit(&name_edit_state, id),
+                                )}
                             }
                             td { "{level}" }
                             td { "{uses}" }
