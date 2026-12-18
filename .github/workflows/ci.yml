@@ -126,11 +126,21 @@ jobs:
       TSDM_API_CONTRACT_FIXTURES: ${{ github.workspace }}/target/api-contract-fixtures.json
     steps:
       - uses: actions/checkout@v7
+      # tairitsu uploads the artifact right after its build step, so it is
+      # there whenever the build succeeded — even when a later browser step
+      # failed and the job went red. Only a failed build leaves no artifact;
+      # that run is already red on the tairitsu job, so the wasm-only legs
+      # below are skipped instead of failing on the missing download.
       - name: Download the assembled plugin/wasm
+        id: download-wasm
+        continue-on-error: true
         uses: actions/download-artifact@v6
         with:
           name: plugin-wasm
           path: plugin/wasm
+      - name: Note the missing plugin/wasm artifact
+        if: steps.download-wasm.outcome != 'success'
+        run: echo "::warning::plugin-wasm artifact unavailable; skipping the live game-WASM leg"
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.3'
@@ -173,9 +183,11 @@ jobs:
           cache: npm
           cache-dependency-path: scripts/browser/package-lock.json
       - name: Install browser integration dependencies
+        if: steps.download-wasm.outcome == 'success'
         working-directory: scripts/browser
         run: npm ci && npx playwright install --with-deps chromium
       - name: Exercise game WASM against PHP and MariaDB
+        if: steps.download-wasm.outcome == 'success'
         working-directory: scripts/browser
         run: node live-player.cjs
       - name: Save live browser diagnostics

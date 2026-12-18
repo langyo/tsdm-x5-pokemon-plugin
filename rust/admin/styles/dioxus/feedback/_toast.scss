@@ -36,21 +36,24 @@
   font-size: variables.$font-size-sm;
 }
 
-#main .admin-toast__copy,
-#main .admin-toast__close {
-  border: 0;
-  background: transparent;
+// 吐司上的复制 / 关闭是 hikari IconButton（ghost）：它把字形色定成
+// --hi-color-text-secondary（深灰），压在 #c0392b / #1b7a45 这类实色吐司
+// 背景上几乎看不见。照 hikari HkBlockingToast 的写法，在同一个座位上把
+// --hi-icon-button-* 变量收回吐司的继承色（白色），hover / 按下态的洗色
+// 也跟着走 currentColor，免得全局 ghost 的灰底在实色底上显得像块脏斑。
+#main .admin-toast .hk-icon-button {
+  --hi-icon-button-icon-color: currentColor;
+  --hi-icon-button-icon-color-active: currentColor;
+  --hi-icon-button-bg-hover: color-mix(in srgb, currentColor 14%, transparent);
+  --hi-icon-button-bg-active: color-mix(in srgb, currentColor 20%, transparent);
+
   color: inherit;
   opacity: 0.8;
-  font-size: 16px;
-  line-height: 1;
   cursor: pointer;
-  padding: 0;
-}
 
-#main .admin-toast__copy:hover,
-#main .admin-toast__close:hover {
-  opacity: 1;
+  &:hover {
+    opacity: 1;
+  }
 }
 
 #main .admin-toast--info {

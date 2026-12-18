@@ -640,7 +640,7 @@ pub fn Inventory(state: Box<AppState>) -> VNode {
                     div { class: "inventory-search-bar",
                         // 输入框是 hikari `Input` 的裸形态（只出 `<input>`，旧类名落在元素上）。
                         // 旧版：逐字只记输入值（oninput），回车（onkeydown）或点「搜索」才提交。
-                        // 这里另接 change：实时栈回归（scripts/verify_game2.mjs）靠 change 事件
+                        // 这里另接 change：实时栈回归（scripts/verify_game.mjs）靠 change 事件
                         // 提交搜索；提交前比对已生效的搜索词，相同就不再发请求，请求次数
                         // 与旧版一致。
                         { Input(InputProps {

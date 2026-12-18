@@ -758,30 +758,36 @@ pub fn wizard_modal(
     let on_close = Rc::new(on_close);
     let overlay_close = on_close.clone();
     let cancel_close = on_close.clone();
+    // 步骤导航按传入的 `step` 与 `steps` 长度算：首步给「取消」，中间步给
+    // 「← 返回」；末步给「确认」，非末步给「下一步」。两步是当前唯一的用法，
+    // 但多步接入时不会再静默跳到写死的 0 / 1。
+    let is_first = step == 0;
+    let is_last = step >= steps.len().saturating_sub(1);
+    let change = Rc::new(on_step_change);
     let mut actions_right: Vec<VNode> = Vec::new();
-    if step == 0 {
+    if is_first {
         actions_right.push(btn("取消", "", disabled, None, move || cancel_close()));
-        actions_right.push(btn(
-            "下一步",
-            "admin-btn--primary",
-            disabled || !can_proceed,
-            None,
-            {
-                let change = Rc::new(on_step_change);
-                move || change(1)
-            },
-        ));
     } else {
-        actions_right.push(btn("← 返回", "", disabled, None, {
-            let change = Rc::new(on_step_change);
-            move || change(0)
-        }));
+        let change = change.clone();
+        let prev = step.saturating_sub(1);
+        actions_right.push(btn("← 返回", "", disabled, None, move || change(prev)));
+    }
+    if is_last {
         actions_right.push(btn(
             "确认",
             "admin-btn--primary",
             disabled,
             None,
             on_confirm,
+        ));
+    } else {
+        let next = step + 1;
+        actions_right.push(btn(
+            "下一步",
+            "admin-btn--primary",
+            disabled || !can_proceed,
+            None,
+            move || change(next),
         ));
     }
     let actions = form_actions(Vec::new(), actions_right);

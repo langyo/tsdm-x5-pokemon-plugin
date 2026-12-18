@@ -41,26 +41,6 @@
   color: variables.$color-gray-900;
 }
 
-#main .admin-grant-selected__clear {
-  background: none;
-  border: none;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: variables.$color-gray-500;
-  font-size: 16px;
-  cursor: pointer;
-  transition: all variables.$transition-fast;
-
-  &:hover {
-    background: variables.$color-gray-200;
-    color: variables.$color-gray-700;
-  }
-}
-
 // 快捷操作按钮组
 #main .admin-quick-actions {
   display: flex;
