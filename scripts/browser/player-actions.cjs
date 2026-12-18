@@ -542,13 +542,11 @@ async function run() {
       await expect(page.locator('.shop-tile-name')).toHaveText('超级测试球');
       await page.locator('#shop-filter-input').press('Escape');
       await expect(page.locator('.shop-filter-popover')).toHaveCount(0);
-      // 悬浮宫格显示详情 tooltip。
+      // 悬浮宫格不再出跟随 tooltip（旧版详情提示已按反馈移除：内容与瓦片重复），
+      // 悬停反馈交给指针样式。
       await page.locator('.shop-tile').first().hover();
-      await expect(page.locator('.shop-tile-tooltip')).toBeVisible();
-      await expect(page.locator('.shop-tile-tooltip .tile-tooltip-name')).toHaveText('超级测试球');
-      await expect(page.locator('.shop-tile-tooltip .tile-tooltip-price')).toContainText('300');
-      await page.mouse.move(0,0);
       await expect(page.locator('.shop-tile-tooltip')).toHaveCount(0);
+      await expect(page.locator('.shop-tile').first()).toHaveCSS('cursor', 'pointer');
       // 清除筛选恢复列表，按钮回到普通图标。
       await page.locator('.shop-filter-btn').click();
       await page.locator('#shop-filter-clear').click();
