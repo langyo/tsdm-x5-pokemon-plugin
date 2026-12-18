@@ -10,7 +10,7 @@ require __DIR__ . '/../../plugin/api/pokemon_utils.php';
 
 // 从 pokemon.php 提取被测函数（与 healing.php 相同的 token 提取方式，
 // 避免加载整个端点文件触发其路由 switch）。
-$wanted = ['api_get_pokemon_card', 'get_pokemon_state_text', 'calculate_stats',
+$wanted = ['api_get_pokemon_card', 'get_pokemon_state_text', 'calculate_stats', 'calculate_pokemon_full_stats',
     'get_pokemon_exp_progress', 'get_pokemon_exp_table_local', 'get_pokemon_exp_type_local'];
 $tokens = token_get_all(file_get_contents(__DIR__ . '/../../plugin/api/pokemon.php'));
 for ($i = 0; $i < count($tokens); $i++) {
@@ -62,6 +62,8 @@ function pm_sql_v($sql, $args) { return $sql; }
 $GLOBALS['card_case'] = [
     'pet' => null,
     'params' => ['petid' => 99],
+    // 装备查询桩的数据源（负词条用例）：myitem id => ['id', 'itemid', 'equipment']
+    'equipment_rows' => [],
 ];
 
 class DB
@@ -97,6 +99,24 @@ class DB
         }
         if (strpos($sql, 'FROM pre_common_member WHERE') !== false) {
             return ['username' => '训练家甲'];
+        }
+        // 装备查询桩：calculate_pokemon_full_stats 的 JOIN 查询与 utils.php
+        // api_parse_pet_wear_items 的两段查询共用同一份 fixtures。
+        if (preg_match('/FROM pm_myitem m LEFT JOIN pm_itemdata i ON m\.itemid=i\.id WHERE m\.id=(\d+)/', $sql, $m)) {
+            $row = $GLOBALS['card_case']['equipment_rows'][(int) $m[1]] ?? null;
+            return $row === null ? false : ['equipment' => $row['equipment']];
+        }
+        if (preg_match('/FROM pm_myitem WHERE id = (\d+)/', $sql, $m)) {
+            $row = $GLOBALS['card_case']['equipment_rows'][(int) $m[1]] ?? null;
+            return $row === null ? false : ['id' => (int) $m[1], 'itemid' => $row['itemid']];
+        }
+        if (preg_match('/FROM pm_itemdata WHERE id = (\d+)/', $sql, $m)) {
+            foreach ($GLOBALS['card_case']['equipment_rows'] as $row) {
+                if ((int) $row['itemid'] === (int) $m[1]) {
+                    return ['id' => (int) $m[1], 'equipment' => $row['equipment']];
+                }
+            }
+            return false;
         }
         throw new RuntimeException('Unexpected fetch_first: ' . $sql);
     }
@@ -212,6 +232,37 @@ foreach ([['pet' => array_merge(base_pet(), ['site' => 5])], ['pet' => false]] a
         assert_same(404, $r->getCode(), 'missing/uncarried pet returns 404');
     }
 }
+
+// --- 装备负词条：六维统一钳到正整数下限 1（生产 bug 回归）---
+// 红线 -20 防 / 黑色淤泥 -50 特防 / 生命之玉 -10 攻 / 毒针 HP-40 会把
+// 低级宠物的最终六维推到 0 或负数：0 会让战斗伤害公式除零（HTTP 500），
+// 负数会触发 1 点伤害免伤漏洞，并让旧前端雷达图 uint32 下溢。
+$clamp_pm = [
+    'species_id' => 25, 'level' => 15, 'state' => 1, 'is_shiny' => 0,
+    'hpg' => 0, 'hpn' => 0, 'atkg' => 0, 'atkn' => 0, 'defg' => 0, 'defn' => 0,
+    'spatkg' => 0, 'spatkn' => 0, 'spdefg' => 0, 'spdefn' => 0, 'sdg' => 0, 'sdn' => 0,
+    'equipmentid1' => 501, 'equipmentid2' => 0, 'equipmentid3' => 0, 'equipmentid4' => 0,
+];
+$GLOBALS['card_case']['equipment_rows'] = [
+    501 => ['id' => 501, 'itemid' => 601, 'equipment' => json_encode(['def' => -20])],
+    502 => ['id' => 502, 'itemid' => 602,
+        'equipment' => json_encode(['hp' => -40, 'atk' => -10, 'def' => -20, 'spatk' => -3, 'spdef' => -50, 'spd' => -5])],
+];
+// 种族防 50、Lv.15、IV/EV 0 → 基础防御 20；加成 -20 → 0，必须钳到 1 而不是 0
+$full = calculate_pokemon_full_stats($clamp_pm,
+    ['hp' => 35, 'atk' => 55, 'def' => 50, 'spatk' => 50, 'spdef' => 50, 'speed' => 90]);
+assert_same(20, $full['base_def'], 'full stats base defense computed before equipment');
+assert_same(1, $full['total_def'], 'full stats clamp total_def to 1 (not 0)');
+// 种族防 20、Lv.10 → 基础防御 9；加成 -20 → -11，必须钳到 1 而不是 -11
+$full_low = calculate_pokemon_full_stats(array_merge($clamp_pm, ['level' => 10]),
+    ['hp' => 35, 'atk' => 55, 'def' => 20, 'spatk' => 50, 'spdef' => 50, 'speed' => 90]);
+assert_same(1, $full_low['total_def'], 'full stats clamp total_def to 1 (not -11)');
+// calculate_stats（个人中心雷达图数据来源）：全套负词条断言六项全部 >= 1
+$wear_stats = calculate_stats(array_merge($clamp_pm, ['level' => 5, 'equipmentid1' => 502]),
+    ['hp' => 35, 'atk' => 55, 'def' => 50, 'spatk' => 40, 'spdef' => 60, 'speed' => 80]);
+assert_same(['hp' => 1, 'attack' => 1, 'defense' => 1, 'sp_attack' => 6, 'sp_defense' => 1, 'speed' => 8], $wear_stats,
+    'negative equipment clamps all six stats to >= 1');
+$GLOBALS['card_case']['equipment_rows'] = [];
 
 if ($failures) {
     echo "pet card endpoint regression: $failures failure(s)\n";

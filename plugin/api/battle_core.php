@@ -510,10 +510,15 @@ function battle_core_calc_damage(&$state, $attacker, $defender, $move, $rng = nu
         $def_stage_mult = battle_core_stage_multiplier($category !== 1 ? $defender['stages']['def'] : $defender['stages']['spdef']);
     }
 
+    // 防御/特防可为 0 或负数（装备负词条的防守方）：分母兜底钳到 1，
+    // 避免除零 500 与负分母被 max(1, floor(...)) 保底成 1 点伤害的免伤
+    // 漏洞；正数属性下分母不变，结果与原先逐位一致，也不影响 RNG 序列。
+    $def_total = max(1.0, (float)$defender['stats']['def'] * $def_stage_mult);
+    $spdef_total = max(1.0, (float)$defender['stats']['spdef'] * $def_stage_mult);
     if ($category !== 1) {
-        $base = (($level * 0.4 + 2) * $power * ($attacker['stats']['atk'] * $atk_stage_mult) / ($defender['stats']['def'] * $def_stage_mult) / 50 + 2);
+        $base = (($level * 0.4 + 2) * $power * ($attacker['stats']['atk'] * $atk_stage_mult) / $def_total / 50 + 2);
     } else {
-        $base = (($level * 0.4 + 2) * $power * ($attacker['stats']['spatk'] * $atk_stage_mult) / ($defender['stats']['spdef'] * $def_stage_mult) / 50 + 2);
+        $base = (($level * 0.4 + 2) * $power * ($attacker['stats']['spatk'] * $atk_stage_mult) / $spdef_total / 50 + 2);
     }
 
     // 属性相克（on_damage_calc 钩子的注入点之一：效果可修正倍率）
@@ -557,6 +562,9 @@ function battle_core_calc_counter_damage(&$state, $attacker, $defender, $rng = n
         $atk_value *= battle_core_stage_multiplier($attacker['stages']['atk']);
         $def_value *= battle_core_stage_multiplier($defender['stages']['def']);
     }
+    // 防御为 0/负数（装备负词条）时兜底钳到 1，避免除零与负分母伤害；
+    // 正数防御下分母不变，结果与原先逐位一致，也不影响 RNG 序列。
+    $def_value = max(1, $def_value);
     $damage = (($level * 0.4 + 2) * $power * $atk_value / $def_value / 50 + 2);
     $damage *= battle_core_rand($state, $rng, 85, 100) / 100;
     return intval(max(1, floor($damage)));

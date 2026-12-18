@@ -123,7 +123,13 @@ function api_validate_and_correct_hp(&$pm, $hp = null, $max_hp = null)
     $pm['hp'] = strval($hp);
     return ['hp' => $hp, 'max_hp' => $max, 'corrected' => false];
 }
-function api_parse_pet_wear_items(&$pet, $x, &$eq_hp) { $eq_hp = 0; return [0, 0, 0, 0, 0, 0]; }
+// 负装备词条用例经 $GLOBALS['wear_hp_bonus'] / $GLOBALS['wear_stat_bonuses']
+// 注入加成；未注入时保持全 0，既有场景行为不变。
+function api_parse_pet_wear_items(&$pet, $x, &$eq_hp)
+{
+    $eq_hp = isset($GLOBALS['wear_hp_bonus']) ? (int)$GLOBALS['wear_hp_bonus'] : 0;
+    return isset($GLOBALS['wear_stat_bonuses']) ? $GLOBALS['wear_stat_bonuses'] : [0, 0, 0, 0, 0, 0];
+}
 function api_get_item_module($item_data)
 {
     foreach (['module', 'sitemname', 'tpname'] as $col) {
@@ -1621,6 +1627,25 @@ foreach ([0 => 1, 1000 => 0] as $sex_weight => $expected_gender) {
         $response['wild_pokemon']['gender'] === $expected_gender);
 }
 DB::$wild_sex = 500;
+
+// battle_calc_my_stats 是所有战斗入口唯一的我方六维来源：装备负词条
+//（红线 -20 防、黑色淤泥 -50 特防、生命之玉 -10 攻）合入后，低级宠物
+// 六维可能落到 0/负数，必须统一钳到正整数下限 1（0 会让伤害公式除零
+// 500，负数会触发 1 点伤害免伤漏洞）。
+echo "=== negative equipment bonuses clamp my stats ===\n";
+$GLOBALS['wear_stat_bonuses'] = [0, -10, -20, 0, -50, 0];
+$clamp_pet = [
+    'level' => 5, 'is_shiny' => 0, 'state' => 1,
+    'hpg' => 0, 'hpn' => 0, 'atkg' => 0, 'atkn' => 0, 'defg' => 0, 'defn' => 0,
+    'spatkg' => 0, 'spatkn' => 0, 'spdefg' => 0, 'spdefn' => 0, 'sdg' => 0, 'sdn' => 0,
+    'equipmentid1' => 1, 'equipmentid2' => 0, 'equipmentid3' => 0, 'equipmentid4' => 0,
+];
+$clamp_stats = battle_calc_my_stats(
+    ['hp' => 30, 'atk' => 20, 'def' => 20, 'spatk' => 15, 'spdef' => 10, 'speed' => 12],
+    $clamp_pet
+);
+check('negative equipment clamps all six battle stats to >= 1', $clamp_stats === [18, 1, 1, 6, 1, 6]);
+unset($GLOBALS['wear_stat_bonuses']);
 
 echo "\n";
 if ($failures > 0) {

@@ -477,12 +477,17 @@ FROM " . pm_table('pm_myitem') . " m LEFT JOIN " . pm_table('pm_itemdata') . " i
     $result['equipment_spdef'] = $equipment_bonuses['spdef'];
     $result['equipment_speed'] = $equipment_bonuses['speed'];
 
+    // 装备词条可为负（红线防御-20、黑色淤泥特防-50、生命之玉攻击-10 等），
+    // 低级宠物加成后六维可能落到 0 或负数：0 会让战斗伤害公式除零
+    // （DivisionByZeroError → battle/turn、battle/flee 接口 HTTP 500），
+    // 负数会被 max(1, floor(...)) 保底成 1 点伤害形成免伤漏洞，还会让
+    // 旧前端雷达图 uint32 下溢，因此与 total_hp 一致统一钳到正整数下限 1。
     $result['total_hp'] = max(1, $result['base_hp'] + $result['equipment_hp']);
-    $result['total_atk'] = $result['base_atk'] + $result['equipment_atk'];
-    $result['total_def'] = $result['base_def'] + $result['equipment_def'];
-    $result['total_spatk'] = $result['base_spatk'] + $result['equipment_spatk'];
-    $result['total_spdef'] = $result['base_spdef'] + $result['equipment_spdef'];
-    $result['total_speed'] = $result['base_speed'] + $result['equipment_speed'];
+    $result['total_atk'] = max(1, $result['base_atk'] + $result['equipment_atk']);
+    $result['total_def'] = max(1, $result['base_def'] + $result['equipment_def']);
+    $result['total_spatk'] = max(1, $result['base_spatk'] + $result['equipment_spatk']);
+    $result['total_spdef'] = max(1, $result['base_spdef'] + $result['equipment_spdef']);
+    $result['total_speed'] = max(1, $result['base_speed'] + $result['equipment_speed']);
 
     return $result;
 }
@@ -1008,6 +1013,13 @@ function calculate_stats($pm, $info)
         $result['sp_attack']  += $equipment_bonuses[3];
         $result['sp_defense'] += $equipment_bonuses[4];
         $result['speed']      += $equipment_bonuses[5];
+    }
+
+    // 装备负词条（毒针 HP-40、红线防御-20 等）同样能把六维推到 0/负数，
+    // 统一钳到正整数下限 1：HP 钳到 1 与血条 1/1 的展示口径一致；
+    // 其余五项为 0 会让战斗伤害公式除零，为负会触发免伤漏洞与前端下溢。
+    foreach (['hp', 'attack', 'defense', 'sp_attack', 'sp_defense', 'speed'] as $k) {
+        $result[$k] = max(1, $result[$k]);
     }
 
     return $result;
