@@ -635,10 +635,10 @@ fn ItemTile(state: Box<ShopState>, app: Box<AppState>, item: ShopItem) -> VNode 
     // "{ident}" 简写会移动字段，先取出字符串（i64 也无 IntoVNodeChild 实现）。
     let price = item.price.to_string();
     let name = item.name.clone();
+    let title_text = item.name.clone();
     let type_name = item.type_name.clone();
     // 购买入口是整块瓦片：点到瓦片内任意位置都触发购买（按钮不单独绑定）。
-    // 旧版跟指针走的商品提示已按反馈移除（内容与瓦片重复），悬停反馈交给指针样式；
-    // 名字节点不再挂原生 title（否则浏览器自带的黑色 tooltip 又会出现）。
+    // 旧版跟指针走的商品提示已按反馈移除（内容与瓦片重复），悬停反馈交给指针样式。
     let item_id = item.id;
     let click_app = app;
     let click_state = state;
@@ -649,7 +649,7 @@ fn ItemTile(state: Box<ShopState>, app: Box<AppState>, item: ShopItem) -> VNode 
             div { class: "shop-tile-icon",
                 img { class: "tile-icon-img", src: img_src }
             }
-            div { class: "shop-tile-name", "{name}" }
+            div { class: "shop-tile-name", title: title_text, "{name}" }
             div { class: "shop-tile-meta",
                 span { class: "item-type-badge", "{type_name}" }
             }
@@ -686,6 +686,7 @@ fn PetTile(state: Box<ShopState>, app: Box<AppState>, pet: ShopPet) -> VNode {
         .unwrap_or(false);
     let price = pet.price.to_string();
     let name = pet.name.clone();
+    let title_text = pet.name.clone();
     let type_1 = pet.type_1.clone();
     let type_2 = pet.type_2.clone().unwrap_or_default();
     // 属性标签沿用彩色类型徽章（.badge.badge-type-*）：hikari `Badge` 带着旧类名
@@ -740,7 +741,7 @@ fn PetTile(state: Box<ShopState>, app: Box<AppState>, pet: ShopPet) -> VNode {
             div { class: "shop-tile-icon",
                 img { class: "tile-icon-img pet-sprite-img", src: img_src }
             }
-            div { class: "shop-tile-name", "{name}" }
+            div { class: "shop-tile-name", title: title_text, "{name}" }
             div { class: "shop-tile-meta", ..meta_badges }
             div { class: "shop-tile-foot",
                 div { class: "item-price",
