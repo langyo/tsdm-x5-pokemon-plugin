@@ -61,34 +61,6 @@
   }
 }
 
-#main .admin-btn-link {
-  background: none;
-  border: none;
-  color: variables.$color-primary;
-  font-size: variables.$font-size-sm;
-  cursor: pointer;
-  padding: 0;
-  text-decoration: underline;
-  transition: color variables.$transition-fast;
-
-  &:hover {
-    color: variables.$color-primary-dark;
-  }
-}
-
-#main .admin-btn-link--small {
-  font-size: variables.$font-size-xs;
-  padding: 0;
-}
-
-#main .admin-btn-link--danger {
-  color: #dc2626;
-
-  &:hover {
-    color: #b91c1c;
-  }
-}
-
 #main .admin-actions {
   display: flex;
   flex-wrap: wrap;
