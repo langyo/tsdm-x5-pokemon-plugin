@@ -905,12 +905,12 @@ pub fn MyPokemon(state: Box<AppState>) -> VNode {
                             _ => match detail_err {
                                 Some(err) => {
                                     let msg = format!("详情加载失败：{err}");
-                                    rsx! { div { class: "error-message", "{msg}" } }
+                                    rsx! { div { key: "error", class: "error-message", "{msg}" } }
                                 }
                                 None => {
                                     let name = pm.display_name();
                                     let hint = format!("正在加载 {name} 的属性...");
-                                    rsx! { div { class: "loading", "{hint}" } }
+                                    rsx! { div { key: "loading", class: "loading", "{hint}" } }
                                 }
                             },
                         },
@@ -1178,7 +1178,7 @@ fn equipment_panel(st: &AppState, pokemon_id: u64) -> VNode {
             };
 
             rsx! {
-                div { class: "equipment-tab",
+                div { key: "equipment", class: "equipment-tab",
                     ..vec![battle_overlay, loading_overlay]
                     div { class: "equipment-slots-row",
                         for i in 0..slot_nodes.len() {
@@ -1511,7 +1511,7 @@ fn stats_panel(
     };
 
     rsx! {
-        div { class: "stats-tab-layout",
+        div { key: "stats", class: "stats-tab-layout",
             // 旧版这里带着内联的 8px 下边距（game.css 里是 0）。
             div { class: "stats-header", style: "margin-bottom: 8px;",
                 div { class: "info-tags",
@@ -1882,7 +1882,7 @@ fn skills_panel(st: &AppState, pm: &crate::state::PokemonBasic) -> VNode {
     };
 
     rsx! {
-        div { class: "skills-grid-container",
+        div { key: "skills", class: "skills-grid-container",
             ..vec![loading_hint, battle_overlay]
             div { class: "skills-grid",
                 for i in 0..cards.len() {
