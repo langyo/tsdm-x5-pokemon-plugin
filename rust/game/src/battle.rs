@@ -2038,7 +2038,6 @@ fn battle_scene(
     };
 
     let _ = pokemon_empty;
-    let log_open_state = st.clone();
     let skills_tab_state = st.clone();
     let items_tab_state = st.clone();
     let capture_tab_state = st.clone();
@@ -2046,14 +2045,6 @@ fn battle_scene(
 
     rsx! {
         div { class: "page-battle",
-            div { class: "battle-tools",
-                { crate::button::hooked(tairitsu_macros::rsx! { Button {
-                    variant: hikari_components::ButtonVariant::Secondary,,                    class: ("btn btn-secondary").to_string(),
-                    disabled: scene.engine_battle_id == 0,
-                    onclick: crate::button::click(move || open_log(&log_open_state)),
-                    "查看战报 / 分享"
-                                } }, [("data-testid", ("battle-log-open").to_string()), ("data-test-bt-log-open", ("1").to_string())]) }
-            }
             div { class: "battle-card",
                 div { class: "battle-card-body",
                     div { class: "battle-content-area",
