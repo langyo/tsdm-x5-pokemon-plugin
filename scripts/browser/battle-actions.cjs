@@ -317,8 +317,15 @@ async function run() {
       await assertSingleWhileBusy(page,fixture,'battle/capture',page.getByTestId('battle-ball-5'));
       release(); await expect(page.locator('.turn-number')).toHaveText('5');
       assert.equal(fixture.state.balls,1);
+      // 战报的常驻入口已移除：打到战斗结束，从结算弹窗的「查看 / 分享战报」进。
       fixture.state.logFailure=true;
-      await page.getByTestId('battle-log-open').click();
+      fixture.state.winNext=true; fixture.state.loseNext='battle/turn';
+      await page.getByRole('button',{name:'技能',exact:true}).click();
+      await page.getByRole('button',{name:/普通攻击/}).click();
+      await expect(page.getByTestId('battle-action-retry')).toBeVisible();
+      await page.getByTestId('battle-action-retry').click();
+      await expect(page.getByTestId('battle-end-log')).toBeVisible();
+      await page.getByTestId('battle-end-log').click();
       await expect(page.getByTestId('battle-log-error')).toBeVisible();
       await page.getByTestId('battle-log-refresh').click();
       await expect(page.getByTestId('battle-log-events')).toContainText('第 3 回合');
