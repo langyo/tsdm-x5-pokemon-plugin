@@ -310,6 +310,49 @@ check_turn($rolled['fled'] === false && $rolled['state']['phase'] === 'active' &
 check_turn(count(turn_events($rolled, 'message')) === 1 && turn_events($rolled, 'message')[0]['payload'] === ['text' => 'flee_failed'], 'Failed chance flee still emits flee_failed');
 check_turn(battle_core_try_flee(turn_state())['state']['rng_counter'] === 1, 'Chance flee still consumes one built-in RNG draw');
 
+// 装备负词条可把防守方防御/特防推到 0 或负数：伤害公式分母必须兜底钳到 1，
+// 既不能抛 DivisionByZeroError（HTTP 500），也不能靠负分母被 max(1, floor(...))
+// 保底成 1 点伤害形成免伤漏洞。def/spdef = 0 和 -11 的伤害必须与 = 1 完全一致，
+// 正数防御（40）保持原有伤害值不变。
+$clamp_rng = function ($min, $max) { return $max; };
+$clamp_special = array_merge(turn_move(), ['category' => 1]);
+$clamp_amounts = [0 => null, -11 => null, 1 => null, 40 => null];
+foreach ([0, -11, 1, 40] as $def_value) {
+    try {
+        $clamp_state = turn_state();
+        foreach (['ally', 'enemy'] as $side) {
+            $clamp_state['sides'][$side][0]['stats']['def'] = $def_value;
+            $clamp_state['sides'][$side][0]['stats']['spdef'] = $def_value;
+        }
+        $clamp_physical = battle_core_calc_damage($clamp_state, $clamp_state['sides']['ally'][0], $clamp_state['sides']['enemy'][0], turn_move(), $clamp_rng);
+        $clamp_special_damage = battle_core_calc_damage($clamp_state, $clamp_state['sides']['ally'][0], $clamp_state['sides']['enemy'][0], $clamp_special, $clamp_rng);
+        $clamp_counter = battle_core_calc_counter_damage($clamp_state, $clamp_state['sides']['enemy'][0], $clamp_state['sides']['ally'][0], $clamp_rng);
+        check_turn($clamp_physical['amount'] >= 1, "Physical damage stays >= 1 at def=$def_value without DivisionByZeroError");
+        check_turn($clamp_special_damage['amount'] >= 1, "Special damage stays >= 1 at spdef=$def_value without DivisionByZeroError");
+        check_turn($clamp_counter >= 1, "Counter damage stays >= 1 at def=$def_value without DivisionByZeroError");
+        $clamp_amounts[$def_value] = [$clamp_physical['amount'], $clamp_special_damage['amount'], $clamp_counter];
+    } catch (DivisionByZeroError $error) {
+        check_turn(false, "Damage formula must not raise DivisionByZeroError at def=$def_value");
+    }
+}
+$clamp_all = is_array($clamp_amounts[0]) && is_array($clamp_amounts[-11]) && is_array($clamp_amounts[1]) && is_array($clamp_amounts[40]);
+check_turn($clamp_all && $clamp_amounts[0] === $clamp_amounts[1] && $clamp_amounts[-11] === $clamp_amounts[1],
+    'Damage at def/spdef=0 and -11 exactly equals def/spdef=1 (denominator clamp)');
+check_turn($clamp_all && $clamp_amounts[40][0] < $clamp_amounts[1][0] && $clamp_amounts[40][2] < $clamp_amounts[1][2],
+    'Positive defense still reduces damage (clamp never inflates it)');
+
+// rules_version 1 的旧战斗同一条公式（无能力等级乘数），分母兜底同样生效。
+$v1_counter = [-11 => null, 1 => null];
+foreach ([-11, 1] as $def_value) {
+    $clamp_state = turn_state();
+    $clamp_state['rules_version'] = 1;
+    foreach (['ally', 'enemy'] as $side) {
+        $clamp_state['sides'][$side][0]['stats']['def'] = $def_value;
+    }
+    $v1_counter[$def_value] = battle_core_calc_counter_damage($clamp_state, $clamp_state['sides']['enemy'][0], $clamp_state['sides']['ally'][0], $clamp_rng);
+}
+check_turn($v1_counter[-11] !== null && $v1_counter[-11] === $v1_counter[1], 'Version-one counter damage at def=-11 equals def=1');
+
 // Nothing to flee from once the enemy side has no active unit.
 $state = turn_state();
 $state['sides']['enemy'][0]['hp'] = 1;

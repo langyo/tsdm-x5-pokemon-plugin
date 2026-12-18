@@ -1693,7 +1693,8 @@ fn radar_chart(
             let x = format!("{lx}");
             let y_value = format!("{}", ly - 8.0);
             let y_label = format!("{}", ly + 4.0);
-            let value = format!("{}", values[i]);
+            // 负数/异常值按 0 显示，防止旧载荷下溢显示（后端已钳 >=1，这里是纵深防御）。
+            let value = format!("{}", values[i].max(0));
             let color = colors[i];
             let label = format!("● {}", labels[i]);
             vec![

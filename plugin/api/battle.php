@@ -1554,6 +1554,11 @@ function api_normalize_skill_category($category)
 
 /**
  * 计算我方宠物六维属性（从宠物实例数据读取IV/EV，应用状态修正）
+ *
+ * 这是所有战斗入口（惰性迁移、每回合刷新、开战、恢复）唯一的我方六维
+ * 来源，装备负词条（红线 -20 防、黑色淤泥 -50 特防等）合入后统一钳到
+ * 正整数下限 1：0 会让伤害公式除零（HTTP 500），负数会触发 1 点伤害
+ * 免伤漏洞并让旧前端雷达图 uint32 下溢。
  * @return array [hp, atk, def, spatk, spdef, sd]
  */
 function battle_calc_my_stats($data, $pokemon)
@@ -1595,6 +1600,11 @@ function battle_calc_my_stats($data, $pokemon)
         for ($i = 1; $i <= 5; $i++) {
             $stats[$i] += (int)$equipment_bonuses[$i];
         }
+    }
+
+    // 装备负词条可把六维（含下标 0 的 max_hp）推到 0/负数，统一钳到正整数下限 1。
+    for ($i = 0; $i <= 5; $i++) {
+        $stats[$i] = max(1, (int)$stats[$i]);
     }
 
     return $stats;
