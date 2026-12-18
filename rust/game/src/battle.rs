@@ -16,8 +16,6 @@
 //! - 品质门槛不做客户端预判（list 载荷无个体值；服务端仍会拦截），
 //!   地图卡仍显示门槛要求文案。
 
-use std::rc::Rc;
-
 use hikari_components::{Button, ButtonProps, Textarea, TextareaProps};
 use tairitsu_macros::{component, rsx};
 use tairitsu_vdom::VNode;
@@ -28,7 +26,7 @@ use crate::battle_types::{
     difficulty_class, quality_gate_notice, recommendation, BattleScene, BattleStatus, MapInfo,
 };
 use crate::icon::{Icon, IconName, IconProps};
-use crate::state::{HoverTip, ItemCardKey, PendingBattleAction, PokemonBasic, ToastKind};
+use crate::state::{ItemCardKey, PendingBattleAction, PokemonBasic, ToastKind};
 use crate::toast;
 
 const IMG_PATH: &str = "source/plugin/pokemon/images";
@@ -747,38 +745,7 @@ pub fn reload_log(state: &AppState) {
 // 道具 / 精灵球卡（旧版 BattleItemCard 的组件内状态）
 // ---------------------------------------------------------------------------
 
-/// 道具卡的悬浮提示宽度（旧版 `BattleItemTooltip` 的定位用：提示水平居中在指针下）。
-const BATTLE_ITEM_TOOLTIP_WIDTH: f64 = 180.0;
-
-/// 指针进入卡片：挂出提示（应用级的 `crate::hover_tip`）。正文在每次渲染时按卡片
-/// 键重新查一遍（[`find_card`]），清单刷新了内容跟着变。
-fn item_card_enter(state: &AppState, key: ItemCardKey, client_x: i32, client_y: i32) {
-    let bt = state.battle.clone();
-    let loading = bt.loading.get();
-    let Some(my) = bt.scene.get().flatten().map(|s| s.my_pokemon.clone()) else {
-        return;
-    };
-    let lookup = state.clone();
-    crate::hover_tip::show(
-        state,
-        HoverTip {
-            class: "battle-item-tooltip",
-            x: client_x as f64 - BATTLE_ITEM_TOOLTIP_WIDTH / 2.0,
-            y: client_y as f64 + 30.0,
-            content: Rc::new(move || match find_card(&lookup, &my, loading, key) {
-                Some(card) => battle_item_tooltip_content(&card),
-                None => VNode::default(),
-            }),
-        },
-    );
-}
-
-/// 指针离开卡片：收起提示。
-fn item_card_leave(state: &AppState) {
-    crate::hover_tip::hide(state);
-}
-
-/// 点卡片：开详情弹窗，收起提示。
+/// 点卡片：开详情弹窗。
 fn open_item_details(state: &AppState, key: ItemCardKey) {
     let bt = state.battle.clone();
     if bt.loading.get() {
@@ -888,7 +855,6 @@ struct ItemCard {
     description: String,
     image_src: String,
     qty: i64,
-    type_name: String,
     /// 当前用不了（详情里的「使用」禁用；卡面变灰但照样能点开看详情）。
     disabled: bool,
     /// 动作进行中（卡面按钮本身禁用）。
@@ -925,7 +891,6 @@ fn item_cards(
                 description: ball.description,
                 image_src: item_image_src(&ball.image),
                 qty: ball.quantity,
-                type_name: ball.type_name,
                 disabled: loading,
                 busy: loading,
                 condition: "用于捕捉当前野生宠物；捕捉失败时对方可能反击。".to_string(),
@@ -958,7 +923,6 @@ fn item_cards(
                     description: item.display_description(),
                     image_src: item_image_src(&item.img),
                     qty: item.nums,
-                    type_name: item.type_label().to_string(),
                     disabled: loading || !usable,
                     busy: loading,
                     condition,
@@ -978,13 +942,13 @@ fn find_card(
     item_cards(st, my, loading, key.0).into_iter().nth(key.1)
 }
 
-/// 道具 / 精灵球卡：48px 图标格 + 数量角标。悬浮出提示、点击开详情弹窗——提示
-/// 挂在应用根部（`crate::hover_tip`，正文见 [`battle_item_tooltip_content`]），
-/// 详情弹窗渲染在页面层（[`battle_item_details_modal`]）。
+/// 道具 / 精灵球卡：48px 图标格 + 数量角标。点击开详情弹窗——详情弹窗渲染在
+/// 页面层（[`battle_item_details_modal`]）；旧版跟指针走的悬浮提示已按反馈移除，
+/// 悬停反馈交给指针样式。
 ///
-/// 卡片是 hikari `Button`：指针进出走它的 `onmouseenter` / `onmouseleave`，旧版按钮上的
-/// `aria-label` / `aria-disabled` / `data-test-*` 走 `attrs`；观感仍由 game.css 的
-/// `.battle-item-card` 给（hikari 的按钮表对它整表退回，见 `button.rs`）。
+/// 卡片是 hikari `Button`：旧版按钮上的 `aria-label` / `aria-disabled` /
+/// `data-test-*` 走 `attrs`；观感仍由 game.css 的 `.battle-item-card` 给
+/// （hikari 的按钮表对它整表退回，见 `button.rs`）。
 fn battle_item_card(st: &AppState, card: &ItemCard) -> VNode {
     let card_cls = if card.disabled {
         "battle-item-card disabled"
@@ -1013,8 +977,6 @@ fn battle_item_card(st: &AppState, card: &ItemCard) -> VNode {
     let busy = card.busy;
     let key = card.key;
     let click_state = st.clone();
-    let enter_state = st.clone();
-    let leave_state = st.clone();
     rsx! {
         div { class: "battle-item-card-wrapper",
             Button {
@@ -1022,10 +984,6 @@ fn battle_item_card(st: &AppState, card: &ItemCard) -> VNode {
                 disabled: busy,
                 attrs: card_attrs,
                 onclick: crate::button::click(move || open_item_details(&click_state, key)),
-                onmouseenter: Some(tairitsu_vdom::EventHandler::new(move |e: tairitsu_vdom::MouseEvent| {
-                    item_card_enter(&enter_state, key, e.client_x, e.client_y)
-                })),
-                onmouseleave: crate::button::hover(move || item_card_leave(&leave_state)),
                 div { class: "battle-item-icon",
                     img { src: image_src, alt: alt }
                 }
@@ -1033,38 +991,6 @@ fn battle_item_card(st: &AppState, card: &ItemCard) -> VNode {
             }
         }
     }
-}
-
-/// 卡片的悬浮提示正文（旧版 `BattleItemTooltip` 的子节点；根节点由
-/// `crate::hover_tip` 的面板充当，带 `battle-item-tooltip` 类，落在光标下方 30px、
-/// 水平居中——定位在 [`item_card_enter`]）。
-fn battle_item_tooltip_content(card: &ItemCard) -> VNode {
-    let alt = card.name.clone();
-    let image_src = card.image_src.clone();
-    let name = card.name.clone();
-    let description = card.description.clone();
-    let show_desc = !description.is_empty();
-    let type_line = format!("类型: {}", card.type_name);
-    let qty_line = format!("数量: {}", card.qty);
-    let mut nodes: Vec<VNode> = Vec::with_capacity(3);
-    nodes.push(rsx! {
-        div { class: "tooltip-header",
-            img { class: "tooltip-icon", src: image_src, alt: alt }
-            span { class: "tooltip-name", "{name}" }
-        }
-    });
-    if show_desc {
-        nodes.push(rsx! {
-            div { class: "tooltip-desc", "{description}" }
-        });
-    }
-    nodes.push(rsx! {
-        div { class: "tooltip-info",
-            div { class: "tooltip-type", "{type_line}" }
-            div { class: "tooltip-qty", "{qty_line}" }
-        }
-    });
-    VNode::Fragment(nodes)
 }
 
 /// 点开卡片后的详情弹窗（旧版 BattleItemCard 里内嵌的 Modal）：效果 / 持有数量 /

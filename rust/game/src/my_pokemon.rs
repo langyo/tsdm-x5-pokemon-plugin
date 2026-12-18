@@ -1088,20 +1088,12 @@ fn equipment_panel(st: &AppState, pokemon_id: u64) -> VNode {
                         }
                         None => rsx! { span { class: "equip-plus", "＋" } },
                     };
-                    // 旧版：槽里有物品时，指针进入就挂悬浮提示，离开摘掉。
-                    let hover_item = slot.item.clone();
-                    let enter_state = st.clone();
-                    let leave_state = st.clone();
+                    // 旧版：槽里有物品时指针进入会挂悬浮提示；该跟随提示已按反馈移除，
+                    // 悬停反馈交给指针样式。
                     rsx! {
                         div { class: "equip-slot",
                             "data-test-eq-slot": idx,
                             onclick: move |_| click_slot(&slot_state, slot_index),
-                            onmouseenter: move |e: tairitsu_vdom::MouseEvent| {
-                                if let Some(item) = hover_item.clone() {
-                                    crate::hover_tip::show_equipment(&enter_state, item, e.client_x, e.client_y);
-                                }
-                            },
-                            onmouseleave: move |_| crate::hover_tip::hide(&leave_state),
                             div { class: overlay_cls }
                             div { class: inner_cls, ..vec![inner] }
                         }
@@ -1145,20 +1137,13 @@ fn equipment_panel(st: &AppState, pokemon_id: u64) -> VNode {
                     } else {
                         VNode::empty()
                     };
-                    // 旧版：指针进入就挂悬浮提示，离开摘掉（提示本体挂在应用根部）。
-                    let hover_item = item.clone();
-                    let enter_state = st.clone();
-                    let leave_state = st.clone();
+                    // 旧版：指针进入会挂悬浮提示；该跟随提示已按反馈移除，悬停反馈交给指针样式。
                     rsx! {
                         div { class: wrapper_cls,
                             div {
                                 class: item_cls,
                                 "data-test-eq-inv-item": mid,
                                 onclick: move |_| select_inventory_item(&item_state, myitem_id),
-                                onmouseenter: move |e: tairitsu_vdom::MouseEvent| {
-                                    crate::hover_tip::show_equipment(&enter_state, hover_item.clone(), e.client_x, e.client_y);
-                                },
-                                onmouseleave: move |_| crate::hover_tip::hide(&leave_state),
                                 div { class: "inventory-item-icon",
                                     img { src: src, alt: alt }
                                 }

@@ -1,9 +1,10 @@
 //! 悬浮提示（旧版各页的悬浮提示）：hikari `Popover` 的锚定分支承接。
 //!
 //! 旧版里跟着指针走的那几层说明——装备槽 / 物品栏卡片
-//! （`EquipmentTooltipInline`）、商店的商品 / 宠物瓦片（`ShopItemTooltip` /
-//! `PetTooltip`）、战斗页的道具卡（`BattleItemTooltip`）——都是同一个形状：
-//! 指针进入时记下坐标，挂出一个 `position: fixed`、内联 `left` / `top`、
+//! （`EquipmentTooltipInline`）、商店的商品瓦片（`ShopItemTooltip`）、战斗页的
+//! 道具卡（`BattleItemTooltip`）——已按反馈整体移除：内容与卡片本体重复，悬停
+//! 反馈交给指针样式。本模块现在只剩商店宠物瓦片（`PetTooltip`）一层：指针进入
+//! 时记下坐标，挂出一个 `position: fixed`、内联 `left` / `top`、
 //! `pointer-events: none` 的 div，指针离开时摘掉。
 //!
 //! 端口把它们收成应用级的一席（`AppState::hover_tip`），面板一律挂在应用根部
@@ -31,18 +32,11 @@
 //!   `span.hk-tooltip-trigger`；旧版跟指针走，卡片外面什么也不多包。
 //! - `Popover` 不碰平台层，位置全由 `anchor` 给。
 
-use std::rc::Rc;
-
 use hikari_components::{Popover, PopoverAnchorRect, PopoverPlacement, PopoverProps};
-use tairitsu_macros::rsx;
 use tairitsu_vdom::VNode;
 
 use crate::app_state::AppState;
-use crate::icon::{Icon, IconName, IconProps};
-use crate::popup_types::equipment_tooltip_position;
-use crate::state::{EquipmentItem, HoverTip};
-
-const IMG_PATH: &str = "source/plugin/pokemon/images";
+use crate::state::HoverTip;
 
 /// 指针进入卡片：挂出提示。`content` 在每次渲染时调用，页面数据变了内容跟着变。
 pub fn show(state: &AppState, tip: HoverTip) {
@@ -89,98 +83,6 @@ pub fn provider(state: &AppState) -> Option<VNode> {
     Some(surface(&tip))
 }
 
-// ---------------------------------------------------------------------------
-// 装备槽 / 物品栏卡片（旧版 `EquipmentTooltipInline`）
-// ---------------------------------------------------------------------------
-
-/// 指针进入装备槽或物品栏卡片：按旧版的算法定位（见
-/// [`equipment_tooltip_position`]），正文是进入那一刻的物品。
-pub fn show_equipment(state: &AppState, item: EquipmentItem, client_x: i32, client_y: i32) {
-    let (x, y) = equipment_tooltip_position(client_x as f64, client_y as f64);
-    show(
-        state,
-        HoverTip {
-            class: "equipment-tooltip-inline",
-            x,
-            y,
-            content: Rc::new(move || equipment_content(&item)),
-        },
-    );
-}
-
-/// 旧版 `EquipmentTooltipInline` 的正文：标题行（图标 + 名称）、描述、非零的加成
-/// 标签、被占用时的提示行。
-fn equipment_content(item: &EquipmentItem) -> VNode {
-    let img_src = if item.image.contains('.') {
-        item.image.clone()
-    } else {
-        format!("{}.gif", item.image)
-    };
-    let src = format!("{IMG_PATH}/item/{img_src}");
-    let alt = item.name.clone();
-    let name = item.name.clone();
-    let description = item.description.clone();
-
-    let stats: Vec<VNode> = [
-        ("hp", "HP", item.equipment_hp),
-        ("atk", "攻击", item.equipment_atk),
-        ("def", "防御", item.equipment_def),
-        ("spat", "特攻", item.equipment_spatk),
-        ("spdef", "特防", item.equipment_spdef),
-        ("spd", "速度", item.equipment_sd),
-    ]
-    .into_iter()
-    .filter(|(_, _, value)| *value > 0)
-    .map(|(class, label, value)| {
-        let class = format!("tooltip-stat {class}");
-        let text = format!("{label} +{value}");
-        rsx! {
-            div { class: class, "{text}" }
-        }
-    })
-    .collect();
-
-    let hint = if item.is_equipped {
-        Some("此装备已被装备")
-    } else if item.equipped_count > 0 {
-        Some("其他宠物使用中，请先卸下装备")
-    } else {
-        None
-    };
-
-    let mut nodes: Vec<VNode> = Vec::with_capacity(4);
-    nodes.push(rsx! {
-        div { class: "tooltip-header",
-            img { class: "tooltip-icon", src: src, alt: alt }
-            span { class: "tooltip-name", "{name}" }
-        }
-    });
-    if !description.is_empty() {
-        nodes.push(rsx! {
-            div { class: "tooltip-desc", "{description}" }
-        });
-    }
-    nodes.push(rsx! {
-        div { class: "tooltip-stats",
-            for i in 0..stats.len() {
-                ..vec![stats[i].clone()]
-            }
-        }
-    });
-    // 没有提示行就不出节点（`VNode::empty()` 是一个空文本节点，会落进 DOM）。
-    if let Some(text) = hint {
-        let text = text.to_string();
-        nodes.push(rsx! {
-            div { class: "tooltip-equipped-hint",
-                {Icon(IconProps {
-                    name: Some(IconName::TriangleAlert),
-                    size: Some(12),
-                    class: Some("lucide-inline".to_string()),
-                })}
-                "{text}"
-            }
-        });
-    }
-
-    VNode::Fragment(nodes)
-}
+// 旧版装备槽 / 物品栏卡片（`EquipmentTooltipInline`）与战斗道具卡
+// （`BattleItemTooltip`）的跟随提示已按反馈移除：内容与卡片本体重复，悬停反馈
+// 交给指针样式；本模块现在只剩商店宠物瓦片的提示。
