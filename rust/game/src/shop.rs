@@ -197,17 +197,13 @@ pub fn viewport_size_or_default() -> (f64, f64) {
     crate::shop_logic::viewport_size().unwrap_or((1280.0, 720.0))
 }
 
-/// tooltip 估算高度（定位用，需与 .shop-tile-tooltip 的 CSS 尺寸一致）。
-const ITEM_TOOLTIP_H: f64 = 130.0;
+/// 商店宠物瓦片提示的估算高度（定位用，需与 `.shop-tile-tooltip` 的 CSS 尺寸一致）。
 const PET_TOOLTIP_H: f64 = 190.0;
 
-/// 指针进入瓦片：按光标位置算出提示落点，挂到应用级的悬浮提示上
+/// 指针进入宠物瓦片：按光标位置算出提示落点，挂到应用级的悬浮提示上
 /// （`crate::hover_tip`，面板由 hikari `Popover` 承接，挂在应用根部）。落点是视口
-/// 坐标，提示落在光标上方——旧版把提示画在瓦片里面，瓦片悬停时带 `transform`，
-/// 固定定位于是相对瓦片落位（提示掉到瓦片下方）；旧版已把提示挪到瓦片外面
-/// （`ShopItemTile` 的 `.shop-tile-cell` 包一层 `display: contents`），端口挂在
-/// 根部，效果相同。`content` 每次渲染时生成正文，瓦片的数据在进入那一刻拷进闭包
-/// （旧版 `ShopItemTooltip { item: item.clone() }`）。
+/// 坐标，提示落在光标上方。`content` 每次渲染时生成正文，瓦片的数据在进入那一刻
+/// 拷进闭包（旧版 `PetTooltip { pet: pet.clone() }`）。
 fn tooltip_enter(
     app: &AppState,
     tooltip_h: f64,
@@ -625,8 +621,8 @@ fn PetsTab(state: Box<ShopState>, app: Box<AppState>) -> VNode {
     }
 }
 
-/// 单个商品宫格：悬浮展示详情提示（光标上方，不遮挡价格/购买按钮；面板挂在应用
-/// 根部，由 `crate::hover_tip` 承接，正文见 [`item_tooltip_content`]）。
+/// 单个商品宫格：点击购买。旧版跟指针走的详情提示已按反馈移除（内容与瓦片
+/// 重复），悬停反馈交给指针样式。
 #[component]
 fn ItemTile(state: Box<ShopState>, app: Box<AppState>, item: ShopItem) -> VNode {
     let img_src = format!("{IMG_PATH}/item/{}.gif", item.image);
@@ -641,43 +637,15 @@ fn ItemTile(state: Box<ShopState>, app: Box<AppState>, item: ShopItem) -> VNode 
     let name = item.name.clone();
     let title_text = item.name.clone();
     let type_name = item.type_name.clone();
-    // 提示正文：数据拷进闭包，每次渲染时重新生成。
-    let tip_item = item.clone();
-    let tip_content: Rc<dyn Fn() -> VNode> = Rc::new(move || item_tooltip_content(&tip_item));
-
     // 购买入口是整块瓦片：点到瓦片内任意位置都触发购买（按钮不单独绑定）。
+    // 旧版跟指针走的商品提示已按反馈移除（内容与瓦片重复），悬停反馈交给指针样式。
     let item_id = item.id;
-    // 处理器闭包要求 'static：各持一份状态句柄。
-    let (click_state, leave_state) = (state.clone(), state);
-    let (enter_app, move_app, leave_app, click_app) = (app.clone(), app.clone(), app.clone(), app);
-    // 两个事件处理器各持一份正文闭包（Rc 不是 Copy）。
-    let (tip_content, move_tip_content) = (Rc::clone(&tip_content), Rc::clone(&tip_content));
+    let click_app = app;
+    let click_state = state;
     rsx! {
         div {
             class: "shop-tile",
             onclick: move |_| buy_item_by_id(&click_state, &click_app, item_id),
-            // 提示跟鼠标走：mouseenter 只在进入瞬间发一次，若只按它定位，
-            // 快速划入时提示会钉在进入点（鼠标已走到瓦片另一头，提示还留在
-            // 瓦片外侧——实测两版皆有）。mousemove 每帧刷新落点。
-            onmouseenter: move |e: tairitsu_vdom::MouseEvent| {
-                tooltip_enter(
-                    &enter_app,
-                    ITEM_TOOLTIP_H,
-                    e.client_x,
-                    e.client_y,
-                    Rc::clone(&tip_content),
-                )
-            },
-            onmousemove: move |e: tairitsu_vdom::MouseEvent| {
-                tooltip_enter(
-                    &move_app,
-                    ITEM_TOOLTIP_H,
-                    e.client_x,
-                    e.client_y,
-                    Rc::clone(&move_tip_content),
-                )
-            },
-            onmouseleave: move |_| tooltip_leave(&leave_app),
             div { class: "shop-tile-icon",
                 img { class: "tile-icon-img", src: img_src }
             }
@@ -698,51 +666,6 @@ fn ItemTile(state: Box<ShopState>, app: Box<AppState>, item: ShopItem) -> VNode 
             }
         }
     }
-}
-
-/// 商品提示的正文（旧版 `ShopItemTooltip` 的子节点；根节点由 `crate::hover_tip`
-/// 的面板充当，带 `shop-tile-tooltip` 类）。
-fn item_tooltip_content(item: &ShopItem) -> VNode {
-    let effect = item.effect.clone();
-    let price = item.price.to_string();
-    let name = item.name.clone();
-    let type_name = item.type_name.clone();
-    let description = item.description.clone();
-    let hp = format!("回复HP +{}", effect.addhp);
-    let exp = format!("经验 +{}", effect.addexp);
-    let lv = format!("等级 +{}", effect.addlv);
-    let mut nodes: Vec<VNode> = Vec::with_capacity(4);
-    nodes.push(rsx! {
-        div { class: "tile-tooltip-header",
-            span { class: "tile-tooltip-name", "{name}" }
-            span { class: "item-type-badge", "{type_name}" }
-        }
-    });
-    if !description.is_empty() {
-        nodes.push(rsx! {
-            p { class: "tile-tooltip-desc", "{description}" }
-        });
-    }
-    nodes.push(rsx! {
-        div { class: "tile-tooltip-stats",
-            if effect.addhp != 0 { span { class: "tile-tooltip-stat", "{hp}" } }
-            if effect.addexp != 0 { span { class: "tile-tooltip-stat", "{exp}" } }
-            if effect.addlv != 0 { span { class: "tile-tooltip-stat", "{lv}" } }
-        }
-    });
-    // 函数调用形式：rsx 的组件形式会补一句 `..Default::default()`，而 `IconProps` 的
-    // 字段这里都给了（clippy needless_update）。
-    let coin = Icon(IconProps {
-        name: Some(IconName::Coins),
-        size: Some(14),
-        class: Some("price-icon".to_string()),
-    });
-    nodes.push(rsx! {
-        div { class: "tile-tooltip-price",
-            ..vec![coin, rsx! { span { "{price}" } }]
-        }
-    });
-    VNode::Fragment(nodes)
 }
 
 /// 单个宠物宫格：悬浮展示六维种族值提示（面板挂在应用根部，由 `crate::hover_tip`
