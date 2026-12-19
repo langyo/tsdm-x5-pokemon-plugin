@@ -492,14 +492,6 @@ BEGIN
         ALTER TABLE `pm_myskill` ADD INDEX IF NOT EXISTS `idx_petid` (`petid`);
     END IF;
 
-    SELECT COUNT(*) INTO tbl_exists
-      FROM information_schema.TABLES
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'pm_battle_log';
-
-    IF tbl_exists > 0 THEN
-        ALTER TABLE `pm_battle_log` ADD INDEX IF NOT EXISTS `idx_uid_2` (`uid_2`);
-    END IF;
-
     INSERT INTO `pm_migration_log` (`step`,`status`,`message`,`executed_at`)
     VALUES ('x3_to_x5_full', 1, 'Migration complete', UNIX_TIMESTAMP());
 END$$

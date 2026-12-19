@@ -699,7 +699,7 @@ player 11/25、admin 0/13、effects 1/6。全部用例两套包都能 boot，缺
 | admin-effects | 1/6 | **6/6** |
 
 补的都是移植缺口，没有一处需要改框架：game2 按 profile 的 `npcid>0` 自动恢复
-进行中的战斗、recover 的 404 按 HTTP 状态判定、战报复制 / 替换弹窗 / PP 选择 /
+进行中的战斗、recover 的 404 按 HTTP 状态判定、替换弹窗 / PP 选择 /
 request id 重试 / revision 冲突等战斗子流逐项对齐 Dioxus；存储页与商店的元素 id、
 Dioxus 形状的吐司（`.toast-container > .toast-item.success`）、道具选择弹窗的旧版
 外壳、15 s 超时文案、`success:true,data:null` 的成功语义、带 request id 的迟到响应
@@ -822,7 +822,7 @@ tairitsu 各截一张图，逐页亲眼比对，不凭代码推断。工具是
 `scripts/e2e/.tmp/sweep.cjs` / `sweep_admin.cjs`（登录 → 逐页截图）。
 
 **游戏侧 7 页 × 两种状态（战斗中 / 无战斗）：两版逐像素一致。** 用户录屏里
-怀疑的战斗页四处「错位」（战报按钮在卡片外、我方精灵名 `test`、技能区布局、
+怀疑的战斗页三处「错位」（我方精灵名 `test`、技能区布局、
 空槽虚线框溢出）经对照**全部是原版设计**，Dioxus 版同样如此；`test` 是数据库里
 那只精灵的昵称。tairitsu 版唯一的可见差异是正向的：Dioxus 版远程精灵图偶发
 加载失败，tairitsu 版有图片兜底。

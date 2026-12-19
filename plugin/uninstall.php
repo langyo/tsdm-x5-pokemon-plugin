@@ -12,7 +12,6 @@ DROP TABLE IF EXISTS pm_status;
 DROP TABLE IF EXISTS pm_battle_event;
 DROP TABLE IF EXISTS pm_battle_unit;
 DROP TABLE IF EXISTS pm_battle;
-DROP TABLE IF EXISTS pm_battle_log;
 DROP TABLE IF EXISTS pm_evolution;
 DROP TABLE IF EXISTS pm_box;
 DROP TABLE IF EXISTS pm_myskill;

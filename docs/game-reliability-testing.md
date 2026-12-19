@@ -27,7 +27,6 @@
 | Center treatment | Healing and abandoning a battle commit together; reconnect cannot restore the abandoned battle. | MariaDB strict SQL mode and Chromium success/failure scenarios |
 | Names and input | Unicode names use character limits, quotes round-trip unchanged, malformed JSON returns 400, and unexpected errors hide server details. | Real PHP requests and persisted MariaDB values |
 | PHP/Rust contracts | Real PHP responses deserialize into the Rust models used by the game. | Generated fixtures decoded by the Rust integration test |
-| Battle reports | Players can open persisted turns and copy the existing BBCode report. | PHP event grouping and Chromium report/retry/clipboard scenarios |
 | Inventory and storage | Item search runs before pagination; storage filters and ordering apply to the whole collection; hidden selections cannot be released. | PHP search tests, Rust filter tests, Chromium collections over 60 entries |
 | Touch and keyboard items | Opening an item displays its details; only explicit confirmation consumes it; pending actions prevent double submission. | Chromium touch, Enter/Space and pending-request checks |
 | Player navigation | Pending purchases, starter claims and skill changes cannot be submitted repeatedly. Switching pets resets equipment selection; equipment and skill load errors can retry. Profile and pet refreshes survive navigation, and old responses cannot replace fresh data. | Chromium player action scenarios |
@@ -158,7 +157,7 @@ before replacing the requested output file.
 See [Game and admin browser regressions](../scripts/browser/README.md). These tests
 load the actual compiled game and admin WASM with an isolated HTTP fixture server. The optional
 live suite connects that WASM to the real PHP routes and MariaDB, then checks
-purchases, item use, battle turns, reconnect and reports against stored values.
+purchases, item use, battle turns and reconnect against stored values.
 Both suites supply the Discuz login boundary and use no production player data.
 
 The repository's complete Sass build requires the maintainer's ignored
