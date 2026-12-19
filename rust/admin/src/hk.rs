@@ -418,38 +418,57 @@ fn measure_fixed(selector: &str) -> Option<(MenuAnchor, bool)> {
 }
 
 /// 量一次 `selector`，把锚点交给 `on_anchor` 并请求重渲染；元素还在被变换就
-/// 逐帧重量，直到变换停下。
+/// 逐帧重量，直到变换停下、位置连着几帧不动，或者 `on_anchor` 说不用再追。
 ///
 /// `measure_fixed` 量的是屏幕上的矩形，而 fixed 面板的 left / top 落在包含块
 /// 的本地坐标系里：祖先被缩放或旋转时（弹窗入场动画的 scale 0.97 → 1），量到
 /// 的偏移被同样缩放，动画一停就错位，一直留到下次有人再量。所以量完看一眼
 /// 元素是否还在变换之中，是就下一帧再量。位置连着几帧不动就撒手——那是祖先
 /// 带着常驻的缩放，再量也对不上。
-pub fn track_fixed(selector: String, on_anchor: Rc<dyn Fn(MenuAnchor)>) {
-    track_frame(selector, on_anchor, None, 0);
+///
+/// `on_anchor` 回报还要不要接着追（比如下拉还开着）。同一时刻只有最近一次
+/// [`track_fixed`] 的那条链在追：连着几次事件各起一条链，旧的就此作废。
+pub fn track_fixed(selector: String, on_anchor: Rc<dyn Fn(MenuAnchor) -> bool>) {
+    let chain = TRACKING.with(|latest| {
+        latest.set(latest.get().wrapping_add(1));
+        latest.get()
+    });
+    track_frame(selector, on_anchor, None, 0, chain);
+}
+
+thread_local! {
+    /// 最近一次 `track_fixed` 的编号；在追的链编号不等于它就作废。
+    static TRACKING: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
 /// 位置连着这么多帧没变，就当作不会再动了。
-const STILL_FRAMES: u32 = 2;
+const STILL_FRAMES: u32 = 3;
 
 /// `previous` 是上一帧的锚点，`still` 是它已经连着几帧没变。
 fn track_frame(
     selector: String,
-    on_anchor: Rc<dyn Fn(MenuAnchor)>,
+    on_anchor: Rc<dyn Fn(MenuAnchor) -> bool>,
     previous: Option<MenuAnchor>,
     still: u32,
+    chain: u64,
 ) {
     let Some((anchor, settled)) = measure_fixed(&selector) else {
         return;
     };
-    on_anchor(anchor);
+    let keep_going = on_anchor(anchor);
     crate::request_remount();
     let unchanged = previous == Some(anchor);
-    if settled || (unchanged && still >= STILL_FRAMES) {
+    let still = if unchanged { still + 1 } else { 0 };
+    if settled || !keep_going || still >= STILL_FRAMES {
         return;
     }
-    let still = if unchanged { still + 1 } else { 0 };
-    next_frame(move || track_frame(selector, on_anchor, Some(anchor), still));
+    next_frame(move || {
+        // 期间又有新一轮测量开始：这条链作废。
+        if TRACKING.with(|latest| latest.get()) != chain {
+            return;
+        }
+        track_frame(selector, on_anchor, Some(anchor), still, chain);
+    });
 }
 
 /// 元素或它的哪个祖先此刻带着会改变几何的变换（transform / rotate / scale）。
@@ -1794,15 +1813,17 @@ pub fn select_field(
             track_fixed(
                 format!("[data-hk-select=\"{key}\"] .hk-select-trigger"),
                 Rc::new(move |anchor| {
-                    // 逐帧追的过程中下拉已经关掉（或换成了别的）就别再把它打开。
-                    let open = follow_state.select_ui.get().is_some_and(|ui| ui.key == key);
-                    if !first.replace(false) && !open {
-                        return;
+                    // 逐帧追的过程中下拉已经关掉（或换成了别的）：别再把它打开，
+                    // 也不用再追。
+                    let open = first.replace(false)
+                        || follow_state.select_ui.get().is_some_and(|ui| ui.key == key);
+                    if open {
+                        follow_state.select_ui.inner().set(Some(RowMenu {
+                            key: key.clone(),
+                            anchor,
+                        }));
                     }
-                    follow_state.select_ui.inner().set(Some(RowMenu {
-                        key: key.clone(),
-                        anchor,
-                    }));
+                    open
                 }),
             );
         })),

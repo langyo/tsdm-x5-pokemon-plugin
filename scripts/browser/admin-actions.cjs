@@ -349,12 +349,16 @@ async function openUser(page, uid) {
     const input=page.getByPlaceholder('输入物品名称搜索...',{exact:true});
     // 聚焦和输入放在同一个任务里：`--active` 类要到下一帧才进 DOM，分两步做
     // （Playwright 的 fill）时中间可能恰好插进一帧，量不到的竞态就复现不出来。
-    await input.evaluate(el=>{el.focus();el.value='Potion';el.dispatchEvent(new Event('input',{bubbles:true}));});
+    // 先把弹窗动画的时间归零：注入了入场动画的用例因此不依赖开弹窗花了多久。
+    await input.evaluate(el=>{
+      for (const animation of el.closest('.hk-modal-content').getAnimations()) animation.currentTime=0;
+      el.focus();el.value='Potion';el.dispatchEvent(new Event('input',{bubbles:true}));
+    });
     const dropdown=page.locator('.admin-search-dropdown-portal');
     await expect(dropdown).toBeVisible();
     return {input,dropdown,inputBox:await input.boundingBox(),dropdownBox:await dropdown.boundingBox()};
   }
-  // 下拉贴住输入框：左缘对齐、顶边压在输入框底边、同宽（left/top 截断到整像素）。
+  // 下拉贴住输入框：左缘对齐、顶边压在输入框底边、同宽（left/top 四舍五入到整像素）。
   function expectDropdownAnchored({inputBox,dropdownBox}) {
     expect(Math.abs(dropdownBox.x-inputBox.x),`left ${dropdownBox.x} vs ${inputBox.x}`).toBeLessThanOrEqual(1);
     expect(Math.abs(dropdownBox.y-(inputBox.y+inputBox.height)),`top ${dropdownBox.y} vs ${inputBox.y+inputBox.height}`).toBeLessThanOrEqual(1);
@@ -420,7 +424,11 @@ async function openUser(page, uid) {
   // 这段动画（样式已就位），所以按它的关键帧注入一段，放慢到 2s 线性，保证
   // 测量落在动画里。
   const enterAnimation='@keyframes diag-modal-enter{from{transform:translateY(10px) scale(0.97)}to{transform:none}}';
-  const settledTransform=panel=>expect.poll(()=>panel.evaluate(el=>getComputedStyle(el).transform)).toBe('none');
+  // 变换停下后追踪的最后一次测量在 rAF 里，补丁要到下一帧才落到 DOM：多等两帧再量。
+  const settledTransform=async panel=>{
+    await expect.poll(()=>panel.evaluate(el=>getComputedStyle(el).transform)).toBe('none');
+    await panel.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  };
   await run('user-grant-search-dropdown-follows-input-enter-animation',async(page,state)=>{
     await page.addStyleTag({content:`${enterAnimation}.hk-modal-content:has(.admin-search-box){animation:diag-modal-enter 2s linear;}`});
     const {input,dropdown}=await grantDropdownBoxes(page,state);
@@ -437,10 +445,28 @@ async function openUser(page, uid) {
     const panel=page.locator('.hk-modal-content:has([data-hk-select="it-tag-kind"])');
     const trigger=page.locator('[data-hk-select="it-tag-kind"] .hk-select-trigger');
     const host=page.locator('.hk-select-popout-host');
+    const animating=()=>panel.evaluate(el=>getComputedStyle(el).transform).then(value=>value!=='none');
+    const remounts=()=>page.evaluate(()=>Number(document.querySelector('#app').getAttribute('data-dbg-req')||0));
     // 动画还在走：Playwright 的 click 会等元素停稳，而要的正是停稳之前点开。
-    await trigger.dispatchEvent('click');
+    // 点开前把动画时间归零，不依赖注入样式到点击之间隔了多久。
+    const open=reset=>trigger.evaluate((el,reset)=>{
+      if (reset) for (const animation of el.closest('.hk-modal-content').getAnimations()) animation.currentTime=0;
+      el.click();
+    },reset);
+    await open(true);
     await expect(host).toBeVisible();
-    expect(await panel.evaluate(el=>getComputedStyle(el).transform)).not.toBe('none');
+    // 前提：打开下拉时动画还没停——位置是在动画里量的。
+    expect(await animating()).toBe(true);
+    // 关掉之后追踪就该收摊，哪怕祖先还在动：动画剩下的时间里不再有重渲染。
+    await page.locator('.admin-select-backdrop').dispatchEvent('click');
+    await expect(host).toHaveCount(0);
+    await page.waitForTimeout(150);
+    const quiet=await remounts();
+    await page.waitForTimeout(500);
+    expect(await remounts()).toBe(quiet);
+    expect(await animating()).toBe(true);
+    await open(false);
+    await expect(host).toBeVisible();
     await settledTransform(panel);
     const [triggerBox,hostBox]=await Promise.all([trigger.boundingBox(),host.boundingBox()]);
     expect(Math.abs(hostBox.x-triggerBox.x),`left ${hostBox.x} vs ${triggerBox.x}`).toBeLessThanOrEqual(1);

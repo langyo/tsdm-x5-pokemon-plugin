@@ -992,6 +992,8 @@ fn update_search_position(st: &AppState) {
                 (anchor.y + anchor.height).round() as i32,
                 anchor.width.round() as u32,
             ));
+            // 输入框失焦后选择器就匹配不到了，追踪自然到头。
+            true
         }),
     );
 }
