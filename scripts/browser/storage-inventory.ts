@@ -1,13 +1,13 @@
 // Real game WASM against an isolated HTTP fixture; no live account is mutated.
-const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const http = require('node:http');
-const path = require('node:path');
-const {chromium, expect: baseExpect} = require('@playwright/test');
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import {chromium, expect as baseExpect} from '@playwright/test';
 const expect = baseExpect.configure({timeout: 12000});
-const {gameBundle, gameShell, serveStatic, staticMounts, waitForApp} = require('./bundle.cjs');
+import {gameBundle, gameShell, serveStatic, staticMounts, waitForApp} from './bundle.ts';
 const bundle = gameBundle();
-const artifacts = path.join(__dirname, 'artifacts/storage-inventory');
+const artifacts = path.join(import.meta.dirname, 'artifacts/storage-inventory');
 const pixel = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 const html = gameShell(bundle, {title: 'Storage fixture', lang: 'zh-CN', viewportMeta: true});
 
@@ -74,7 +74,7 @@ async function startFixture() {
       } else if(url.pathname === '/plugin.php' || url.pathname === '/') {
         response.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}); response.end(html);
       } else if(await serveStatic(request,response,url,staticMounts(bundle))) {
-        // Static bundle assets are served by bundle.cjs.
+        // Static bundle assets are served by bundle.ts.
       } else if(url.pathname.includes('/images/')) {
         response.writeHead(200,{'Content-Type':'image/gif'}); response.end(pixel);
       } else {response.writeHead(404); response.end();}

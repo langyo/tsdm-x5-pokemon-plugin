@@ -1,9 +1,9 @@
-const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const path = require('node:path');
-const {chromium, expect: baseExpect} = require('@playwright/test');
-const {startFixture, bundle} = require('./fixture.cjs');
-const {waitForApp} = require('./bundle.cjs');
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {chromium, expect as baseExpect} from '@playwright/test';
+import {startFixture, bundle} from './fixture.ts';
+import {waitForApp} from './bundle.ts';
 
 const expect = baseExpect.configure({timeout: 10000});
 
@@ -13,7 +13,7 @@ async function run() {
   let context;
   let page;
   const errors = [];
-  const artifacts = path.join(__dirname, 'artifacts');
+  const artifacts = path.join(import.meta.dirname, 'artifacts');
   try {
     browser = await chromium.launch({headless: true});
     context = await browser.newContext({viewport: {width: 1440, height: 1100}});

@@ -11,7 +11,7 @@
 //      给出确定高度）；
 //   2. 本后台自己的页面片段（列表页、各编辑器表单的排布）；
 //   3. 滚动区接到 hikari 覆盖式滚动条上的那一半样式（滚动条的 DOM 与交互在
-//      rust/admin/host/admin-chrome.js，外观是 hikari 的 .hk-scrollbar-*）。
+//      rust/admin/host/admin-chrome.ts，外观是 hikari 的 .hk-scrollbar-*）。
 //
 // 页面片段仍包在 `#app` 下：类名都很通用（.admin-card、.adm-table），加一层
 // 限定免得与 hikari 的类名互相覆盖。

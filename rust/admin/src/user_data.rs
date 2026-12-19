@@ -9,7 +9,7 @@
 //! `generation` 代号——关掉弹窗或换人都会让代号递增，旧请求回来时对不上
 //! 就整包丢弃；`owns_busy` 记着全局忙状态是不是这一轮自己拉起的。
 //!
-//! 浏览器回归（`admin-actions.cjs` 的 user-* 五条）按 Dioxus 的类名与文案
+//! 浏览器回归（`admin-actions.ts` 的 user-* 五条）按 Dioxus 的类名与文案
 //! 定位：`.admin-table--user-item-info`、`.admin-modal-section--user-meta`、
 //! `.admin-confirm-dialog .admin-form-actions .admin-btn--danger`、向导标题
 //! 「给予物品给用户 #N」与占位「输入物品名称搜索...」。

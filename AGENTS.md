@@ -61,6 +61,16 @@
 | `scripts/` | Python & Node tooling: `docker/` (dev stack), `test/run.py` (static test suite), `publish/build.py` (WASM build + packaging), `migrate/`, `browser/` (Playwright browser regressions), `e2e/`. |
 | `dist/` | Published X5-installable plugin zips (build output). |
 
+### 2.1 Script Language Rule
+
+Hand-written JavaScript in this repository is **TypeScript (`.ts`) only**. Node 22's
+type stripping (`--experimental-strip-types`) runs it directly, so there is no build step
+for test scripts. `.js` is allowed **only as a build product** (for example the stripped
+`plugin/wasm/admin-chrome.js` emitted from `rust/admin/host/admin-chrome.ts`, or the
+vendored `plugin/wasm/glue/` and `plugin/wasm/wasi/` runtime bundles). `.mjs` is forbidden
+outright. `scripts/test/run.py` enforces both rules over the whole tree; do not
+introduce a `.mjs` file or a hand-written `.js` source to work around it.
+
 ---
 
 ## 3. PR Workflow

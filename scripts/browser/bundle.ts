@@ -7,25 +7,33 @@
 // a relative path resolves against the current working directory (scripts/browser
 // when started through npm), as it always has.
 
-const fs = require('node:fs');
+import fs from 'node:fs';
+import path from 'node:path';
+
 const fsp = fs.promises;
-const path = require('node:path');
 
 const WASM_PREFIX = '/source/plugin/pokemon/wasm/';
 const STATIC_ROOTS = {
-  [WASM_PREFIX]: path.resolve(__dirname, '../../plugin/wasm'),
+  [WASM_PREFIX]: path.resolve(import.meta.dirname, '../../plugin/wasm'),
 };
 
 const BOOT_TIMEOUT_MS = 90000;
 const FORMHASH = 'browserfixture';
+// 只有 .js：仓库里的手写脚本一律 .ts（Node 类型剥离直接跑），.js 只可能是
+// 构建产物；.mjs 全仓禁止。
 const MIME = {
-  '.wasm': 'application/wasm', '.js': 'text/javascript', '.mjs': 'text/javascript',
+  '.wasm': 'application/wasm', '.js': 'text/javascript',
   '.css': 'text/css', '.json': 'application/json', '.html': 'text/html',
   '.svg': 'image/svg+xml', '.png': 'image/png',
 };
 
-function detect(envName, bootFile, manifestFile) {
-  const defaultDirectory = path.resolve(__dirname, '../../plugin/wasm');
+export interface Bundle {
+  directory: string;
+  prefix: string;
+}
+
+function detect(envName: string, bootFile: string, manifestFile: string): Bundle {
+  const defaultDirectory = path.resolve(import.meta.dirname, '../../plugin/wasm');
   const directory = path.resolve(process.env[envName] || defaultDirectory);
   if (!fs.existsSync(directory)) throw new Error(`${envName} does not point to an existing directory: ${directory}`);
   for (const name of [bootFile, manifestFile]) {
@@ -36,11 +44,11 @@ function detect(envName, bootFile, manifestFile) {
   return {directory, prefix: WASM_PREFIX};
 }
 
-function gameBundle() {
+function gameBundle(): Bundle {
   return detect('GAME_WASM_DIRECTORY', 'boot.js', 'manifest.json');
 }
 
-function adminBundle() {
+function adminBundle(): Bundle {
   return detect('ADMIN_WASM_DIRECTORY', 'admin-boot.js', 'admin-manifest.json');
 }
 
@@ -48,14 +56,19 @@ function adminBundle() {
 // Static roots for serveStatic: the selected bundle's directory is served under
 // its own prefix, which keeps GAME_WASM_DIRECTORY=/some/other/build working for
 // the Dioxus bundles exactly as before.
-const staticMounts = bundle => ({[bundle.prefix]: bundle.directory});
+const staticMounts = (bundle: Bundle): Record<string, string> => ({[bundle.prefix]: bundle.directory});
 
-async function serveStatic(req, res, url, mounts = {}) {
+async function serveStatic(
+  req: import('node:http').IncomingMessage,
+  res: import('node:http').ServerResponse,
+  url: URL,
+  mounts: Record<string, string> = {},
+): Promise<boolean> {
   const prefix = Object.keys(STATIC_ROOTS).find(candidate => url.pathname.startsWith(candidate));
   if (!prefix) return false;
   const root = path.resolve(mounts[prefix] || STATIC_ROOTS[prefix]);
   const notFound = reason => {
-    console.error(`[bundle.cjs] 404 ${url.pathname} (${reason})`);
+    console.error(`[bundle.ts] 404 ${url.pathname} (${reason})`);
     res.writeHead(404, {'Content-Type': 'text/plain; charset=utf-8'});
     res.end('not found');
   };
@@ -85,7 +98,7 @@ async function serveStatic(req, res, url, mounts = {}) {
 
 // Resolves once the bundle is mounted: a tairitsu page is ready when boot.js
 // drops data-booting from #app.
-async function waitForApp(page, bundle) {
+async function waitForApp(page: import('@playwright/test').Page, bundle: Bundle): Promise<void> {
   await page.waitForSelector('#app:not([data-booting]), #app[data-boot-failed], #app[data-panic]', {timeout: BOOT_TIMEOUT_MS});
   const problem = await page.evaluate(() => {
     const app = document.getElementById('app');
@@ -123,7 +136,7 @@ const FORMHASH_SCRIPT = `<script>
 // Boot tail shared by both tairitsu shells: boot.js registers window.__tairitsuBoot,
 // which mounts the component into #app and removes data-booting. A failed boot is
 // rendered into #app and flagged with data-boot-failed so waitForApp reports it.
-function tairitsuBoot(prefix, bootFile, failBody) {
+function tairitsuBoot(prefix: string, bootFile: string, failBody: string): string {
   return `<script src="${prefix}${bootFile}"></script>
 <script type="module">
 (function() {
@@ -141,10 +154,18 @@ function tairitsuBoot(prefix, bootFile, failBody) {
 </script>`;
 }
 
-const escapeHtml = value => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+const escapeHtml = (value: unknown): string => String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+export interface ShellOptions {
+  title?: string;
+  lang?: string;
+  viewportMeta?: boolean;
+  extraHead?: string;
+  pageData?: Record<string, string>;
+}
 
 // Full page for the game frontend. Options: title, lang, viewportMeta, extraHead.
-function gameShell(bundle, options = {}) {
+function gameShell(bundle: Bundle, options: ShellOptions = {}): string {
   const {title = '', extraHead = ''} = options;
   return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${title ? `<title>${title}</title>` : ''}
 <link rel="stylesheet" href="${WASM_PREFIX}game.css">
@@ -170,7 +191,7 @@ const ADMIN_PAGE_DATA = {
 };
 
 // Full page for the admin frontend. Options: title, lang, extraHead, pageData.
-function adminShell(bundle, options = {}) {
+function adminShell(bundle: Bundle, options: ShellOptions = {}): string {
   const {title = '', extraHead = '', pageData = {}} = options;
   const attrs = Object.entries({...ADMIN_PAGE_DATA, ...pageData})
     .map(([key, value]) => ` data-pm-${key}="${escapeHtml(value)}"`).join('');
@@ -202,4 +223,4 @@ ${tairitsuBoot(bundle.prefix, 'admin-boot.js', `app.removeAttribute('data-bootin
 </html>`;
 }
 
-module.exports = {gameBundle, adminBundle, staticMounts, serveStatic, waitForApp, gameShell, adminShell};
+export {gameBundle, adminBundle, staticMounts, serveStatic, waitForApp, gameShell, adminShell};

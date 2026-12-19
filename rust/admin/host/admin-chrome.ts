@@ -34,8 +34,10 @@
 // 滚动映射；窗口相位机里「开着的时候关 / 关着的时候开」的反转（vdom 每次开关
 // 都换一个新节点，不存在同一个节点上的反转）。
 //
-// 由 scripts/publish/build_tairitsu_admin.py 拷成 plugin/wasm/admin-chrome.js，
-// admin-boot.js 在组件启动前装载（观察器要先于第一帧补丁就位）。
+// 这是宿主 chrome 的**源码**（TypeScript）：scripts/publish/build_tairitsu_admin.py
+// 用 Node 的类型剥离把它编译成 plugin/wasm/admin-chrome.js（最终产物），
+// admin-boot.js 在组件启动前装载（观察器要先于第一帧补丁就位）。剥离只删类型，
+// 不改变语义——所以这里不能出现 enum / namespace 这类需要代码生成的 TypeScript。
 (function () {
   'use strict';
 
@@ -43,13 +45,64 @@
   // 宿主定位的提升（useHostPromotion.ts）
   // ---------------------------------------------------------------------------
 
+  type AxisName = 'vertical' | 'horizontal' | 'both';
+
+  /** `attachOverlayScrollbars` 的选项：轴，以及轨道的定位宿主。 */
+  interface AttachOptions {
+    axis?: AxisName;
+    /** 必须恰好包着视口的那一层；缺省取视口的父节点。 */
+    host?: Element | null;
+  }
+
+  /** 一个滚动视图上挂好的滚动条：`update` 重量尺寸，`detach` 摘干净。 */
+  interface ScrollbarHandle {
+    update(): void;
+    detach(): void;
+  }
+
+  /** 一条轴（竖或横）自己的轨道、滑块与拖拽状态。 */
+  interface AxisState {
+    track: HTMLDivElement;
+    thumb: HTMLDivElement;
+    horizontal: boolean;
+    dragging: boolean;
+    dragStartClient: number;
+    dragStartScroll: number;
+    hideTimer: number;
+  }
+
+  interface AxisMetrics {
+    scrollSize: number;
+    clientSize: number;
+    scrollPos: number;
+  }
+
+  interface DrawnScale {
+    x: number;
+    y: number;
+  }
+
+  /** 一条轴挂上的事件回调，卸下滚动条时按它逐个摘。 */
+  interface AxisBinding {
+    handlers: {onDown(event: MouseEvent): void; onMove(event: MouseEvent): void; onUp(): void};
+    onTrackClick(event: MouseEvent): void;
+    onEnter(): void;
+    onLeave(): void;
+  }
+
+  /** `promoteHost` 的引用计数句柄：`release` 只撤销自己提的那一次。 */
+  interface HostPromotion {
+    promoted: boolean;
+    release(): void;
+  }
+
   // 轨道是 `position: absolute`，挂在宿主里；宿主若是 static，轨道会贴到更外层
   // 的定位祖先上去。首个调用者把它提成 `relative`，最后一个释放时还原——按
   // 引用计数，免得同一宿主上另一条滚动条的释放把定位抽走。
   const POSITION_GUARD_ATTR = 'data-hk-overlay-scrollbar-positioned';
-  const promotedHosts = new WeakMap();
+  const promotedHosts = new WeakMap<Element, {count: number; saved: string}>();
 
-  function promoteHost(host) {
+  function promoteHost(host: HTMLElement): HostPromotion {
     let entry = promotedHosts.get(host);
     if (!entry) {
       entry = {count: 0, saved: host.style.position};
@@ -80,7 +133,7 @@
   // attachOverlayScrollbars（useOverlayScrollbar.ts）
   // ---------------------------------------------------------------------------
 
-  function axisMetrics(viewport, horizontal) {
+  function axisMetrics(viewport: HTMLElement, horizontal: boolean): AxisMetrics {
     return {
       scrollSize: horizontal ? viewport.scrollWidth : viewport.scrollHeight,
       clientSize: horizontal ? viewport.clientWidth : viewport.clientHeight,
@@ -88,12 +141,12 @@
     };
   }
 
-  function isRtlAxis(viewport, horizontal) {
+  function isRtlAxis(viewport: HTMLElement, horizontal: boolean): boolean {
     if (!horizontal) return false;
     return getComputedStyle(viewport).direction === 'rtl';
   }
 
-  function makeAxisState(horizontal) {
+  function makeAxisState(horizontal: boolean): AxisState {
     const track = document.createElement('div');
     track.className = 'hk-scrollbar-track';
     if (horizontal) track.setAttribute('data-axis', 'horizontal');
@@ -105,7 +158,7 @@
 
   // 画出来的尺寸 ÷ 排版尺寸（layoutGeometry.ts 的 drawnScale）：指针走的是画
   // 出来的像素，轨道是排版出来的，根被缩放 / 缩放视图时两者不一样。
-  function drawnScale(element) {
+  function drawnScale(element: HTMLElement): DrawnScale {
     const rect = element.getBoundingClientRect();
     return {
       x: element.offsetWidth > 0 ? rect.width / element.offsetWidth : 0,
@@ -116,24 +169,24 @@
   // 把共享的滚动条外观挂到一个滚动视口上。`opts.axis` 是 `"vertical"`（默认）、
   // `"horizontal"` 或 `"both"`；`opts.host` 是轨道的定位宿主——必须是**恰好包着
   // 视口**的那一层（轨道的内缩从它的边算起），默认取视口的父节点。
-  function attachOverlayScrollbars(viewport, opts) {
+  function attachOverlayScrollbars(viewport: HTMLElement, opts?: AttachOptions): ScrollbarHandle {
     const options = opts || {};
-    const axis = options.axis || 'vertical';
-    const parent = options.host || viewport.parentElement;
+    const axis: AxisName = options.axis || 'vertical';
+    const parent = (options.host || viewport.parentElement) as HTMLElement | null;
     if (!parent) return {update() {}, detach() {}};
 
     const promotion = promoteHost(parent);
     if (promotion.promoted) parent.setAttribute(POSITION_GUARD_ATTR, 'true');
 
-    const states = [];
+    const states: AxisState[] = [];
     if (axis !== 'horizontal') states.push(makeAxisState(false));
     if (axis !== 'vertical') states.push(makeAxisState(true));
     for (const state of states) parent.appendChild(state.track);
 
     let detached = false;
-    let resizeObserver = null;
+    let resizeObserver: ResizeObserver | null = null;
 
-    function updateAxis(state, horizontal) {
+    function updateAxis(state: AxisState, horizontal: boolean): void {
       const metrics = axisMetrics(viewport, horizontal);
       if (metrics.scrollSize <= metrics.clientSize) {
         // 内容装得下：不画条。
@@ -159,25 +212,28 @@
       }
     }
 
-    function update() {
+    function update(): void {
       if (detached) return;
       for (const state of states) updateAxis(state, state.horizontal);
     }
 
     // 滚动时亮一下，过一会儿自己淡掉。
-    function flash(state) {
+    function flash(state: AxisState): void {
       state.track.classList.add('is-scrolling');
       clearTimeout(state.hideTimer);
-      state.hideTimer = setTimeout(() => state.track.classList.remove('is-scrolling'), 1200);
+      state.hideTimer = window.setTimeout(() => state.track.classList.remove('is-scrolling'), 1200);
     }
 
-    function onScroll() {
+    function onScroll(): void {
       update();
       for (const state of states) flash(state);
     }
 
-    function makeDragHandlers(state, horizontal) {
-      const onMove = (event) => {
+    function makeDragHandlers(
+      state: AxisState,
+      horizontal: boolean,
+    ): {onDown(event: MouseEvent): void; onMove(event: MouseEvent): void; onUp(): void} {
+      const onMove = (event: MouseEvent): void => {
         if (!state.dragging) return;
         const metrics = axisMetrics(viewport, horizontal);
         // 指针移动的是画出来的像素，要先换算成轨道自己的单位，滑块才跟手。
@@ -195,13 +251,13 @@
         if (horizontal) viewport.scrollLeft = target;
         else viewport.scrollTop = target;
       };
-      const onUp = () => {
+      const onUp = (): void => {
         state.dragging = false;
         state.thumb.classList.remove('is-dragging');
         document.removeEventListener('mousemove', onMove);
         document.removeEventListener('mouseup', onUp);
       };
-      const onDown = (event) => {
+      const onDown = (event: MouseEvent): void => {
         event.preventDefault();
         event.stopPropagation();
         state.dragging = true;
@@ -214,10 +270,10 @@
       return {onDown, onMove, onUp};
     }
 
-    function attachAxis(state) {
+    function attachAxis(state: AxisState): AxisBinding {
       const horizontal = state.horizontal;
       const handlers = makeDragHandlers(state, horizontal);
-      const onTrackClick = (event) => {
+      const onTrackClick = (event: MouseEvent): void => {
         if (event.target === state.thumb) return;
         const rect = state.track.getBoundingClientRect();
         const ratio = horizontal
@@ -232,8 +288,8 @@
           viewport.scrollTop = ratio * max;
         }
       };
-      const onEnter = () => state.track.classList.add('is-hovering');
-      const onLeave = () => state.track.classList.remove('is-hovering');
+      const onEnter = (): void => state.track.classList.add('is-hovering');
+      const onLeave = (): void => state.track.classList.remove('is-hovering');
       state.thumb.addEventListener('mousedown', handlers.onDown);
       state.track.addEventListener('click', onTrackClick);
       state.track.addEventListener('mouseenter', onEnter);
@@ -278,10 +334,17 @@
   // 滚动区登记表：哪个元素滚、轨道挂在哪一层
   // ---------------------------------------------------------------------------
 
+  /** 一条滚动区登记：视口选择器、可选的宿主选择器（null = 视口的父节点）、可选固定轴。 */
+  interface Region {
+    viewport: string;
+    host: string | null;
+    axis: AxisName | null;
+  }
+
   // 与 Vue 各组件的调用点一一对应。宿主片段（后台自己的滚动区）统一写成
   // `data-hk-scroll`（宿主）包着 `data-hk-scroll-viewport`（视口）两层，登记
   // 表只收这一条约定；视口上的 `data-hk-scroll-axis` 选轴，默认竖向。
-  const REGIONS = [
+  const REGIONS: Region[] = [
     {viewport: '.s-admin-shell-scroll', host: '.s-admin-shell-main', axis: 'vertical'},
     {viewport: '.hk-modal-body-scroll', host: '.hk-modal-body', axis: 'vertical'},
     {viewport: '.hk-select-popout-body', host: '.hk-select-popout-host', axis: 'vertical'},
@@ -291,20 +354,22 @@
     {viewport: '[data-hk-scroll-viewport]', host: null, axis: null},
   ];
 
-  function regionAxis(region, viewport) {
+  function regionAxis(region: Region, viewport: HTMLElement): AxisName {
     if (region.axis) return region.axis;
     const declared = viewport.getAttribute('data-hk-scroll-axis');
     return declared === 'horizontal' || declared === 'both' ? declared : 'vertical';
   }
 
   // 视口 → 滚动条句柄。视口从文档里摘掉后下一次扫描就释放，所以强引用不会积压。
-  const attached = new Map();
+  const attached = new Map<HTMLElement, ScrollbarHandle>();
 
-  function scanRegions() {
+  function scanRegions(): void {
     for (const region of REGIONS) {
-      for (const viewport of document.querySelectorAll(region.viewport)) {
+      for (const viewport of document.querySelectorAll<HTMLElement>(region.viewport)) {
         if (attached.has(viewport)) continue;
-        const host = region.host ? viewport.closest(region.host) : viewport.parentElement;
+        const host = (
+          region.host ? viewport.closest<HTMLElement>(region.host) : viewport.parentElement
+        ) as HTMLElement | null;
         // 宿主必须恰好包着视口：找不到就别乱挂。
         if (!host) continue;
         attached.set(viewport, attachOverlayScrollbars(viewport, {axis: regionAxis(region, viewport), host}));
@@ -317,13 +382,44 @@
     }
   }
 
-  function updateScrollbars() {
+  function updateScrollbars(): void {
     for (const handle of attached.values()) handle.update();
   }
 
   // ---------------------------------------------------------------------------
   // 进出场（surfaceMachine.ts + useSurfaceMachine.ts）
   // ---------------------------------------------------------------------------
+
+  type PhasePair = 'enter-from' | 'enter-to' | 'leave-from' | 'leave-to';
+
+  /** 窗口登记表里的一层：在根之内找哪个元素、挂哪个过渡名前缀。 */
+  interface SurfaceLayer {
+    select?: string;
+    prefix: (el: HTMLElement) => string;
+  }
+
+  /** 一类窗口：vdom 插入 / 移除的根，可选的同进退兄弟节点，以及各层的过渡名。 */
+  interface Surface {
+    root: string;
+    with?: string;
+    /** `false` = 入场由后台自己的 keyframes 管，这里只补退场。 */
+    enter?: boolean;
+    /** `true` = 退场不因用户在别处上手而提前落幕（提示条）。 */
+    linger?: boolean;
+    layers: SurfaceLayer[];
+  }
+
+  /** 解出来的一层：具体元素 + 这一回合要用的过渡名前缀。 */
+  interface ResolvedLayer {
+    el: HTMLElement;
+    prefix: string;
+  }
+
+  /** 一批变动里的一条节点记录：节点与它当时的父节点。 */
+  interface MutationEntry {
+    node: Element;
+    parent: Node;
+  }
 
   // `*From` 相位里等一会儿再翻到 `*To`（给起始姿势留出画过的一帧）；翻过去之后
   // 到截止还留的余量。与 useSurfaceMachine 的 flipBudget / slack 同值。
@@ -334,7 +430,7 @@
 
   // 元素此刻过渡的时长（含延迟），取 `transition-duration` 列表里最长的一档；
   // 没有过渡（减动效）就是 0。
-  function transitionMs(element) {
+  function transitionMs(element: HTMLElement): number {
     const style = getComputedStyle(element);
     const durations = parseTimeList(style.transitionDuration);
     const delays = parseTimeList(style.transitionDelay);
@@ -345,7 +441,7 @@
     return longest;
   }
 
-  function parseTimeList(value) {
+  function parseTimeList(value: string): number[] {
     if (!value) return [0];
     return value.split(',').map((part) => {
       const text = part.trim();
@@ -357,7 +453,7 @@
 
   // `classesForPair`：相位 → Vue 风格的过渡类。名字与各家 SCSS 里已经在动的
   // 那批一模一样，换的只是谁、什么时候去翻这些类。
-  function classesForPair(prefix, pair) {
+  function classesForPair(prefix: string, pair: PhasePair): string[] {
     switch (pair) {
       case 'enter-from': return [prefix + '-enter-from', prefix + '-enter-active'];
       case 'enter-to': return [prefix + '-enter-to', prefix + '-enter-active'];
@@ -370,18 +466,18 @@
   // 相位机的一个回合：`from` 相位（起始姿势）→ 隔两帧翻到 `to` 相位 → 过渡跑完
   // （或到截止）→ `done`。截止一律用 setTimeout 兜底：帧 starving 时跳过动画，
   // 不停在半路。
-  function runPhases(layers, entering, done) {
-    const fromPair = entering ? 'enter-from' : 'leave-from';
-    const toPair = entering ? 'enter-to' : 'leave-to';
-    const added = new Map(); // 元素 → 这一回合加在上面的类
-    const paintFrom = () => {
+  function runPhases(layers: ResolvedLayer[], entering: boolean, done: () => void): void {
+    const fromPair: PhasePair = entering ? 'enter-from' : 'leave-from';
+    const toPair: PhasePair = entering ? 'enter-to' : 'leave-to';
+    const added = new Map<HTMLElement, string[]>(); // 元素 → 这一回合加在上面的类
+    const paintFrom = (): void => {
       for (const layer of layers) {
         const classes = classesForPair(layer.prefix, fromPair);
         layer.el.classList.add(...classes);
         added.set(layer.el, classes);
       }
     };
-    const clear = () => {
+    const clear = (): void => {
       for (const [el, classes] of added) el.classList.remove(...classes);
     };
 
@@ -407,7 +503,7 @@
       requestAnimationFrame(arm);
     }
 
-    function arm() {
+    function arm(): void {
       let duration = 0;
       for (const layer of layers) duration = Math.max(duration, transitionMs(layer.el));
       if (!duration) {
@@ -418,14 +514,14 @@
       }
       let finished = false;
       let timer = 0;
-      const finish = () => {
+      const finish = (): void => {
         if (finished) return;
         finished = true;
         clearTimeout(timer);
         clear();
         done();
       };
-      timer = setTimeout(finish, FLIP_BUDGET_MS + duration + SLACK_MS);
+      timer = window.setTimeout(finish, FLIP_BUDGET_MS + duration + SLACK_MS);
       requestAnimationFrame(() => {
         if (finished) return;
         for (const layer of layers) {
@@ -435,7 +531,7 @@
           added.set(layer.el, classes);
         }
         clearTimeout(timer);
-        timer = setTimeout(finish, duration + SLACK_MS);
+        timer = window.setTimeout(finish, duration + SLACK_MS);
       });
     }
   }
@@ -443,7 +539,7 @@
   // 窗口登记表。`root` 是 vdom 插入 / 移除的那个节点；`with` 是与它同进同退的
   // 兄弟节点（遮罩 + 面板）；`layers` 是各自带过渡名前缀的层——`select` 在根
   // 之内找层元素，留空表示层就是根自己。
-  const SURFACES = [
+  const SURFACES: Surface[] = [
     // Modal（含确认框）：遮罩与面板各自过渡，面板的居中在 translate 上、不参与。
     {
       root: '.hk-modal-root',
@@ -480,19 +576,19 @@
 
   const ROOT_SELECTOR = SURFACES.map((surface) => surface.root).join(',');
 
-  function drawerSidePrefix(panel) {
+  function drawerSidePrefix(panel: HTMLElement): string {
     const side = Array.from(panel.classList).find((name) => /^hk-drawer-(left|right|top|bottom)$/.test(name));
     return side || 'hk-drawer-left';
   }
 
-  function resolveLayers(surface, nodes) {
-    const layers = [];
+  function resolveLayers(surface: Surface, nodes: Element[]): ResolvedLayer[] {
+    const layers: ResolvedLayer[] = [];
     for (const layer of surface.layers) {
       for (const node of nodes) {
         if (!layer.select || node.matches(layer.select)) {
-          layers.push({el: node, prefix: layer.prefix(node)});
+          layers.push({el: node as HTMLElement, prefix: layer.prefix(node as HTMLElement)});
         } else {
-          const el = node.querySelector(layer.select);
+          const el = node.querySelector<HTMLElement>(layer.select);
           if (el) layers.push({el, prefix: layer.prefix(el)});
         }
       }
@@ -501,7 +597,7 @@
   }
 
   // 窗口挂上来了（根节点连同它的兄弟节点）：从起始姿势进场。
-  function playEnter(surface, nodes) {
+  function playEnter(surface: Surface, nodes: Element[]): void {
     // 同一类窗口还在退场的，此刻让位、当场摘掉。vdom 每次开关都换新节点，
     // 「关了马上又开」在这里就是相位机的反转——台上只留一个；否则新旧两份
     // 并存到退场演完，按内容找元素（label 的 for、按 class 的定位器）会串。
@@ -517,8 +613,8 @@
   // 话，新旧两份会并存到退场演完：按 id 找元素（label 的 for、聚焦）和验收脚本
   // 的 testid 定位器都认文档里的第一个，摘掉旧的那份的 `id` / `data-testid`，
   // 命中的就只会是新窗口。vdom 已经撒手，改这些属性不会和补丁打架。
-  function detachIdentity(node) {
-    const forget = (el) => {
+  function detachIdentity(node: Element): void {
+    const forget = (el: Element): void => {
       el.removeAttribute('id');
       el.removeAttribute('data-testid');
     };
@@ -529,16 +625,16 @@
   // 窗口被 vdom 摘掉了：把它放回原来的父节点末尾（对 vdom 不可见的位置），
   // 冻住内容演完退场，再把节点真正删掉。原地停放，包含块与层叠都还是原来的：
   // 弹窗里的下拉、头部里的菜单都贴得回原处。
-  function playLeave(surface, nodes, parent) {
+  function playLeave(surface: Surface, nodes: Element[], parent: Node): void {
     for (const node of nodes) {
       detachIdentity(node);
       node.setAttribute(LEAVING_ATTR, '');
       node.setAttribute('inert', '');
       node.setAttribute('aria-hidden', 'true');
-      node.style.pointerEvents = 'none';
+      (node as HTMLElement).style.pointerEvents = 'none';
       // 压到同层的新窗口之下：关掉之后紧接着再开一个时，退场的那个别盖在上面。
       const zIndex = parseInt(getComputedStyle(node).zIndex, 10);
-      if (!Number.isNaN(zIndex)) node.style.zIndex = String(zIndex - 1);
+      if (!Number.isNaN(zIndex)) (node as HTMLElement).style.zIndex = String(zIndex - 1);
     }
     for (const node of nodes) parent.appendChild(node);
     runPhases(resolveLayers(surface, nodes), false, () => {
@@ -548,8 +644,13 @@
 
   // 把一批变动里的根节点和它的兄弟节点配成一组窗口。`pool` 是同一批里的节点
   // 条目（带各自的父节点），`consumed` 记下已经归进某一组的。
-  function groupSurface(surface, entry, pool, consumed) {
-    const nodes = [entry.node];
+  function groupSurface(
+    surface: Surface,
+    entry: MutationEntry,
+    pool: MutationEntry[],
+    consumed: WeakSet<Element>,
+  ): Element[] {
+    const nodes: Element[] = [entry.node];
     consumed.add(entry.node);
     if (surface.with) {
       for (const other of pool) {
@@ -565,7 +666,7 @@
   // 用户一上手，还在退场的窗口立刻落幕。退场中的窗口不拦指针，点击会穿过去；
   // 点穿一个看得见却已经死了的窗口，比当场撤掉更别扭，也没道理让界面为一段
   // 动画空等。`linger` 的（提示条）不在此列。
-  function finishLeaving() {
+  function finishLeaving(): void {
     for (const surface of SURFACES) {
       if (surface.linger) continue;
       const selector = surface.with ? surface.root + ',' + surface.with : surface.root;
@@ -575,22 +676,26 @@
     }
   }
 
-  function onMutations(records) {
-    const added = [];
-    const removed = [];
+  function onMutations(records: MutationRecord[]): void {
+    const added: MutationEntry[] = [];
+    const removed: MutationEntry[] = [];
     for (const record of records) {
       for (const node of record.addedNodes) {
-        if (node.nodeType === 1 && !node.hasAttribute(LEAVING_ATTR)) added.push({node, parent: record.target});
+        if (node.nodeType === 1 && !(node as Element).hasAttribute(LEAVING_ATTR)) {
+          added.push({node: node as Element, parent: record.target});
+        }
       }
       for (const node of record.removedNodes) {
-        if (node.nodeType === 1 && !node.hasAttribute(LEAVING_ATTR)) removed.push({node, parent: record.target});
+        if (node.nodeType === 1 && !(node as Element).hasAttribute(LEAVING_ATTR)) {
+          removed.push({node: node as Element, parent: record.target});
+        }
       }
     }
 
     // 退场：vdom 摘掉的窗口根节点。父节点也在这批里被摘了（整页连同里面的
     // 窗口一起没了）的不演。
-    const leaving = new WeakSet();
-    const consumed = new WeakSet();
+    const leaving = new WeakSet<Element>();
+    const consumed = new WeakSet<Element>();
     for (const entry of removed) {
       if (consumed.has(entry.node)) continue;
       const surface = SURFACES.find((candidate) => entry.node.matches(candidate.root));
@@ -628,7 +733,7 @@
   // 任何一批 DOM 变动之后：重扫滚动区（新开的弹窗要挂条），再把挂着的滚动条
   // 全部校一遍（「加载更多」把表格撑高了滑块也要跟上）。合成到下一帧，一批
   // 变动只量一次排版。
-  function scheduleScan() {
+  function scheduleScan(): void {
     if (frame) return;
     frame = requestAnimationFrame(() => {
       frame = 0;
@@ -637,7 +742,7 @@
     });
   }
 
-  function start() {
+  function start(): void {
     const observer = new MutationObserver((records) => {
       onMutations(records);
       scheduleScan();
@@ -657,7 +762,7 @@
     updateScrollbars();
   }
 
-  globalThis.__adminChrome = {
+  (globalThis as unknown as {__adminChrome: unknown}).__adminChrome = {
     attachOverlayScrollbars,
     playEnter,
     playLeave,

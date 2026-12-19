@@ -7,7 +7,7 @@
 // Edge/Chrome headless。
 //
 // 用法：
-//   TSDM_VERIFY_USER=admin TSDM_VERIFY_PASS=*** node scripts/verify_game.mjs [baseUrl]
+//   TSDM_VERIFY_USER=admin TSDM_VERIFY_PASS=*** node --experimental-strip-types --disable-warning=ExperimentalWarning scripts/verify_game.ts [baseUrl]
 //   可选 TSDM_VERIFY_BROWSER 指定浏览器可执行文件；默认 baseUrl=https://localhost。
 //   可选 TSDM_VERIFY_CDP_PORT 换调试端口（端口上已有浏览器在应答时脚本会报错
 //   而不是连上去）。可选 TSDM_VERIFY_COOKIES=<JSON 文件> 直接带入一份已登录

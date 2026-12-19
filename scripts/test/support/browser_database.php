@@ -1,5 +1,5 @@
 <?php
-/** Fixture lifecycle for live-player.cjs. Never connects to an existing game database. */
+/** Fixture lifecycle for live-player.ts. Never connects to an existing game database. */
 if (PHP_SAPI !== 'cli') exit('CLI only');
 $database = getenv('TSDM_TEST_DB') ?: '';
 $owner = getenv('TSDM_TEST_OWNER') ?: '';

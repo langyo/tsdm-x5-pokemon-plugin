@@ -189,7 +189,7 @@ jobs:
       - name: Exercise game WASM against PHP and MariaDB
         if: steps.download-wasm.outcome == 'success'
         working-directory: scripts/browser
-        run: node live-player.cjs
+        run: node --experimental-strip-types --disable-warning=ExperimentalWarning live-player.ts
       - name: Save live browser diagnostics
         if: failure()
         uses: actions/upload-artifact@v6
@@ -277,7 +277,7 @@ jobs:
 
       - name: Boot the freshly built game component in Chromium
         working-directory: scripts/browser
-        run: node tairitsu-smoke.cjs
+        run: node --experimental-strip-types --disable-warning=ExperimentalWarning tairitsu-smoke.ts
 
       # The browser regression suites (game and admin) against the freshly
       # built bundles. They were written against the Dioxus frontend and kept

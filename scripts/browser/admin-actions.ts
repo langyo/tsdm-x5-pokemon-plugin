@@ -1,11 +1,11 @@
-const fs = require('node:fs/promises');
-const http = require('node:http');
-const path = require('node:path');
-const assert = require('node:assert/strict');
-const {chromium, expect} = require('@playwright/test');
-const {adminBundle, adminShell, serveStatic, staticMounts, waitForApp} = require('./bundle.cjs');
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import {chromium, expect} from '@playwright/test';
+import {adminBundle, adminShell, serveStatic, staticMounts, waitForApp} from './bundle.ts';
 const bundle = adminBundle();
-const artifacts = path.join(__dirname, 'artifacts/admin-actions');
+const artifacts = path.join(import.meta.dirname, 'artifacts/admin-actions');
 const html = adminShell(bundle);
 async function fixture(options = {}) {
   const state = {requests: [], rows: {}, unexpected: [], hold: null, afterHold: null, fail: null, failNetwork: null, releases: [], completed: [], itemReplies: {},
@@ -58,7 +58,7 @@ async function fixture(options = {}) {
         state.completed.push(payload);
         res.writeHead(200, {'Content-Type':'application/json; charset=utf-8'}); res.end(JSON.stringify(result));
       } else if (await serveStatic(req, res, url, staticMounts(bundle))) {
-        // Static bundle assets are served by bundle.cjs.
+        // Static bundle assets are served by bundle.ts.
       } else if (url.pathname === '/plugin.php') { res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});res.end(html); }
       else {res.writeHead(404);res.end();}
     } catch (error) {state.unexpected.push(String(error));res.writeHead(500);res.end(String(error));}

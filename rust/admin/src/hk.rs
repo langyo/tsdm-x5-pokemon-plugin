@@ -364,7 +364,7 @@ impl ChromeAction {
 /// 恰好包着视口、只管定位——滚动条的轨道挂在它末尾；内层
 /// （`data-hk-scroll-viewport`）才是滚动的那个。`class` 落在外层上，`axis`
 /// 是 `"vertical"` / `"horizontal"` / `"both"`。轨道由宿主 chrome
-/// （rust/admin/host/admin-chrome.js，hikari `useOverlayScrollbar` 的移植）挂。
+/// （rust/admin/host/admin-chrome.ts，hikari `useOverlayScrollbar` 的移植）挂。
 pub fn scroll_region(class: &str, axis: &str, children: Vec<VNode>) -> VNode {
     rsx! {
         div { class: class, "data-hk-scroll": "true", "data-hk-scroll-axis": axis,

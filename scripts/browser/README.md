@@ -4,14 +4,13 @@ These tests load the compiled game and admin WASM in Chromium. An isolated local
 provides API fixtures; no forum account or production data is used. PHP and real
 database behavior are also covered by the optional live integration below.
 
-Build both WASM frontends and their CSS before running (install `wasm-bindgen-cli`
-at the `wasm-bindgen` version recorded in `Cargo.lock`):
+The suites are TypeScript sources (`.ts`) run directly by Node's type stripping; the
+repository forbids hand-written `.mjs` and allows `.js` only as a build product. Build
+both tairitsu components and their CSS into `plugin/wasm` before running:
 
 ```sh
-rustup target add wasm32-unknown-unknown
-cargo build --locked --release --target wasm32-unknown-unknown -p _admin -p _game
-wasm-bindgen --target web --out-dir plugin/wasm --out-name _admin target/wasm32-unknown-unknown/release/_admin.wasm
-wasm-bindgen --target web --out-dir plugin/wasm --out-name _game target/wasm32-unknown-unknown/release/_game.wasm
+python scripts/publish/build_tairitsu_poc.py --skip-vendor
+python scripts/publish/build_tairitsu_admin.py --skip-vendor
 cd scripts/browser
 npm ci --ignore-scripts
 npx playwright install chromium
@@ -19,8 +18,9 @@ npm test
 ```
 
 Use `npm run test:battle`, `npm run test:inventory`, `npm run test:player`,
-`npm run test:admin`, or `npm run test:effects` to run one suite. Node.js 20 or
-newer is required. On Linux, use `npx playwright install --with-deps chromium`
+`npm run test:admin`, or `npm run test:effects` to run one suite. Node.js 22.6 or
+newer is required for `--experimental-strip-types` (the npm scripts set the flag
+through `NODE_OPTIONS`). On Linux, use `npx playwright install --with-deps chromium`
 to install browser system libraries as well.
 
 The battle suite covers touch and keyboard item details, PP selection, pending
@@ -66,31 +66,31 @@ live forum.
 
 ## tairitsu bundles (wasm)
 
-The suites are bundle-agnostic. `bundle.cjs` serves static files from
-`plugin/wasm` and `plugin/wasm` under `/source/plugin/pokemon/` and renders
-the page the real plugin serves for the selected bundle: the Dioxus shell above,
-or the `plugin/game_v2.inc.php` / `plugin/admin_v2.inc.php` layout (formhash
-fetch wrapper, then `boot.js` / `admin-boot.js`, then the module that calls
-`window.__tairitsuBoot()` into `<div id="app" data-booting>`) when the directory
-holds the boot script and its manifest. Point the variables at the tairitsu
-output to run the very same assertions against it:
+The suites are bundle-agnostic. `bundle.ts` serves static files from `plugin/wasm`
+under `/source/plugin/pokemon/` and renders the page the real plugin serves
+(`plugin/game.inc.php` / `plugin/admin.inc.php`: the formhash fetch wrapper, then
+`boot.js` / `admin-boot.js`, then the module that calls `window.__tairitsuBoot()`
+into `<div id="app" data-booting>`). Point the directory variables at another
+build to run the very same assertions against it:
 
 ```sh
 cd scripts/browser
 npm run test:tairitsu                                       # all five suites
-GAME_WASM_DIRECTORY=../../plugin/wasm node battle-actions.cjs
-ADMIN_WASM_DIRECTORY=../../plugin/wasm node admin-actions.cjs
+NODE_OPTIONS="--experimental-strip-types --disable-warning=ExperimentalWarning" \
+  GAME_WASM_DIRECTORY=../../plugin/wasm node battle-actions.ts
+NODE_OPTIONS="--experimental-strip-types --disable-warning=ExperimentalWarning" \
+  ADMIN_WASM_DIRECTORY=../../plugin/wasm node admin-actions.ts
 ```
 
 Each suite waits up to 90 seconds for `#app` to lose `data-booting` after its
 first navigation and after every reload; a failed boot is reported with the
 error rendered into `#app`. Differences between the bundles show up as ordinary
-assertion failures. `node tairitsu-smoke.cjs` is a boot-only check of the same
+assertion failures. `npm run smoke:tairitsu` is a boot-only check of the same
 bundle on chromium, firefox and webkit.
 
 ## Live PHP and MariaDB integration
 
-`live-player.cjs` sends every API request from the real game WASM to PHP CGI and
+`live-player.ts` sends every API request from the real game WASM to PHP CGI and
 MariaDB. It checks purchasing medicine, finding it in the backpack, and using it
 on an eligible Pokemon, then starting a battle, using a skill and reloading it.
 Assertions also read the database to verify money, inventory, HP, PP, revisions, and
@@ -100,8 +100,9 @@ Use a disposable local MariaDB server and a database user allowed to create and
 drop test databases. PHP CLI and CGI both need `mysqli`. From the repository root:
 
 ```sh
-TSDM_DB_HOST=127.0.0.1 TSDM_DB_PORT=3306 TSDM_DB_USER=root \
-  TSDM_DB_PASSWORD=test-password node scripts/browser/live-player.cjs
+NODE_OPTIONS="--experimental-strip-types --disable-warning=ExperimentalWarning" \
+  TSDM_DB_HOST=127.0.0.1 TSDM_DB_PORT=3306 TSDM_DB_USER=root \
+  TSDM_DB_PASSWORD=test-password node scripts/browser/live-player.ts
 ```
 
 Set `TSDM_PHP_CLI`, `TSDM_PHP_CGI`, or `TSDM_PHP_INI` when PHP executables or their

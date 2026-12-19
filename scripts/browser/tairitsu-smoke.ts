@@ -1,24 +1,24 @@
 // tairitsu 前端（wasm/game）跨引擎冒烟：chromium / firefox / webkit。
 //
-// readiness 前置条件 3（多浏览器抽测）的无人值守实现：verify_game.mjs 深度
+// readiness 前置条件 3（多浏览器抽测）的无人值守实现：verify_game.ts 深度
 // 绑定 CDP（Firefox 无 CDP，Safari 无 Windows 版），本套件改走 Playwright，
 // 引擎由 PM_BROWSER 环境变量选择；webkit 与 Safari 同源于 WebCore，作为
 // Safari 兼容性的代理信号。
 //
 // 断言刻意保持"启动级"：boot 完成（data-booting 移除）、首屏渲染
 // （.app-layout）、调度器活着（__tairitsuFrames.ran > 0）、无 panic。
-// 功能级深断言由 chromium 的 verify_game.mjs / npm test 覆盖。
+// 功能级深断言由 chromium 的 verify_game.ts / npm test 覆盖。
 //
 // 用法：
-//   node scripts/browser/tairitsu-smoke.cjs              # chromium 基线
-//   PM_BROWSER=firefox node scripts/browser/tairitsu-smoke.cjs
-//   PM_BROWSER=webkit  node scripts/browser/tairitsu-smoke.cjs
-const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const http = require('node:http');
-const path = require('node:path');
-const { chromium, firefox, webkit } = require('@playwright/test');
-const { serveStatic } = require('./bundle.cjs');
+//   node scripts/browser/tairitsu-smoke.ts              # chromium 基线
+//   PM_BROWSER=firefox node scripts/browser/tairitsu-smoke.ts
+//   PM_BROWSER=webkit  node scripts/browser/tairitsu-smoke.ts
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import { chromium, firefox, webkit } from '@playwright/test';
+import { serveStatic } from './bundle.ts';
 
 const ENGINES = { chromium, firefox, webkit };
 // 引擎二选一来源：argv（npm run 跨平台友好）优先于 PM_BROWSER 环境变量。
@@ -27,7 +27,7 @@ const engine = ENGINES[engineName];
 if (!engine) throw new Error(`未知引擎 PM_BROWSER=${engineName}（可选 chromium/firefox/webkit）`);
 
 const prefix = '/source/plugin/pokemon/wasm/';
-const artifacts = path.join(__dirname, 'artifacts/tairitsu-smoke');
+const artifacts = path.join(import.meta.dirname, 'artifacts/tairitsu-smoke');
 const port = 18923 + ['chromium', 'firefox', 'webkit'].indexOf(engineName);
 
 // game 的 API 面：/plugin.php?id=pokemon:pokemon&endpoint=...&action=...
@@ -51,7 +51,7 @@ async function startServer() {
         res.end(JSON.stringify(mockApi(url)));
         return;
       }
-      // 静态资源与回归套件共用 bundle.cjs 的 serveStatic：同一个根目录、同一张 MIME 表。
+      // 静态资源与回归套件共用 bundle.ts 的 serveStatic：同一个根目录、同一张 MIME 表。
       if (await serveStatic(req, res, url)) return;
       // 页面骨架复刻 game_v2.inc.php：#app[data-booting] + boot.js + 启动脚本。
       const page = `<!doctype html><html lang="zh-CN"><meta charset="utf-8">

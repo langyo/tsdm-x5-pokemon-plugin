@@ -41,10 +41,11 @@ WASM_ARTIFACT = ADMIN_DIR / "target" / "wasm32-wasip2" / "release" / "_admin.was
 COMPONENT = "_admin"
 
 # 宿主 chrome：hikari 留给宿主驱动的两样东西（覆盖式滚动条、窗口进出场）。
-# 源码在前端仓库里，和 styles/ 一样由这里拷进 plugin/wasm，admin-boot.js 在
-# 组件启动前装载它。缓存戳取它自己的 mtime，不跟 wasm 的构建戳走：只改了它、
-# Rust 没动的时候 wasm 的构建戳不变，它不能跟着一起被浏览器缓存住。
-HOST_CHROME_SOURCE = ADMIN_DIR / "host" / "admin-chrome.js"
+# 源码是 TypeScript（仓库规则：手写 JS 一律 .ts，.js 只做产物），由这里用 Node
+# 的类型剥离编译成 plugin/wasm/admin-chrome.js，admin-boot.js 在组件启动前装载。
+# 缓存戳取产物自己的 mtime，不跟 wasm 的构建戳走：只改了它、Rust 没动的时候
+# wasm 的构建戳不变，它不能跟着一起被浏览器缓存住。
+HOST_CHROME_SOURCE = ADMIN_DIR / "host" / "admin-chrome.ts"
 HOST_CHROME_NAME = "admin-chrome.js"
 
 # 注入 admin-boot.js 的宿主 chrome 装载段（落在 __tairitsuBoot 之前）。
@@ -131,10 +132,23 @@ def bust_wrapper_cache(build_id: str) -> None:
 
 
 def copy_host_chrome() -> None:
-    """rust/admin/host/admin-chrome.js → plugin/wasm/admin-chrome.js（原样拷贝）。"""
+    """rust/admin/host/admin-chrome.ts → plugin/wasm/admin-chrome.js（剥离类型）。"""
+    node = shutil.which("node") or "node"
+    script = (
+        "const fs=require('fs'),m=require('node:module');"
+        "const src=fs.readFileSync(process.argv[1],'utf8');"
+        "process.stdout.write(m.stripTypeScriptTypes(src,{mode:'strip'}));"
+    )
+    result = subprocess.run(
+        [node, "--disable-warning=ExperimentalWarning", "-e", script, str(HOST_CHROME_SOURCE)],
+        check=False,
+        capture_output=True,
+    )
+    if result.returncode != 0:
+        sys.exit(f"host chrome type stripping failed:\n{result.stderr.decode('utf-8', 'replace')}")
     output = OUT / HOST_CHROME_NAME
-    shutil.copyfile(HOST_CHROME_SOURCE, output)
-    print(f"[admin] host chrome → {output.name} ({output.stat().st_size} bytes)")
+    output.write_bytes(result.stdout)
+    print(f"[admin] host chrome → {output.name} ({len(result.stdout)} bytes)")
 
 
 def replace_once(text: str, old: str, new: str) -> str:

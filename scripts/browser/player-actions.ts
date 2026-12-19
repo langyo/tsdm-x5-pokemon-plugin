@@ -1,13 +1,13 @@
 // Real game WASM against isolated player/shop fixtures. Never connects to a real account.
-const assert=require('node:assert/strict');
-const fs=require('node:fs/promises');
-const http=require('node:http');
-const path=require('node:path');
-const {chromium,expect:baseExpect}=require('@playwright/test');
-const expect=baseExpect.configure({timeout:10000});
-const {gameBundle, gameShell, serveStatic, staticMounts, waitForApp}=require('./bundle.cjs');
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import {chromium, expect as baseExpect} from '@playwright/test';
+const expect = baseExpect.configure({timeout:10000});
+import {gameBundle, gameShell, serveStatic, staticMounts, waitForApp} from './bundle.ts';
 const bundle=gameBundle();
-const artifacts=path.join(__dirname,'artifacts/player-actions');
+const artifacts=path.join(import.meta.dirname,'artifacts/player-actions');
 const pixel=Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64');
 const html=gameShell(bundle);
 function pet(id,name,site,hp=50) {
@@ -160,7 +160,7 @@ async function fixture(options={}) {
     const url=new URL(req.url,'http://localhost');
     if(url.pathname==='/plugin.php' && url.searchParams.get('endpoint')==='avatar') {res.writeHead(200,{'Content-Type':'image/gif'});res.end(pixel);}
     else if(url.pathname==='/plugin.php' && url.searchParams.has('endpoint')) {let body='';for await(const chunk of req)body+=chunk;const result=await dispatch(url,body?JSON.parse(body):{});res.writeHead(result.code||200,{'Content-Type':'application/json'});res.end(JSON.stringify(result));}
-    else if(await serveStatic(req,res,url,staticMounts(bundle))) { /* Static bundle assets are served by bundle.cjs. */ }
+    else if(await serveStatic(req,res,url,staticMounts(bundle))) { /* Static bundle assets are served by bundle.ts. */ }
     else if(url.pathname.includes('/images/')) {res.writeHead(200,{'Content-Type':'image/gif'});res.end(pixel);}
     else {res.writeHead(200,{'Content-Type':'text/html'});res.end(html);}
   } catch(error) {state.unexpected.push(String(error));res.writeHead(500,{'Content-Type':'application/json'});res.end(JSON.stringify({success:false,error:String(error)}));}});

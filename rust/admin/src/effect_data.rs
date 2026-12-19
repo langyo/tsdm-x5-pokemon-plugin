@@ -5,7 +5,7 @@
 //! 与技能运行时的绑定检查（[`binding_error`]）都是 `rust/utils` 里
 //! `EffectData` 那套逻辑的 JSON 版，技能编辑器的「附加效果模板」下拉也用。
 //!
-//! 浏览器回归（`admin-effects.cjs`）整条脚本按 testid 走，所以这一页的
+//! 浏览器回归（`admin-effects.ts`）整条脚本按 testid 走，所以这一页的
 //! 元素都带 Dioxus 同名的 `data-testid`。
 
 use serde_json::Value;

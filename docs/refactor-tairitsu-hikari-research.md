@@ -666,7 +666,7 @@ wasi/）。两条 lane 并行构建时，正在读 wasm 的浏览器会话可能
 `fcntl.flock`，锁文件在 `target/`）串行化这一段——进程被杀时锁由内核释放，
 不会留下僵尸锁。cargo 与 jco 阶段各写各的，不入锁。
 
-### 11.4 用例换包：`scripts/browser/bundle.cjs`
+### 11.4 用例换包：`scripts/browser/bundle.ts`
 
 `GAME_WASM_DIRECTORY` / `ADMIN_WASM_DIRECTORY` 指向含 `boot.js` /
 `admin-boot.js` 的目录即切到 tairitsu 包：页面壳复刻 `game_v2.inc.php` /
@@ -724,7 +724,7 @@ partial、构建脚本把 `#main` 改写成 `#app` 输出 `admin-dx.css`（37.7 
 
 #### 同 tick 内「输入后立即点击」会丢点击（2026-12-04，本仓库实测）
 
-现象：`admin-actions.cjs` 的 `config-pending-save-blocks-edits-and-repeat-submission`
+现象：`admin-actions.ts` 的 `config-pending-save-blocks-edits-and-repeat-submission`
 偶发失败（本机 1/5，CI 两次连挂）。用例在 `fill()` 之后**同一个事件循环
 tick** 里连点三次 `button.click()`，期望只发出一个 `set::global_config`；
 失败时一个都没发出，且 `save_config` 完全没被调用。
@@ -1074,7 +1074,7 @@ PHP 用例全是 `php CLI not installed`。是 CI 的 PHP 两个 job 把它揪�
 - 浏览器 fixture 套件验证的是前端行为，**不是前后端契约**；活栈探针（真实浏览器
   打真 PHP）要进常规回归，而不是只在出事后才跑。
 
-顺带清掉的其它 Dioxus 残留：`live-player.cjs` 用 tairitsu 壳启动（它原本用 Dioxus 的
+顺带清掉的其它 Dioxus 残留：`live-player.ts` 用 tairitsu 壳启动（它原本用 Dioxus 的
 `WebHandle`），`game_maintenance.php` 的"维护期重开配置"改走真实写路径，
 `e2e_full_test` 从 `rust/game/examples` 迁到 `rust/utils/examples`（它测 API 契约，
 与前端无关），`build.py` 的打包清单换成 tairitsu 产物并校验每个 boot importmap
