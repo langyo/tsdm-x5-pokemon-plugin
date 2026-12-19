@@ -134,8 +134,9 @@ pub fn clear_battle_scene(state: &AppState) {
 const PENDING_HINT: &str = "上次操作的结果尚未确认，请重试确认结果。";
 
 /// 进入冒险页（对齐 Dioxus 版 Adventure 挂载）：待确认动作从 sessionStorage 读回、
-/// 连接错误按它推导初值、恢复一次当前战斗（loading 初值 true，恢复与道具刷新
-/// 完才复位），再拉地图。render_route 每帧都会调，挂载逻辑只在首次进入时跑。
+/// 连接错误按它推导初值（不属于当前战斗的死残留已在恢复对账里清掉）、恢复一次
+/// 当前战斗（loading 初值 true，恢复与道具刷新完才复位），再拉地图。
+/// render_route 每帧都会调，挂载逻辑只在首次进入时跑。
 pub fn ensure_loaded(state: &AppState) {
     let bt = state.battle.clone();
     if !bt.entered.get() {
@@ -190,7 +191,12 @@ pub fn recover_for_launch(state: &AppState) {
 }
 
 /// 挂载时的恢复（旧版 Adventure 的 use_resource）：成功落场景并刷新道具，404
-/// 清场景，失败写连接错误；道具刷完才复位 loading。
+/// 清场景，失败写连接错误；道具刷完才复位 loading。挂载时读回的待确认动作
+/// 在这里与恢复结果对账：恢复出别的战斗（场次 id 不一致）说明动作已无法在
+/// 这场战斗里确认，直接丢弃；恢复为“无战斗”且动作是「开战」时，重放会凭空
+/// 再开一场，同样丢弃。其余情况（胜利/失败回执待确认的死残留）保留动作与
+/// 确认框——一次「重试并确认结果」就能让服务端幂等回放或给确定失败，之后
+/// 残留即被清掉，不会再反复弹。
 fn recover_on_mount(state: &AppState) {
     let bt = state.battle.clone();
     let st = state.clone();
@@ -198,15 +204,13 @@ fn recover_on_mount(state: &AppState) {
     crate::api::recover_current_battle(Box::new(move |result| {
         match result {
             Ok(Some(scene)) => {
-                // 挂载时读回的待确认动作若不属于恢复出来的这场战斗（已被别的
-                // 会话推进/结束，或场次换了），它永远无法被确认——丢弃之，
-                // 别让确认框在地图页反复弹。
-                let stale_pending = bt.pending.get().is_some_and(|pending| {
+                // 待确认动作不属于恢复出来的这场战斗（已被别的会话推进/结束，
+                // 或场次换了）：永远无法在这里确认，丢弃之，别让确认框反复弹。
+                if bt.pending.get().is_some_and(|pending| {
                     pending.request.engine_battle_id > 0
                         && scene.engine_battle_id > 0
                         && pending.request.engine_battle_id != scene.engine_battle_id
-                });
-                if stale_pending {
+                }) {
                     bt.pending.inner().set(None);
                     save_pending_battle(&st, None);
                     bt.conn_error.inner().set(None);
@@ -225,10 +229,13 @@ fn recover_on_mount(state: &AppState) {
             }
             Ok(None) => {
                 clear_battle_scene(&st);
-                // 恢复为“无战斗”：挂载时读回的待确认动作已没有战斗可确认
-                //（多半是早前丢失回执的残留）——丢弃之，并清掉挂载时预置的
-                // 提示文案，别让确认框在地图页反复弹。
-                if bt.pending.get().is_some() {
+                // 无战斗时「开战」动作重放会凭空再开一场：直接丢弃。其余动作
+                // 保留待确认（可能是已提交的收尾回执），由确认框一次性处理。
+                if bt
+                    .pending
+                    .get()
+                    .is_some_and(|pending| pending.action == "start")
+                {
                     bt.pending.inner().set(None);
                     save_pending_battle(&st, None);
                     bt.conn_error.inner().set(None);
