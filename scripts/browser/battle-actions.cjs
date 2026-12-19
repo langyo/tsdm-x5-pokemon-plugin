@@ -27,7 +27,7 @@ async function startFixture({fainted=false, holdList=false, bossMap=false, hybri
   ];
   const state = {
     requests:[], unexpected:[], gates:new Map(), turn:3, pp:2,
-    engineId:37, revision:3, receipts:new Map(), loseNext:null, rejectNext:null, logFailure:false, finished:bossMap, winNext:false, hp:fainted ? 0 : 50, activeId:501, activeName:'Pikachu', awaiting:fainted, boss:null,
+    engineId:37, revision:3, receipts:new Map(), loseNext:null, rejectNext:null, finished:bossMap, winNext:false, hp:fainted ? 0 : 50, activeId:501, activeName:'Pikachu', awaiting:fainted, boss:null,
     itemCounts:{17:3,18:2}, balls:2, failReplace:false,
   };
   const hold = key => {
@@ -80,14 +80,6 @@ async function startFixture({fainted=false, holdList=false, bossMap=false, hybri
       case 'battle/recover':
         if(state.finished) return {status:404,result:{success:false,error:'没有进行中的战斗'}};
         data=scene(); break;
-      case 'battle/battle_log':
-        assert.equal(url.searchParams.get('battle_id'),'37');
-        if(state.logFailure) {state.logFailure=false;return {status:500,result:{success:false,error:'模拟战报载入失败'}};}
-        data={battle_id:37,turn:state.turn,phase:'active',result:'',schema_version:1,
-          lines:['皮卡丘使用撞击，造成12点伤害。'],
-          turns:[{turn:3,lines:['皮卡丘使用撞击，造成12点伤害。','野怪陷入烧伤。']}],
-          events:[{turn:3,seq:1,type:'damage',payload:{side:'ally',amount:12}}],
-          bbcode:'[quote]第3回合：皮卡丘造成12点伤害。[/quote]'}; break;
       case 'battle/maps': data={maps:bossMap ? [{id:1,name:'Boss Meadow',area_type:'g',area_type_name:'草丛',region:'kanto',pos_x:50,pos_y:50,is_enabled:true,min_level:1,max_level:100,mode:hybridMap ? 'hybrid' : 'boss',bosses:[bosses[1],bosses[0]],wild_pokemons:hybridMap ? [{id:19,name:'Rattata'}] : []}] : [],total:bossMap ? 1 : 0}; break;
       case 'battle/start': {
         assert.equal(body.map_id,1);
@@ -288,7 +280,7 @@ async function run() {
       assert.match(request_id,/^[A-Za-z0-9_-]{16,64}$/);
       assert.equal(fixture.state.boss,null);
     });
-    await withPage(browser,'mobile-details-pp-and-log',{mobile:true},async(page,fixture)=>{
+    await withPage(browser,'mobile-details-pp',{mobile:true},async(page,fixture)=>{
       await page.getByRole('button',{name:'道具',exact:true}).click();
       await openItem(page,17);
       await expect(page.getByTestId('battle-item-details')).toContainText('当前HP已满');
@@ -317,23 +309,6 @@ async function run() {
       await assertSingleWhileBusy(page,fixture,'battle/capture',page.getByTestId('battle-ball-5'));
       release(); await expect(page.locator('.turn-number')).toHaveText('5');
       assert.equal(fixture.state.balls,1);
-      // 战报的常驻入口已移除：打到战斗结束，从结算弹窗的「查看 / 分享战报」进。
-      fixture.state.logFailure=true;
-      fixture.state.winNext=true; fixture.state.loseNext='battle/turn';
-      await page.getByRole('button',{name:'技能',exact:true}).click();
-      await page.getByRole('button',{name:/普通攻击/}).click();
-      await expect(page.getByTestId('battle-action-retry')).toBeVisible();
-      await page.getByTestId('battle-action-retry').click();
-      await expect(page.getByTestId('battle-end-log')).toBeVisible();
-      await page.getByTestId('battle-end-log').click();
-      await expect(page.getByTestId('battle-log-error')).toBeVisible();
-      await page.getByTestId('battle-log-refresh').click();
-      await expect(page.getByTestId('battle-log-events')).toContainText('第 3 回合');
-      await expect(page.getByTestId('battle-log-events')).toContainText('烧伤');
-      await page.context().grantPermissions(['clipboard-read','clipboard-write']);
-      await page.getByTestId('battle-log-copy').click();
-      await expect(page.getByTestId('battle-copy-status')).toContainText('已复制');
-      assert.equal(await page.evaluate(()=>navigator.clipboard.readText()),'[quote]第3回合：皮卡丘造成12点伤害。[/quote]');
     });
     await withPage(browser,'lost-response-retry-same-request',{},async(page,fixture)=>{
       await page.getByRole('button',{name:'道具',exact:true}).click();
@@ -425,9 +400,7 @@ async function run() {
       await expect(page.getByTestId('battle-action-retry')).toBeEnabled();
       assert.equal(await page.evaluate(()=>sessionStorage.getItem('pokemon_pending_battle_0')),null);
       await page.getByTestId('battle-action-retry').click();
-      await expect(page.getByTestId('battle-end-log')).toBeVisible();
-      await page.getByTestId('battle-end-log').click();
-      await expect(page.getByTestId('battle-log-events')).toContainText('第 3 回合');
+      await expect(page.locator('[data-test-bt-end]')).toBeVisible();
       const turns=fixture.state.requests.filter(r=>r.key==='battle/turn');
       assert.equal(turns.length,2); assert.deepEqual(turns[0].body,turns[1].body);
       assert.equal(fixture.state.turn,4);
@@ -462,7 +435,7 @@ async function run() {
       await waitForApp(page, bundle);
       await expect(page.getByTestId('battle-action-retry')).toBeEnabled();
       await page.getByTestId('battle-action-retry').click();
-      await expect(page.getByTestId('battle-end-log')).toBeVisible();
+      await expect(page.locator('[data-test-bt-end]')).toBeVisible();
       const turns=fixture.state.requests.filter(r=>r.key==='battle/turn');
       assert.equal(turns.length,3); turns.forEach(request=>assert.deepEqual(request.body,original));
       assert.equal(fixture.state.turn,4);

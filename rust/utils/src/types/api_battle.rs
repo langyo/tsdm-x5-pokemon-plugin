@@ -421,25 +421,6 @@ pub struct BattleLogEvent {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct BattleLogTurn {
-    pub turn: u64,
-    pub lines: Vec<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct BattleLogResponse {
-    pub battle_id: u64,
-    pub turn: u64,
-    pub phase: String,
-    pub result: String,
-    pub lines: Vec<String>,
-    #[serde(default)]
-    pub turns: Vec<BattleLogTurn>,
-    pub events: Vec<BattleLogEvent>,
-    pub bbcode: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BattleMutationRequest {
     pub request_id: String,
     pub engine_battle_id: u64,

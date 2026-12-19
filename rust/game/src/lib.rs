@@ -7,8 +7,8 @@
 //!
 //! 标准件：按钮、徽章、弹窗、提示条、弹出菜单、悬浮提示、输入框和下拉都是 hikari
 //! 组件带着旧版类名 / 皮肤承接的（`button.rs`、`badge.rs`、`modal.rs`、`toast.rs`、
-//! `popup.rs`、`hover_tip.rs`）。输入框 / 文本域用 hikari `Input` / `Textarea` 的裸
-//! 形态（`bare`：只出 `<input>` / `<textarea>`，旧类名、`maxlength`、`min` / `max` /
+//! `popup.rs`、`hover_tip.rs`）。输入框用 hikari `Input` 的裸
+//! 形态（`bare`：只出 `<input>`，旧类名、`maxlength`、`min` / `max` /
 //! `step`、`aria-*` 和回归钩子经 `attrs` 落在元素上，`oninput` 直接拿整字段值）；
 //! 三个下拉用 hikari `Select` 的原生形态（`native`：真的 `<select>`，平台自己的菜单）；
 //! 悬浮卡片用 hikari `Button` 的 `onmouseenter` / `onmouseleave`。

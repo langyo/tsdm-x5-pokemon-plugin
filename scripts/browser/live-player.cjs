@@ -235,8 +235,6 @@ async function run() {
     check(recovered.engine_battle_id === turn.engine_battle_id && recovered.revision === turn.revision
       && recovered.my_pokemon.hp === turn.my_pokemon.hp && recovered.wild_pokemon.hp === turn.wild_pokemon.hp,
     'Reload restores the same committed battle and HP through the real recover endpoint');
-    // 战报的常驻入口已随按钮移除（结算弹窗里的入口由 battle-actions.cjs 覆盖），
-    // 这里的实时战报校验一并退场。
     assert.deepEqual(errors, []);
   } catch (error) {
     if (page) await page.screenshot({path: path.join(artifacts, 'failure.png'), fullPage: true}).catch(() => {});

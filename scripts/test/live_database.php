@@ -209,13 +209,9 @@ try {
     $recover = request('battle', 'recover');
     check($recover['success'] && $recover['data']['engine_battle_id'] === $scene['engine_battle_id'] && $recover['data']['revision'] === $scene['revision'], 'Reconnect returns current battle and revision');
     $contracts['recover'] = $recover['data'];
-    $contracts['log'] = request('battle', 'battle_log', null, ['QUERY_STRING' => 'action=battle_log&battle_id=' . $scene['engine_battle_id']])['data'];
-    check(count($contracts['log']['turns']) > 0, 'Battle log contains grouped persisted turns');
 
     $second = request('battle', 'start', $start, ['TSDM_TEST_UID' => '8']);
     check($second['success'] && $second['data']['engine_battle_id'] !== $scene['engine_battle_id'], 'Request keys are isolated by account');
-    $foreign = request('battle', 'battle_log', null, ['TSDM_TEST_UID' => '8', 'QUERY_STRING' => 'action=battle_log&battle_id=' . $scene['engine_battle_id']]);
-    check(!$foreign['success'], 'Another account cannot read a private battle log');
 
     $db->query("INSERT INTO pm_itemdata (id, name, type, effects, equipment, captmax, ballid) VALUES (19, 'Fixture ball', 2, '{}', '{}', 255, 1)");
     $db->query("INSERT INTO pm_myitem (uid, itemid, nums) VALUES (7, '19', 2)");

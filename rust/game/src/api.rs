@@ -1745,7 +1745,7 @@ fn http_error(status: u16, body: &str) -> String {
     )
 }
 
-/// 战斗相关的读（恢复 / 地图 / 道具 / 精灵球 / 战报）：带状态码与期限的 GET，
+/// 战斗相关的读（恢复 / 地图 / 道具 / 精灵球）：带状态码与期限的 GET，
 /// 非 2xx 折成信封 error，其余按信封解包 data。
 fn battle_get<T: DeserializeOwned + 'static>(
     endpoint: &str,
@@ -1955,17 +1955,6 @@ pub fn get_battle_balls(on_done: Box<dyn FnOnce(BattleBallsResult)>) {
                     .collect()
             }))
         }),
-    );
-}
-
-/// 战报结果：完整响应（含逐回合分组与可复制的 bbcode）。
-pub type BattleLogResult = Result<crate::battle_types::BattleLogResponse, String>;
-
-pub fn get_battle_log(battle_id: u64, on_done: Box<dyn FnOnce(BattleLogResult)>) {
-    battle_get(
-        "battle",
-        &format!("battle_log&battle_id={battle_id}"),
-        Box::new(|result: Result<crate::battle_types::BattleLogResponse, String>| on_done(result)),
     );
 }
 

@@ -1,7 +1,5 @@
 //! Validate responses produced by real PHP routes, rather than duplicated JSON.
-use _utils::types::api_battle::{
-    BattleItemsResponse, BattleLogResponse, BattleScene, SkillSelectionResponse,
-};
+use _utils::types::api_battle::{BattleItemsResponse, BattleScene, SkillSelectionResponse};
 use _utils::types::api_map::{MapMode, MapsResponse};
 use _utils::types::api_user::InventoryResponse;
 use serde_json::Value;
@@ -48,14 +46,6 @@ fn real_php_responses_match_rust_models() {
         .items
         .iter()
         .any(|item| item.type_id == 18 && item.id != 18));
-    let log: BattleLogResponse = serde_json::from_value(fixtures["log"].clone()).unwrap();
-    assert_eq!(
-        log.battle_id,
-        fixtures["start"]["engine_battle_id"].as_u64().unwrap()
-    );
-    assert!(!log.events.is_empty());
-    assert!(!log.turns.is_empty());
-    assert!(!log.bbcode.is_empty());
 
     for name in ["boss_maps", "hybrid_maps"] {
         let maps: MapsResponse = serde_json::from_value(fixtures[name].clone()).unwrap();

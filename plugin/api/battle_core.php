@@ -14,7 +14,7 @@
  *  2. 核心是纯函数，端点不写战斗逻辑；
  *  3. RNG 可注入（rng 回调），内建确定性 PRNG 以 seed+counter 驱动，
  *     每场持久化 rng_seed / rng_counter，同 seed + 同 action 序列 => 同结果（可重放）；
- *  4. 事件流格式固定、版本化（EVENT_SCHEMA_VERSION），战报/回放共用；
+ *  4. 事件流格式固定、版本化（EVENT_SCHEMA_VERSION），回放 / 排查共用；
  *  5. 效果引擎的钩子集合与 params schema 在此定死，本阶段内置 1 个效果
  *     （stages_boost，变化技升降能力等级）打通端到端管线。
  *
