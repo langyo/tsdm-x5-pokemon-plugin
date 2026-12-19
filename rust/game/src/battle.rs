@@ -198,6 +198,19 @@ fn recover_on_mount(state: &AppState) {
     crate::api::recover_current_battle(Box::new(move |result| {
         match result {
             Ok(Some(scene)) => {
+                // 挂载时读回的待确认动作若不属于恢复出来的这场战斗（已被别的
+                // 会话推进/结束，或场次换了），它永远无法被确认——丢弃之，
+                // 别让确认框在地图页反复弹。
+                let stale_pending = bt.pending.get().is_some_and(|pending| {
+                    pending.request.engine_battle_id > 0
+                        && scene.engine_battle_id > 0
+                        && pending.request.engine_battle_id != scene.engine_battle_id
+                });
+                if stale_pending {
+                    bt.pending.inner().set(None);
+                    save_pending_battle(&st, None);
+                    bt.conn_error.inner().set(None);
+                }
                 set_battle_scene(&st, Some(scene));
                 let st2 = st.clone();
                 refresh_battle_inventory(
@@ -210,7 +223,17 @@ fn recover_on_mount(state: &AppState) {
                 crate::request_remount();
                 return;
             }
-            Ok(None) => clear_battle_scene(&st),
+            Ok(None) => {
+                clear_battle_scene(&st);
+                // 恢复为“无战斗”：挂载时读回的待确认动作已没有战斗可确认
+                //（多半是早前丢失回执的残留）——丢弃之，并清掉挂载时预置的
+                // 提示文案，别让确认框在地图页反复弹。
+                if bt.pending.get().is_some() {
+                    bt.pending.inner().set(None);
+                    save_pending_battle(&st, None);
+                    bt.conn_error.inner().set(None);
+                }
+            }
             Err(error) => {
                 bt.conn_error
                     .inner()
