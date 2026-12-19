@@ -121,7 +121,9 @@ function new_map_info(
   $max_level,
   $experience,
   $expn_raw,
-  $min_quality = 0
+  $min_quality = 0,
+  $pos_x = 50,
+  $pos_y = 50
 ) {
   $ret = [];
 
@@ -135,6 +137,10 @@ function new_map_info(
   $ret["max_level"] = intval($max_level);
   // 活动地图品质门槛：0=不限制，1-8 = E..SS+（见 pm_quality_grades()）
   $ret["min_quality"] = intval($min_quality);
+
+  // 世界地图上地区标记的坐标（0-100 百分比，50/50 = 地图中心）
+  $ret["pos_x"] = max(0, min(100, intval($pos_x)));
+  $ret["pos_y"] = max(0, min(100, intval($pos_y)));
 
   // 解析地图模式
   // Rust 的 #[serde(tag = "mode", content = "data")] 会生成扁平化格式：

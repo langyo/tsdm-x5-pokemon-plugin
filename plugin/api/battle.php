@@ -2143,108 +2143,15 @@ function api_get_maps()
 
         $area_type_name = translate_map_alpha_to_full_name($row['site']);
 
-        // 根据地图名称推断区域
+        // 区域与标记坐标一律以数据库为准：region 为空时前端把地图归入
+        // 「未知地区」，pos_x/pos_y 由种子数据分散布置、可在管理端调整，
+        // 这里只做取值与 0-100 的钳制，不再按名称/site 推断。
         $region = 'unknown';
-        $pos_x = 50;
-        $pos_y = 50;
-
-        if ($has_region_field && isset($row['region']) && !empty($row['region'])) {
-            // 直接使用数据库存储的region值（支持中英文）
+        if ($has_region_field && isset($row['region']) && $row['region'] !== '') {
             $region = $row['region'];
-            $pos_x = isset($row['pos_x']) ? (int)$row['pos_x'] : 50;
-            $pos_y = isset($row['pos_y']) ? (int)$row['pos_y'] : 50;
-        } else {
-            // 根据地图名称和site字段推断区域（返回中文region以兼容旧版Rust客户端）
-            $map_name = $row['name'];
-            $site = isset($row['site']) ? strtolower(trim($row['site'])) : '';
-
-            // 首先根据地图名称推断 - 使用丰缘地区实际地理分布，坐标分散避免重叠
-            if (strpos($map_name, '天元') !== false || strpos($map_name, '山木') !== false || strpos($map_name, '金水') !== false) {
-                $region = '中央';
-                $pos_x = 50;
-                $pos_y = 50;
-            } elseif (strpos($map_name, '104') !== false || strpos($map_name, '森林') !== false || strpos($map_name, '石之洞窟') !== false) {
-                $region = '北部';
-                $pos_x = 50;
-                $pos_y = 20;
-            } elseif (strpos($map_name, '110') !== false || strpos($map_name, '流星') !== false || strpos($map_name, '115') !== false) {
-                $region = '东部';
-                $pos_x = 80;
-                $pos_y = 50;
-            } elseif (strpos($map_name, '烟特') !== false || strpos($map_name, '凸凹') !== false || strpos($map_name, '日落') !== false) {
-                $region = '南部';
-                $pos_x = 50;
-                $pos_y = 80;
-            } elseif (strpos($map_name, '118') !== false || strpos($map_name, '121') !== false || strpos($map_name, '墓') !== false) {
-                $region = '西部';
-                $pos_x = 20;
-                $pos_y = 50;
-            } elseif (strpos($map_name, '水道') !== false || strpos($map_name, '海') !== false) {
-                $region = '海洋';
-                $pos_x = 85;
-                $pos_y = 25;
-            } elseif (strpos($map_name, '海底') !== false || strpos($map_name, '双鹿') !== false || strpos($map_name, '觉醒') !== false) {
-                $region = '洞窟';
-                $pos_x = 70;
-                $pos_y = 70;
-            } elseif (strpos($map_name, '火山') !== false || strpos($map_name, '殿元') !== false || strpos($map_name, '梦之') !== false) {
-                $region = '特殊';
-                $pos_x = 15;
-                $pos_y = 25;
-            } else {
-                // 根据site字段推断区域和坐标 - 分散布局避免重叠
-                switch ($site) {
-                    case 's': // 海洋
-                    case 'b': // 海底
-                    case 'o': // 深海
-                    case 'p': // 水池
-                        $region = '海洋';
-                        $pos_x = 85;
-                        $pos_y = 25;
-                        break;
-                    case 'c': // 山洞
-                        $region = '洞窟';
-                        $pos_x = 70;
-                        $pos_y = 70;
-                        break;
-                    case 'm': // 山谷
-                        $region = '山脉';
-                        $pos_x = 30;
-                        $pos_y = 25;
-                        break;
-                    case 'h': // 天空
-                        $region = '天空';
-                        $pos_x = 50;
-                        $pos_y = 12;
-                        break;
-                    case 'd': // 沙漠
-                        $region = '沙漠';
-                        $pos_x = 20;
-                        $pos_y = 80;
-                        break;
-                    case 'f': // 工厂
-                    case 't': // 基地
-                    case 'v': // 市镇
-                    case 'n': // 道馆
-                        $region = '城市';
-                        $pos_x = 60;
-                        $pos_y = 55;
-                        break;
-                    case 'k': // 熔岩
-                        $region = '火山';
-                        $pos_x = 25;
-                        $pos_y = 75;
-                        break;
-                    case 'g': // 草丛
-                    case 'l': // 平原
-                    default:
-                        $region = '野外';
-                        $pos_x = 38;
-                        $pos_y = 38;
-                        break;
-                }
-            }
         }
+        $pos_x = isset($row['pos_x']) ? max(0, min(100, (int)$row['pos_x'])) : 50;
+        $pos_y = isset($row['pos_y']) ? max(0, min(100, (int)$row['pos_y'])) : 50;
 
         // 解析地图模式配置
         // 使用 expn 字段判断地图模式：

@@ -404,6 +404,11 @@ pub struct MapRegion {
     pub maps: Vec<MapInfo>,
 }
 
+/// 把地图按 region 分组为地区标记。标记坐标取该地区第一张地图的
+/// `pos_x/pos_y`（百分比画布；种子数据分散布置、管理端可调），空 region
+/// 归到 unknown。坐标相同或相近的地区由 [`spread_colocated_regions`] 按
+/// 占位框相交测试兜底错开——常规数据下两两不叠，极端自定义坐标取重叠
+/// 最浅的落点。
 pub fn regions_from_maps(maps: &[MapInfo]) -> Vec<MapRegion> {
     let mut order: Vec<String> = Vec::new();
     let mut grouped: std::collections::HashMap<String, Vec<MapInfo>> =
@@ -441,53 +446,68 @@ pub fn regions_from_maps(maps: &[MapInfo]) -> Vec<MapRegion> {
     // 旧版按地区次序排（中央、北、东、南、西……，未知最后）；次序相同的保持
     // 首次出现的先后。
     regions.sort_by_key(|r| region_order(&r.id));
-    // 同一坐标的地区（种子里的地图大多没填 pos_x/pos_y，全是 50/50）在
-    // 地图上会叠成一堆：标签互相压住、排在下面的标记点不到。按出现次序
-    // 绕原坐标环形错位（半径 6%），让每个标记都可点、可读。
+    // 标记坐标来自 pm_map.pos_x/pos_y（种子数据分散布置、管理端可调），但
+    // 管理端不阻止管理员把几个地区填到同一处：这里兜底把仍然重叠的标记
+    // 错开，保证地图上每个标记都可点、可读。
     spread_colocated_regions(&mut regions);
     regions
 }
 
-/// 地图上两个标记的「安全距离」：标签框约 7% 宽、5% 高，取对角线的一半
-/// 再留一点空隙，作为判定重叠与寻找落点的尺度。
-const MARKER_GAP: f32 = 9.0;
+/// 地图上单个标记的占位框（画布百分比）。地图容器约 2:1（宽扁），一个
+/// 标记列（点 16px + 标签 + 数量）约 60×55px，折算下来约 10% 宽、16% 高。
+/// 旧版用欧氏距离判定（中心相距 ≥ 9 就算分开）：两个标记相距 9
+/// （dx≈dy≈6.4）时距离达标，纵向却早已压在一起——正是截图里「初代」叠在
+/// 「中央地区」上的原因。改成按轴分离的矩形相交测试：横向不叠或纵向不叠
+/// 即视为分开。
+const MARKER_BOX_W: f32 = 10.0;
+const MARKER_BOX_H: f32 = 16.0;
 
-/// 让重叠的标记互相让开。种子里的地图大多没填 pos_x/pos_y（132 张里
-/// 112 张是默认的 50/50），同一坐标的几个地区会叠成一堆：标签互相压住、
-/// 排在下面的标记点不到（实测「中央地区」被「关都」盖住）。做法：按次序
-/// 逐个放，放不下的绕自己的原坐标螺旋外扩，直到与所有已放好的标记都
-/// 保持距离；坐标本来就分开的地区原样不动。
+/// 两个标记的中心点是否近到占位框相交（`<` 允许边贴边）。
+fn marker_boxes_overlap(ax: f32, ay: f32, bx: f32, by: f32) -> bool {
+    (ax - bx).abs() < MARKER_BOX_W && (ay - by).abs() < MARKER_BOX_H
+}
+
+/// 让重叠的标记互相让开。标记坐标来自 pm_map.pos_x/pos_y（种子数据分散
+/// 布置，管理端可调），但任意自定义值都可能把几个地区填到同一处：同一
+/// 坐标的几个地区会叠成一堆——标签互相压住、排在下面的标记点不到。
+/// 做法：按次序逐个放，与已放标记占位框相交的绕自己的原坐标螺旋外扩，
+/// 直到与所有已放好的标记都不相交；坐标本来就分开的地区原样不动。48 步
+/// 内找不到不相交的落点（极端的自定义坐标才会触发），保留与已有标记
+/// 重叠最浅的那个候选点兜底。
 fn spread_colocated_regions(regions: &mut [MapRegion]) {
     let mut placed: Vec<(f32, f32)> = Vec::with_capacity(regions.len());
     for r in regions.iter_mut() {
         let (ox, oy) = (r.x, r.y);
-        let far_enough = |x: f32, y: f32| {
+        let clear = |x: f32, y: f32| {
             placed
                 .iter()
-                .all(|(px, py)| (x - px).hypot(y - py) >= MARKER_GAP)
+                .all(|&(px, py)| !marker_boxes_overlap(x, y, px, py))
         };
-        if far_enough(ox, oy) {
+        if clear(ox, oy) {
             placed.push((ox, oy));
             continue;
         }
-        // 螺旋：每 30° 转一步，半径随步数线性增长，最多 48 步。
+        // 螺旋：每 30° 转一步，半径随步数线性增长，最多 48 步。候选点按
+        // 占位框相交测试评估；两框相交深度取横/纵重叠里较浅的一侧。
         let mut best = (ox, oy);
-        let mut best_clearance = f32::MIN;
+        let mut best_overlap = f32::MAX;
         for step in 1..=48u32 {
             let radius = 4.0 + step as f32 * 0.9;
             let angle = step as f32 * std::f32::consts::FRAC_PI_6;
             let (x, y) = (ox + radius * angle.cos(), oy + radius * angle.sin());
-            let (x, y) = (x.clamp(4.0, 96.0), y.clamp(6.0, 94.0));
-            let clearance = placed
+            // 占位框整框留在画布内（标记由 CSS translate(-50%,-50%) 居中）。
+            let (x, y) = (x.clamp(5.0, 95.0), y.clamp(8.0, 92.0));
+            // 与所有已放标记的最大相交深度：<= 0 表示一个都不压。
+            let deepest_overlap = placed
                 .iter()
-                .map(|(px, py)| (x - px).hypot(y - py))
-                .fold(f32::MAX, f32::min);
-            if clearance >= MARKER_GAP {
+                .map(|&(px, py)| (MARKER_BOX_W - (x - px).abs()).min(MARKER_BOX_H - (y - py).abs()))
+                .fold(f32::MIN, f32::max);
+            if deepest_overlap <= 0.0 {
                 best = (x, y);
                 break;
             }
-            if clearance > best_clearance {
-                best_clearance = clearance;
+            if deepest_overlap < best_overlap {
+                best_overlap = deepest_overlap;
                 best = (x, y);
             }
         }
@@ -873,5 +893,81 @@ mod tests {
         assert_eq!((regions[1].x, regions[1].y), (20.0, 20.0));
         assert_eq!(region_display_name("东北"), "东北地区");
         assert_eq!(region_display_name("no-such-region"), "未知地区");
+    }
+
+    #[test]
+    fn spread_guarantees_no_two_markers_overlap_even_when_all_colocated() {
+        // 旧种子的极端情形：所有地区都挤在 50/50，错开后必须两两不叠。
+        let maps: Vec<MapInfo> = ["中央", "北部", "东部", "南部", "西部", "海洋"]
+            .iter()
+            .enumerate()
+            .map(|(n, region)| MapInfo {
+                id: u64::try_from(n).unwrap(),
+                region: (*region).to_string(),
+                pos_x: 50,
+                pos_y: 50,
+                ..Default::default()
+            })
+            .collect();
+        let regions = regions_from_maps(&maps);
+        assert_eq!(regions.len(), 6);
+        for (i, a) in regions.iter().enumerate() {
+            for b in &regions[i + 1..] {
+                assert!(
+                    !marker_boxes_overlap(a.x, a.y, b.x, b.y),
+                    "{} ({},{}) overlaps {} ({},{})",
+                    a.id,
+                    a.x,
+                    a.y,
+                    b.id,
+                    b.x,
+                    b.y
+                );
+            }
+        }
+        // 错开后的点都留在画布内（与渲染时的钳制一致）。
+        for r in &regions {
+            assert!((5.0..=95.0).contains(&r.x), "{} x={}", r.id, r.x);
+            assert!((8.0..=92.0).contains(&r.y), "{} y={}", r.id, r.y);
+        }
+    }
+
+    #[test]
+    fn spread_leaves_distinct_db_positions_untouched() {
+        // 数据库已分散布置的坐标是布局的唯一事实来源，前端不得挪动。
+        let maps = vec![
+            MapInfo {
+                id: 1,
+                region: "初代".to_string(),
+                pos_x: 8,
+                pos_y: 12,
+                ..Default::default()
+            },
+            MapInfo {
+                id: 2,
+                region: "关都".to_string(),
+                pos_x: 72,
+                pos_y: 30,
+                ..Default::default()
+            },
+            MapInfo {
+                id: 3,
+                region: String::new(),
+                pos_x: 48,
+                pos_y: 48,
+                ..Default::default()
+            },
+        ];
+        let regions = regions_from_maps(&maps);
+        let at = |id: &str| {
+            regions
+                .iter()
+                .find(|r| r.id == id)
+                .map(|r| (r.x, r.y))
+                .unwrap()
+        };
+        assert_eq!(at("初代"), (8.0, 12.0));
+        assert_eq!(at("关都"), (72.0, 30.0));
+        assert_eq!(at("unknown"), (48.0, 48.0));
     }
 }

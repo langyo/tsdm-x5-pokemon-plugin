@@ -2345,6 +2345,8 @@ pub fn open_map_new(state: &AppState) {
     ed.min_level.inner().set("1".to_string());
     ed.max_level.inner().set("10".to_string());
     ed.min_quality.inner().set("0".to_string());
+    ed.pos_x.inner().set("50".to_string());
+    ed.pos_y.inner().set("50".to_string());
     ed.mode.inner().set("wild".to_string());
     ed.experience.inner().set("0".to_string());
     ed.experience_increase_times.inner().set("0".to_string());
@@ -2380,6 +2382,8 @@ pub fn open_map_edit(state: &AppState, id: u64) {
     ed.min_quality
         .inner()
         .set(json_u64(&row, "min_quality").to_string());
+    ed.pos_x.inner().set(json_u64(&row, "pos_x").to_string());
+    ed.pos_y.inner().set(json_u64(&row, "pos_y").to_string());
     let mode = json_str(&row, "mode");
     ed.mode.inner().set(if mode.is_empty() {
         "wild".to_string()
@@ -2774,6 +2778,8 @@ pub fn set_map_editor_field(state: &AppState, key: &str, value: &str) {
         "min_level" => ed.min_level.inner().set(value.to_string()),
         "max_level" => ed.max_level.inner().set(value.to_string()),
         "min_quality" => ed.min_quality.inner().set(value.to_string()),
+        "pos_x" => ed.pos_x.inner().set(value.to_string()),
+        "pos_y" => ed.pos_y.inner().set(value.to_string()),
         "mode" => ed.mode.inner().set(value.to_string()),
         "experience" => ed.experience.inner().set(value.to_string()),
         "increase_times" => ed.experience_increase_times.inner().set(value.to_string()),
@@ -2872,6 +2878,16 @@ pub fn submit_map_editor(state: &AppState) {
         crate::request_remount();
         return;
     }
+    // 标记坐标（0-100 百分比，50/50 = 地图中心）。
+    let pos_x = parse(&ed.pos_x.get());
+    let pos_y = parse(&ed.pos_y.get());
+    if pos_x > 100 || pos_y > 100 {
+        ed.err
+            .inner()
+            .set(Some("坐标必须在 0-100 之间".to_string()));
+        crate::request_remount();
+        return;
+    }
     let mut payload = serde_json::json!({
         "name": name,
         "area_type": code,
@@ -2879,6 +2895,8 @@ pub fn submit_map_editor(state: &AppState) {
         "min_level": min_level,
         "max_level": max_level,
         "min_quality": min_quality,
+        "pos_x": pos_x,
+        "pos_y": pos_y,
         "mode": mode,
     });
     if let Some(obj) = payload.as_object_mut() {
@@ -3356,6 +3374,24 @@ fn map_editor_modal(st: &AppState) -> VNode {
             "min_quality",
             "品质门槛（0-8，0=不限制）",
             ed.min_quality.get(),
+            "number",
+        ),
+        crate::hk::text_field(
+            st,
+            set,
+            "mp-pos-x",
+            "pos_x",
+            "坐标X（0-100，50=地图中心）",
+            ed.pos_x.get(),
+            "number",
+        ),
+        crate::hk::text_field(
+            st,
+            set,
+            "mp-pos-y",
+            "pos_y",
+            "坐标Y（0-100，50=地图中心）",
+            ed.pos_y.get(),
             "number",
         ),
         crate::hk::form_field("启用", None, enabled),

@@ -649,6 +649,9 @@ pub struct MapEditorState {
     pub min_level: ReactiveSignal<String>,
     pub max_level: ReactiveSignal<String>,
     pub min_quality: ReactiveSignal<String>,
+    /// 世界地图标记坐标（0-100 百分比，50/50 = 地图中心）。
+    pub pos_x: ReactiveSignal<String>,
+    pub pos_y: ReactiveSignal<String>,
     /// wild / boss / hybrid
     pub mode: ReactiveSignal<String>,
     pub experience: ReactiveSignal<String>,
@@ -696,6 +699,8 @@ impl MapEditorState {
             min_level: use_signal(|| "1".to_string()),
             max_level: use_signal(|| "10".to_string()),
             min_quality: use_signal(|| "0".to_string()),
+            pos_x: use_signal(|| "50".to_string()),
+            pos_y: use_signal(|| "50".to_string()),
             mode: use_signal(|| "wild".to_string()),
             experience: use_signal(|| "0".to_string()),
             experience_increase_times: use_signal(|| "0".to_string()),

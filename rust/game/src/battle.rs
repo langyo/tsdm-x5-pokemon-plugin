@@ -1463,13 +1463,19 @@ fn adventure_map_view(
                 for region in &regions {
                     let count_text = format!("{}个地点", region.maps.len());
                     let style = format!("left: {}%; top: {}%;", region.x, region.y);
+                    // 标记贴近画布下沿时标签翻到点的上方，免得被容器裁掉。
+                    let marker_class = if region.y >= 70.0 {
+                        "map-marker marker-label-above"
+                    } else {
+                        "map-marker"
+                    };
                     // 标签是显示名（「山脉地区」），不是 id（「山脉」）——旧版用 region.name。
                     let name = region.name.clone();
                     let region_id = region.id.clone();
                     let marker_state = st.clone();
                     markers.push(rsx! {
                         div {
-                            class: "map-marker",
+                            class: marker_class,
                             style: style,
                             "data-test-bt-region": name.clone(),
                             onclick: move |_| select_region(&marker_state, Some(region_id.clone())),

@@ -40,6 +40,10 @@ async function fixture(options = {}) {
           state.config.ann_title = state.config.ann_title.trim();
           result = {success:true,data:[state.config]};
         }
+        else if (payload.action === 'get_wild_pokemons_for_map') {
+          // 打开已保存地图的编辑器会拉一次野怪列表；夹具统一回空表。
+          result = {success:true,data:[]};
+        }
         else {
           const rows = state.rows[entity] ||= [];
           if (operation === 'count') result = {success:true,data:[{count:rows.length}]};
@@ -174,6 +178,26 @@ async function openUser(page, uid) {
     await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await expect(page.getByRole('button',{name:'保存配置',exact:true})).toBeDisabled();
     assert.equal(state.requests.filter(p=>p.action==='list::global_config').length,1);
+  });
+  await run('map-position-fields-round-trip',async(page,state)=>{
+    state.rows.map_info=[{_TYPE:'map_info',id:1,name:'常磐森林',area_type:'f',is_enabled:true,min_level:3,max_level:8,min_quality:0,mode:'wild',experience:35,experience_increase_times:0,boss_config:'0',region:'关都',pos_x:50,pos_y:50,wild_pokemons:[]}];
+    await page.getByRole('button',{name:'地图设定',exact:true}).click();
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
+    const posX=page.locator('#hkf-mp-pos-x'),posY=page.locator('#hkf-mp-pos-y');
+    await page.locator('tbody tr').filter({hasText:'常磐森林'}).click();
+    // 新坐标输入框默认落在地图中心。
+    await expect(posX).toHaveValue('50');
+    await expect(posY).toHaveValue('50');
+    await posX.fill('12');await posY.fill('88');
+    await page.getByRole('button',{name:'保存修改',exact:true}).click();
+    await expect.poll(()=>state.rows.map_info[0].pos_x).toBe(12);
+    assert.equal(state.rows.map_info[0].pos_y,88);
+    // 保存回调把服务端返回的行直接写回列表状态（不重新拉取），弹窗关掉后即可重开。
+    await expect(page.locator('.hk-modal-content')).toHaveCount(0);
+    // 重开编辑器：坐标从保存后的行回读。
+    await page.locator('tbody tr').filter({hasText:'常磐森林'}).click();
+    await expect(posX).toHaveValue('12');
+    await expect(posY).toHaveValue('88');
   });
   await run('map-save-busy',async(page,state)=>{
     await openCreate(page,'地图设定','新增地图');
