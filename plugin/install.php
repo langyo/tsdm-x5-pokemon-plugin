@@ -219,22 +219,6 @@ CREATE TABLE IF NOT EXISTS `pm_evolution` (
     KEY `idx_to` (`to_id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
--- 对战日志表 (X5 新增)
-CREATE TABLE IF NOT EXISTS `pm_battle_log` (
-    `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-    `uid_1` mediumint(8) unsigned NOT NULL,
-    `uid_2` mediumint(8) unsigned NOT NULL,
-    `pm_id_1` mediumint(8) unsigned NOT NULL,
-    `pm_id_2` mediumint(8) unsigned NOT NULL,
-    `result` tinyint(1) NOT NULL DEFAULT 0,
-    `detail` text NOT NULL,
-    `created_at` int(10) unsigned NOT NULL DEFAULT 0,
-    PRIMARY KEY (`id`),
-    KEY `idx_uid_1` (`uid_1`),
-    KEY `idx_uid_2` (`uid_2`),
-    KEY `idx_created_at` (`created_at`)
-) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
-
 -- PC中心寄存表 (X5 新增)
 CREATE TABLE IF NOT EXISTS `pm_pc` (
     `id` int(10) unsigned NOT NULL AUTO_INCREMENT,
@@ -310,7 +294,7 @@ CREATE TABLE IF NOT EXISTS `pm_battle_unit` (
     KEY `idx_battle` (`battle_id`)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
 
--- 战斗引擎 2.0 战报事件表 (X5 新增)
+-- 战斗引擎 2.0 事件流表 (X5 新增)
 CREATE TABLE IF NOT EXISTS `pm_battle_event` (
     `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
     `battle_id` bigint(20) unsigned NOT NULL,

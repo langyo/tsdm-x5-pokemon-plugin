@@ -43,20 +43,14 @@ the current metadata.
 `GET ?action=recover` returns one consistent current scene under the account
 lock. It does not advance the revision. HTTP 404 means there is no current
 battle. Completed action responses retain the true battle ID, so clients can
-keep showing the result and loading its report after recovery returns 404.
+keep showing the result after recovery returns 404.
 
 A replayed response describes the original operation, which may be older than
 the current battle. The game rechecks recovery before applying a replayed active
 scene or PP menu, so another tab ending or replacing that battle cannot make an
 old response restore it. A terminal receipt remains available to display its
-result and report. Network calls that block battle controls have bounded waits;
+result. Network calls that block battle controls have bounded waits;
 an interrupted mutation retains its ID for confirmation.
-
-`GET ?action=battle_log&battle_id=42` reads a report belonging to the signed-in
-user, including ended battles. It returns `battle_id`, `kind`, `turn`, `phase`,
-`result`, `rules_version`, `schema_version`, `names`, `lines`, `events`, and
-`bbcode`. `turns` groups server-rendered lines as
-`[{"turn": 1, "lines": ["..."]}]`. These read endpoints do not require a request ID.
 
 ## Storage and upgrades
 

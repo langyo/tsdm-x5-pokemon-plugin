@@ -92,8 +92,7 @@ bundle on chromium, firefox and webkit.
 
 `live-player.cjs` sends every API request from the real game WASM to PHP CGI and
 MariaDB. It checks purchasing medicine, finding it in the backpack, and using it
-on an eligible Pokemon, then starting a battle, using a skill, reloading the battle,
-and viewing its stored report.
+on an eligible Pokemon, then starting a battle, using a skill and reloading it.
 Assertions also read the database to verify money, inventory, HP, PP, revisions, and
 request receipts. Cosmetic images are placeholders; API responses are never mocked.
 

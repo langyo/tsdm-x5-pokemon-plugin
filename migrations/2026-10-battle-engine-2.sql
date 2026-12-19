@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS `pm_migration_log` (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4;
 
 -- ------------------------------------------------------------
--- [1/6] 战斗引擎三表（对局 / 参战单位 / 战报事件）
+-- [1/6] 战斗引擎三表（对局 / 参战单位 / 事件流）
 -- ------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS `pm_battle` (
     `id` bigint(20) unsigned NOT NULL AUTO_INCREMENT,
