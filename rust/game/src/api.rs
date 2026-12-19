@@ -1745,7 +1745,7 @@ fn http_error(status: u16, body: &str) -> String {
     )
 }
 
-/// 战斗相关的读（恢复 / 地图 / 道具 / 精灵球）：带状态码与期限的 GET，
+/// 战斗相关的读（地图 / 道具 / 精灵球）：带状态码与期限的 GET，
 /// 非 2xx 折成信封 error，其余按信封解包 data。
 fn battle_get<T: DeserializeOwned + 'static>(
     endpoint: &str,

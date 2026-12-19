@@ -165,7 +165,6 @@ class DB
     public static $pet_row;
     public static $battles = [];
     public static $units = [];
-    public static $events = [];
     public static $myskills = [];
     public static $items = [];
     public static $myitems = [];
@@ -179,7 +178,7 @@ class DB
 
     public static function reset()
     {
-        // keep battles/units/events (the seeded rows must survive into run_turn);
+        // keep battles/units (the seeded rows must survive into run_turn);
         // only clear the SQL audit log so per-scenario assertions stay scoped
         self::$logs = [];
         self::$affected = 0;
@@ -189,7 +188,6 @@ class DB
     {
         self::$battles = [];
         self::$units = [];
-        self::$events = [];
     }
 
     public static function query($sql)
@@ -299,17 +297,8 @@ class DB
             self::$affected = 1;
             return;
         }
+        // 事件流照写不误（battle_persist_state 每回合追加一行），桩只记影响行数。
         if (preg_match('/^INSERT INTO pm_battle_event\b/', $sql)) {
-            if (preg_match('/VALUES \((.*)\)$/s', $sql, $vm)) {
-                $vals = str_getcsv($vm[1], ',', chr(39), chr(92));
-                self::$events[] = [
-                    'battle_id' => (int)(isset($vals[0]) ? $vals[0] : 0),
-                    'turn' => (int)(isset($vals[1]) ? $vals[1] : 0),
-                    'seq' => (int)(isset($vals[2]) ? $vals[2] : 0),
-                    'type' => isset($vals[3]) ? trim($vals[3], chr(39) . ' ') : '',
-                    'payload_json' => isset($vals[4]) ? trim($vals[4], chr(39) . ' ') : '{}',
-                ];
-            }
             self::$affected = 1;
             return;
         }
@@ -1373,7 +1362,7 @@ function seed_race_items($hp = 80)
     DB::$myitems = [['id' => 902, 'uid' => 1, 'itemid' => 502, 'nums' => 1]];
 }
 
-echo "=== scenario P: actions reload state after acquiring the account lock ===" . PHP_EOL;
+echo "=== scenario O: actions reload state after acquiring the account lock ===" . PHP_EOL;
 seed_race_items();
 DB::$on_user_lock = function () { race_set_hp(30); };
 $r = run_turn();

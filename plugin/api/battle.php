@@ -630,7 +630,6 @@ function battle_lang()
 
 switch ($action) {
     case 'start':
-    case 'start':
         api_start_battle();
         break;
 
