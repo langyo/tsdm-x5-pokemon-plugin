@@ -979,17 +979,21 @@ fn with_timeout(run: impl FnOnce() + 'static, ms: i32) {
 }
 
 /// 量一下聚焦中的搜索框，下拉贴着它展开。hikari Modal 的面板是 fixed 后代的
-/// 包含块，所以用 `measure_fixed` 把矩形折算到面板坐标系（视口坐标会把下拉
+/// 包含块，所以用 `track_fixed` 把矩形折算到面板坐标系（视口坐标会把下拉
 /// 定位到面板外）。量的是 `:focus` 的那个输入框：`--active` 类要等下一帧
 /// 渲染才落到 DOM 上，focus / input 事件里按它去量会扑空。
 fn update_search_position(st: &AppState) {
-    if let Some(anchor) = crate::hk::measure_fixed(".admin-search-box__input:focus") {
-        st.grant.dropdown_pos.inner().set((
-            anchor.x as i32,
-            (anchor.y + anchor.height) as i32,
-            anchor.width as u32,
-        ));
-    }
+    let position = st.grant.dropdown_pos.clone();
+    crate::hk::track_fixed(
+        ".admin-search-box__input:focus".to_string(),
+        Rc::new(move |anchor| {
+            position.inner().set((
+                anchor.x.round() as i32,
+                (anchor.y + anchor.height).round() as i32,
+                anchor.width.round() as u32,
+            ));
+        }),
+    );
 }
 
 fn run_search(st: &AppState, kind: GrantKind, query: String) {

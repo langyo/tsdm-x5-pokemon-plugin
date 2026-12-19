@@ -352,7 +352,7 @@ async function openUser(page, uid) {
     await input.evaluate(el=>{el.focus();el.value='Potion';el.dispatchEvent(new Event('input',{bubbles:true}));});
     const dropdown=page.locator('.admin-search-dropdown-portal');
     await expect(dropdown).toBeVisible();
-    return {input,inputBox:await input.boundingBox(),dropdownBox:await dropdown.boundingBox()};
+    return {input,dropdown,inputBox:await input.boundingBox(),dropdownBox:await dropdown.boundingBox()};
   }
   // 下拉贴住输入框：左缘对齐、顶边压在输入框底边、同宽（left/top 截断到整像素）。
   function expectDropdownAnchored({inputBox,dropdownBox}) {
@@ -414,6 +414,41 @@ async function openUser(page, uid) {
     if (variant==='padding-box') {
       expect(await wizardPanel(page).evaluate(el=>getComputedStyle(el).borderLeftWidth)).toBe('20px');
     }
+  });
+  // 弹窗入场动画期间（面板被 scale 0.97 → 1）量到的偏移是缩放过的，动画一停
+  // 就偏出去：track_fixed 逐帧重量到变换停下。hikari 的 Modal 镜像现在不驱动
+  // 这段动画（样式已就位），所以按它的关键帧注入一段，放慢到 2s 线性，保证
+  // 测量落在动画里。
+  const enterAnimation='@keyframes diag-modal-enter{from{transform:translateY(10px) scale(0.97)}to{transform:none}}';
+  const settledTransform=panel=>expect.poll(()=>panel.evaluate(el=>getComputedStyle(el).transform)).toBe('none');
+  await run('user-grant-search-dropdown-follows-input-enter-animation',async(page,state)=>{
+    await page.addStyleTag({content:`${enterAnimation}.hk-modal-content:has(.admin-search-box){animation:diag-modal-enter 2s linear;}`});
+    const {input,dropdown}=await grantDropdownBoxes(page,state);
+    // 前提：下拉出现时动画还没停——位置是在动画里量的。
+    expect(await wizardPanel(page).evaluate(el=>getComputedStyle(el).transform)).not.toBe('none');
+    await settledTransform(wizardPanel(page));
+    expectDropdownAnchored({inputBox:await input.boundingBox(),dropdownBox:await dropdown.boundingBox()});
+  });
+  // 同一件事的另一半：弹窗里的 hikari Select 没有「下一次输入」来纠正，打开那
+  // 一刻量的位置就是它一直用的位置。
+  await run('item-select-popout-follows-trigger-enter-animation',async(page,state)=>{
+    await openCreate(page,'道具数据','新增道具');
+    await page.addStyleTag({content:`${enterAnimation}.hk-modal-content:has([data-hk-select="it-tag-kind"]){animation:diag-modal-enter 2s linear;}`});
+    const panel=page.locator('.hk-modal-content:has([data-hk-select="it-tag-kind"])');
+    const trigger=page.locator('[data-hk-select="it-tag-kind"] .hk-select-trigger');
+    const host=page.locator('.hk-select-popout-host');
+    // 动画还在走：Playwright 的 click 会等元素停稳，而要的正是停稳之前点开。
+    await trigger.dispatchEvent('click');
+    await expect(host).toBeVisible();
+    expect(await panel.evaluate(el=>getComputedStyle(el).transform)).not.toBe('none');
+    await settledTransform(panel);
+    const [triggerBox,hostBox]=await Promise.all([trigger.boundingBox(),host.boundingBox()]);
+    expect(Math.abs(hostBox.x-triggerBox.x),`left ${hostBox.x} vs ${triggerBox.x}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(hostBox.width-triggerBox.width),`width ${hostBox.width} vs ${triggerBox.width}`).toBeLessThanOrEqual(1);
+    // hikari 的下拉与触发钮之间留一条小缝；位置停在动画起点上时缝会变成压盖。
+    const gap=hostBox.y-(triggerBox.y+triggerBox.height);
+    expect(gap,`gap ${gap}`).toBeGreaterThan(1);
+    expect(gap,`gap ${gap}`).toBeLessThan(7);
   });
   await run('user-grant-search-dropdown-survives-quick-refocus',async(page,state)=>{
     await grantDropdownBoxes(page,state);
