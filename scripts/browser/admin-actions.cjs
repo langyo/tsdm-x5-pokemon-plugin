@@ -55,11 +55,12 @@ async function fixture(options = {}) {
   await new Promise(resolve => server.listen(0,'127.0.0.1',resolve));
   return {state,url:`http://127.0.0.1:${server.address().port}/plugin.php?id=pokemon:pokemon&index=admin`,close:async()=>{state.releases.splice(0).forEach(resolve=>resolve());server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}};
 }
-async function run(name, action, options = {}) {
+// `viewport` only sizes the window; every other key is fixture state (see `fixture`).
+async function run(name, action, {viewport = {width:1440,height:1000}, ...options} = {}) {
   if (process.env.ADMIN_CASE_FILTER && !new RegExp(process.env.ADMIN_CASE_FILTER).test(name)) return;
   await fs.mkdir(artifacts,{recursive:true});
   const app = await fixture(options); const browser = await chromium.launch({headless:true});
-  const context = await browser.newContext({viewport:{width:1440,height:1000}});
+  const context = await browser.newContext({viewport});
   context.setDefaultTimeout(10000);context.setDefaultNavigationTimeout(20000);
   await context.tracing.start({screenshots:true,snapshots:true});
   const page = await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -333,5 +334,69 @@ async function openUser(page, uid) {
     await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
     await expect(page.locator('.admin-table--user-item-info tbody tr')).toHaveCount(2);
     assert.equal(state.rows.item_info.find(row=>row.id===3).count,7);
+  });
+  // 「给予物品」第一步的搜索下拉是 fixed 定位。种两个用户，打开向导、搜出
+  // 一个结果，返回输入框与下拉的矩形。
+  async function grantDropdownBoxes(page,state) {
+    seedUsers(state);
+    const nav=page.getByRole('button',{name:'用户数据',exact:true});
+    // 窄屏（< 1024px）下导航收在抽屉里，先点汉堡按钮。
+    if (!(await nav.count())) await page.locator('button:has(.s-admin-header-hamburger-icon)').click();
+    await nav.click();
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
+    await openUser(page,1);
+    await page.getByRole('button',{name:'给予物品',exact:true}).click();
+    const input=page.getByPlaceholder('输入物品名称搜索...',{exact:true});
+    await input.fill('Potion');
+    const dropdown=page.locator('.admin-search-dropdown-portal');
+    await expect(dropdown).toBeVisible();
+    return {input:await input.boundingBox(),dropdown:await dropdown.boundingBox()};
+  }
+  // 下拉贴住输入框：左缘对齐、顶边压在输入框底边、同宽（left/top 取整到整像素）。
+  function expectDropdownAnchored({input,dropdown}) {
+    expect(Math.abs(dropdown.x-input.x),`left ${dropdown.x} vs ${input.x}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(dropdown.y-(input.y+input.height)),`top ${dropdown.y} vs ${input.y+input.height}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(dropdown.width-input.width),`width ${dropdown.width} vs ${input.width}`).toBeLessThanOrEqual(1);
+  }
+  // hikari Modal 的面板是 fixed 后代的包含块：桌面靠 translate 居中，窄屏
+  // （≤ 767px）变成底部弹层、改靠 contain: layout。两种面板下一出现就得贴住
+  // 输入框——定位是在 focus / input 事件里量的，等 `--active` 类渲染出来再量
+  // 就晚了，第一次展开会落在面板左上角。
+  for (const [mode,viewport] of [['desktop',{width:1440,height:1000}],['sheet',{width:390,height:844}]]) await run(`user-grant-search-dropdown-follows-input-${mode}`,async(page,state)=>{
+    expectDropdownAnchored(await grantDropdownBoxes(page,state));
+    // 把前提钉住：面板确实靠这个属性当包含块。
+    const panel=await page.evaluate(()=>{
+      const el=document.querySelector('.admin-search-dropdown-portal').closest('.hk-modal-content');const style=getComputedStyle(el);
+      return {translate:style.translate,contain:style.contain,rect:el.getBoundingClientRect().toJSON()};
+    });
+    if (mode==='sheet') {
+      expect(panel.translate).toBe('none');
+      expect(panel.contain.split(/\s+/)).toContain('layout');
+      assert.equal(Math.round(panel.rect.width),viewport.width);assert.equal(Math.round(panel.rect.bottom),viewport.height);
+    } else {
+      expect(panel.translate).not.toBe('none');
+    }
+  },{viewport});
+  // 包含块是按计算样式找的，不是认 .hk-modal-content：向导面板不再是包含块时
+  // 按视口坐标，半路的祖先成了包含块时按它的坐标——下拉都还得贴住输入框。
+  // （只动带搜索框的那个面板：用户下钻弹窗也用 .hk-modal-content，挪走它
+  // 就点不到「给予物品」了。）
+  for (const [variant,css] of [
+    ['viewport','.hk-modal-content:has(.admin-search-box){translate:none!important;transform:none!important;contain:none!important;}'],
+    ['inner-block','.hk-modal-body:has(.admin-search-box){transform:translateZ(0)!important;}'],
+  ]) await run(`user-grant-search-dropdown-follows-input-${variant}`,async(page,state)=>{
+    await page.addStyleTag({content:css});
+    expectDropdownAnchored(await grantDropdownBoxes(page,state));
+  });
+  await run('user-grant-search-dropdown-survives-quick-refocus',async(page,state)=>{
+    await grantDropdownBoxes(page,state);
+    const input=page.getByPlaceholder('输入物品名称搜索...',{exact:true});
+    const dropdown=page.locator('.admin-search-dropdown-portal');
+    // 失焦 200ms 后才收下拉；这 200ms 里焦点回到搜索框，这次收起作废。
+    await input.blur();await input.focus();
+    await page.waitForTimeout(400);
+    await expect(dropdown).toBeVisible();
+    await input.blur();
+    await expect(dropdown).toHaveCount(0);
   });
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -386,10 +386,13 @@ pub fn measure(selector: &str) -> Option<MenuAnchor> {
 
 /// 在 `position: fixed` 的坐标系里量一个元素。
 ///
-/// hikari 的 Select / Popover 面板是 fixed 定位，而弹窗面板
-/// （`.hk-modal-content`）靠 transform 居中——按 CSS 规范它是 fixed 后代的
-/// 包含块，面板的 left / top 从弹窗面板的左上角算起。把触发钮的矩形换算到
-/// 这个坐标系里，面板才贴得住触发钮；不在弹窗里时就是视口坐标。
+/// hikari 的 Select / Popover 面板是 fixed 定位。fixed 的坐标系默认是视口，
+/// 但祖先只要带 transform / filter / `contain: layout` 这类属性，就成了 fixed
+/// 后代的包含块，left / top 改从它的 padding box 左上角算起——hikari Modal
+/// 的面板（`.hk-modal-content`）桌面靠 translate 居中、窄屏变成底部弹层后靠
+/// contain: layout，都是这种祖先。所以这里不认具体的 class：沿祖先链按计算
+/// 样式找最近的包含块，有就把触发钮的矩形换算到它的坐标系，没有就还是视口
+/// 坐标。
 pub fn measure_fixed(selector: &str) -> Option<MenuAnchor> {
     use tairitsu_vdom::platform::{DomOps, LayoutOps};
     use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::element;
@@ -404,12 +407,76 @@ pub fn measure_fixed(selector: &str) -> Option<MenuAnchor> {
         width: rect.width,
         height: rect.height,
     };
-    if let Some(block) = element::closest(trigger.as_raw(), ".hk-modal-content") {
+    if let Some(block) = fixed_containing_block(&platform, trigger.as_raw()) {
+        // 包含块从 padding box 算起，而 get_bounding_client_rect 量的是 border box。
         let origin = element::get_bounding_client_rect(block);
-        anchor.x -= origin.x;
-        anchor.y -= origin.y;
+        anchor.x -= origin.x + css_px(&computed_style(&platform, block, "border-left-width"));
+        anchor.y -= origin.y + css_px(&computed_style(&platform, block, "border-top-width"));
     }
     Some(anchor)
+}
+
+/// 离 `start` 最近的 fixed 包含块祖先；`None` 表示一路到根都没有，包含块是视口。
+fn fixed_containing_block(platform: &tairitsu_web::WitPlatform, start: u64) -> Option<u64> {
+    use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::node;
+    let mut current = node::get_parent_element(start);
+    while let Some(raw) = current {
+        if establishes_fixed_containing_block(platform, raw) {
+            return Some(raw);
+        }
+        current = node::get_parent_element(raw);
+    }
+    None
+}
+
+/// 非 `none` 就让元素成为 fixed 后代包含块的属性（will-change 点名它们也算）。
+const FIXED_CONTAINING_PROPERTIES: [&str; 7] = [
+    "transform",
+    "translate",
+    "rotate",
+    "scale",
+    "perspective",
+    "filter",
+    "backdrop-filter",
+];
+
+/// 元素的计算样式是否让它成为 fixed 后代的包含块：[`FIXED_CONTAINING_PROPERTIES`]
+/// 里的属性非 `none`（或 will-change 预告了它们）、带 layout / paint 的 contain、
+/// 以及 container-type / content-visibility。
+fn establishes_fixed_containing_block(platform: &tairitsu_web::WitPlatform, raw: u64) -> bool {
+    // 宿主不认识的属性读作空串，一律按初始值对待。
+    let differs = |property: &str, initial: &str| {
+        let value = computed_style(platform, raw, property);
+        !value.is_empty() && value != initial
+    };
+    let lists = |property: &str, keywords: &[&str]| {
+        computed_style(platform, raw, property)
+            .split_whitespace()
+            .any(|token| keywords.contains(&token))
+    };
+    FIXED_CONTAINING_PROPERTIES
+        .iter()
+        .any(|property| differs(property, "none"))
+        || lists("will-change", &FIXED_CONTAINING_PROPERTIES)
+        || lists("contain", &["layout", "paint", "strict", "content"])
+        || differs("container-type", "normal")
+        || differs("content-visibility", "visible")
+}
+
+/// 元素的计算样式（`getComputedStyle(el).getPropertyValue(name)`）。
+fn computed_style(platform: &tairitsu_web::WitPlatform, raw: u64, property: &str) -> String {
+    platform
+        .get_computed_style_value(&tairitsu_web::WitElement::from_raw(raw), property)
+        .unwrap_or_default()
+}
+
+/// 计算样式里的长度（`"1px"`）→ 数值；读不出来按 0 算。
+fn css_px(value: &str) -> f64 {
+    value
+        .trim()
+        .strip_suffix("px")
+        .and_then(|number| number.trim().parse().ok())
+        .unwrap_or(0.0)
 }
 
 /// 贴着锚点展开的动作菜单（右缘对齐锚点右缘，向下）。
@@ -1012,7 +1079,7 @@ pub fn search_box(props: SearchBox) -> VNode {
     let input = props.on_input.clone();
     // 输入框是 hikari Input 的 bare 分支：class 落在元素本身，搜索框自己的
     // 外观（.admin-search-box__input[--active]）与焦点/失焦接线都保留——
-    // 下拉定位按 .admin-search-box__input--active 量元素。
+    // 下拉定位按 .admin-search-box__input:focus 量元素。
     let input_node = Input(InputProps {
         bare: true,
         model_value: value,
