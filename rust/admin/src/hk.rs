@@ -267,6 +267,119 @@ pub fn icon_only_button(
     })
 }
 
+/// 页头 chrome 的一个图标按钮（hikari 的 page-chrome 语法：右上角是清一色
+/// ghost 图标按钮，同一个尺寸档，16px 字形；按钮在正文里本来的文案变成无障碍
+/// 名和原生提示）。页面的动作全从这里出，混一个别的尺寸进去就像换了一族按钮。
+pub struct ChromeAction {
+    icon: LucideIcon,
+    label: String,
+    size: IconButtonSize,
+    disabled: bool,
+    /// 开关类的动作报开合（筛选面板展开着没有）。
+    expanded: Option<bool>,
+    /// 按钮角上的状态点（筛选生效中）：hikari `IconButton` 自己的点，画在按钮
+    /// 的盒子里，和控制件读成同一个轮廓。
+    dot: Option<String>,
+    /// 落在包着按钮的那一层上的 `data-testid`——hikari `IconButton` 不收透传属性。
+    testid: Option<String>,
+}
+
+impl ChromeAction {
+    /// `size` 走 [`crate::shell::chrome_action_size`] 那一档。
+    pub fn new(icon: LucideIcon, label: &str, size: IconButtonSize) -> Self {
+        Self {
+            icon,
+            label: label.to_string(),
+            size,
+            disabled: false,
+            expanded: None,
+            dot: None,
+            testid: None,
+        }
+    }
+
+    pub fn disabled(mut self, disabled: bool) -> Self {
+        self.disabled = disabled;
+        self
+    }
+
+    pub fn expanded(mut self, expanded: bool) -> Self {
+        self.expanded = Some(expanded);
+        self
+    }
+
+    /// 角上的状态点，`label` 是读给读屏的状态说明。
+    pub fn dot(mut self, label: &str) -> Self {
+        self.dot = Some(label.to_string());
+        self
+    }
+
+    pub fn testid(mut self, testid: &str) -> Self {
+        self.testid = Some(testid.to_string());
+        self
+    }
+
+    pub fn render(self, run: impl Fn() + 'static) -> VNode {
+        let ChromeAction {
+            icon,
+            label,
+            size,
+            disabled,
+            expanded,
+            dot,
+            testid,
+        } = self;
+        let run: Rc<dyn Fn()> = Rc::new(run);
+        let button = IconButton(IconButtonProps {
+            variant: IconButtonVariant::Ghost,
+            size,
+            disabled,
+            aria_label: Some(label.clone()),
+            title: Some(label),
+            aria_expanded: expanded,
+            dot: dot.is_some(),
+            dot_variant: hikari_components::IconButtonDotVariant::Success,
+            dot_label: dot,
+            // 字形钉 16px：hikari IconButton 自带的字形在 32 档是 20px，页头
+            // chrome 两档都是 16px。
+            children: crate::lucide::lucide(icon, 16, ""),
+            onclick: Some(EventHandler::new(
+                move |event: tairitsu_vdom::MouseEvent| {
+                    event.stop_propagation();
+                    run();
+                },
+            )),
+            ..Default::default()
+        });
+        match testid {
+            Some(testid) => rsx! {
+                div { class: "admin-chrome-action", "data-testid": testid.as_str(), ..vec![button] }
+            },
+            None => button,
+        }
+    }
+}
+
+/// 一个滚动区，按 hikari 覆盖式滚动条的宿主约定包两层：外层（`data-hk-scroll`）
+/// 恰好包着视口、只管定位——滚动条的轨道挂在它末尾；内层
+/// （`data-hk-scroll-viewport`）才是滚动的那个。`class` 落在外层上，`axis`
+/// 是 `"vertical"` / `"horizontal"` / `"both"`。轨道由宿主 chrome
+/// （rust/admin/host/admin-chrome.js，hikari `useOverlayScrollbar` 的移植）挂。
+pub fn scroll_region(class: &str, axis: &str, children: Vec<VNode>) -> VNode {
+    rsx! {
+        div { class: class, "data-hk-scroll": "true", "data-hk-scroll-axis": axis,
+            div { class: "hk-scroll-viewport", "data-hk-scroll-viewport": "true", ..children }
+        }
+    }
+}
+
+/// 选择器加上「不在退场中的窗口里」。窗口被 vdom 摘掉之后会原地停一下演完
+/// 退场（admin-chrome.js），这期间它还在 DOM 里，类名和 testid 都还是原来的；
+/// 按「第一个命中」去量的查询得跳过它，免得量到一副正在淡出的旧窗口上。
+fn live(selector: &str) -> String {
+    format!("{selector}:not([data-hk-leaving] *)")
+}
+
 /// 列表页的壳：hikari `AdminTablePage`。页头（标题 + 右侧动作）、筛选槽、
 /// 加载 / 出错 / 空三态都由它出；`body` 槽放调用方的表格卡片。
 pub fn admin_table_page(props: AdminTablePageProps) -> VNode {
@@ -279,8 +392,10 @@ pub fn card(children: VNode, id: Option<&str>) -> VNode {
         padded: false,
         class: "adm-list-card".to_string(),
         children: match id {
+            // 表格卡片是一个滚动区：带 id 的那层只管定位（滚动条的轨道挂在它
+            // 末尾），里面的 .adm-list-card__scroll 才滚。
             Some(id) => rsx! {
-                div { "id": id, {children} }
+                div { "id": id, "data-hk-scroll": "true", ..vec![children] }
             },
             None => children,
         },
@@ -374,7 +489,7 @@ pub fn measure(selector: &str) -> Option<MenuAnchor> {
     let platform = tairitsu_web::WitPlatform::new().ok()?;
     let app = crate::element_handle("app")?;
     let app = tairitsu_web::WitElement::from_raw(app);
-    let element = platform.query_selector_on(&app, selector)?;
+    let element = platform.query_selector_on(&app, &live(selector))?;
     let rect = platform.get_bounding_client_rect(&element);
     Some(MenuAnchor {
         x: rect.x,
@@ -405,7 +520,7 @@ fn measure_fixed(selector: &str) -> Option<(MenuAnchor, bool)> {
     let platform = tairitsu_web::WitPlatform::new().ok()?;
     let app = crate::element_handle("app")?;
     let app = tairitsu_web::WitElement::from_raw(app);
-    let trigger = platform.query_selector_on(&app, selector)?;
+    let trigger = platform.query_selector_on(&app, &live(selector))?;
     let rect = platform.get_bounding_client_rect(&trigger);
     let rect = ScreenRect::of(rect.x, rect.y, rect.width, rect.height);
     let mut anchor = MenuAnchor {
@@ -1079,7 +1194,7 @@ pub fn dom_value(selector: &str) -> Option<String> {
     let platform = tairitsu_web::WitPlatform::new().ok()?;
     let app = crate::element_handle("app")?;
     let app = tairitsu_web::WitElement::from_raw(app);
-    let element = platform.query_selector_on(&app, selector)?;
+    let element = platform.query_selector_on(&app, &live(selector))?;
     Some(html_input_element::get_value(element.as_raw()))
 }
 
@@ -1453,9 +1568,13 @@ pub fn tabs(
             }
         });
     }
+    // 页签条是一个横向滚动区：hikari 的页签头自己滚（原生条已藏），外面包一
+    // 层定位宿主给轨道。
     rsx! {
-        div { class: "hk-tabs-header adm-tabs",
-            div { class: "hk-tabs-nav", "role": "tablist", ..nodes }
+        div { class: "adm-tabs-host", "data-hk-scroll": "true", "data-hk-scroll-axis": "horizontal",
+            div { class: "hk-tabs-header adm-tabs", "data-hk-scroll-viewport": "true",
+                div { class: "hk-tabs-nav", "role": "tablist", ..nodes }
+            }
         }
     }
 }
@@ -1587,8 +1706,12 @@ pub fn search_box(props: SearchBox) -> VNode {
                     }
                 });
             }
+            // 下拉是一个滚动区（结果多过 8 条才会滚）：定位和边框在外层，滚动
+            // 在里面——测试量的是外层的矩形，它与输入框对齐。
             rsx! {
-                div { class: "admin-search-dropdown-portal", style: style.as_str(), ..items }
+                div { class: "admin-search-dropdown-portal", style: style.as_str(), "data-hk-scroll": "true",
+                    div { class: "admin-search-dropdown-portal__scroll", "data-hk-scroll-viewport": "true", ..items }
+                }
             }
         }
         None => VNode::empty(),

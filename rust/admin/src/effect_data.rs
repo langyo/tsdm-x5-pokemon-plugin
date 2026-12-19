@@ -615,32 +615,38 @@ pub fn confirm_delete(st: &AppState) {
 // 渲染
 // ---------------------------------------------------------------------------
 
-/// 页面入口。
-pub fn page(st: &AppState) -> VNode {
+/// 页面入口。动作登记给壳的页头（新建是右上角的加号、刷新在它右边，见
+/// `shell::PageActions`）；正文只有页头、表格卡片和浮层。
+pub fn page(st: &AppState) -> crate::shell::PageView {
     let page = st.effect_page.clone();
     let busy = page.busy.get();
     let rows = st.effect.rows.get();
     let load_state = st.effect.loaded.get();
     let editor_open = st.effect_editor.open.get();
     let deleting = page.deleting.get();
+    let chrome = crate::shell::chrome_action_size(st.shell.viewport_width.get());
 
-    let mut header_buttons: Vec<VNode> = Vec::new();
-    let refresh_state = st.clone();
-    header_buttons.push(hk::btn(
-        "刷新",
-        "",
-        busy,
-        Some("effect-refresh"),
-        move || reload_effects(&refresh_state),
-    ));
-    let create_state = st.clone();
-    header_buttons.push(hk::btn(
-        "新增效果",
-        "admin-btn--primary",
-        busy,
-        Some("effect-create"),
-        move || open_new(&create_state),
-    ));
+    let mut actions = crate::shell::PageActions::default();
+    {
+        let create_state = st.clone();
+        actions.add(
+            crate::shell::PageActionSlot::Create,
+            crate::hk::ChromeAction::new(crate::lucide::LucideIcon::Plus, "新增效果", chrome)
+                .disabled(busy)
+                .testid("effect-create")
+                .render(move || open_new(&create_state)),
+        );
+    }
+    {
+        let refresh_state = st.clone();
+        actions.add(
+            crate::shell::PageActionSlot::Refresh,
+            crate::hk::ChromeAction::new(crate::lucide::LucideIcon::RotateCcw, "刷新", chrome)
+                .disabled(busy)
+                .testid("effect-refresh")
+                .render(move || reload_effects(&refresh_state)),
+        );
+    }
 
     let page_error = match page.error.get() {
         Some(message) if !editor_open && deleting.is_none() => rsx! {
@@ -674,10 +680,14 @@ pub fn page(st: &AppState) -> VNode {
                     td { "{hooks_text}" }
                     td { "{description}" }
                     td {
+                        class: "admin-table-actions-cell",
                         // 行内动作是 hikari Button：无障碍名经 attrs 落在 <button> 上
-                        // （套件按「编辑效果 #N」/「删除效果 #N」找）。
-                        {hk::btn_labeled("编辑", edit_label.as_str(), hikari_components::ButtonVariant::Outline, busy, Some(edit_testid.as_str()), move || open_edit(&edit_state, id))}
-                        {hk::btn_labeled("删除", delete_label.as_str(), hikari_components::ButtonVariant::Danger, busy, Some(delete_testid.as_str()), move || open_delete(&delete_state, id))}
+                        // （套件按「编辑效果 #N」/「删除效果 #N」找）。两个按钮排成
+                        // 一行、中间留空隙；这一格按内容定宽，不跟其余列平分宽度。
+                        div { class: "admin-table-actions",
+                            {hk::btn_labeled("编辑", edit_label.as_str(), hikari_components::ButtonVariant::Outline, busy, Some(edit_testid.as_str()), move || open_edit(&edit_state, id))}
+                            {hk::btn_labeled("删除", delete_label.as_str(), hikari_components::ButtonVariant::Danger, busy, Some(delete_testid.as_str()), move || open_delete(&delete_state, id))}
+                        }
                     }
                 }
             });
@@ -703,7 +713,7 @@ pub fn page(st: &AppState) -> VNode {
                         th { "效果类型" }
                         th { "触发时机" }
                         th { "描述" }
-                        th { "操作" }
+                        th { class: "admin-table-actions-cell", "操作" }
                     }
                 }
                 tbody { ..row_nodes }
@@ -721,24 +731,24 @@ pub fn page(st: &AppState) -> VNode {
         None => VNode::empty(),
     };
 
-    rsx! {
+    let subtitle =
+        "效果保存后，可在「技能数据」中绑定。当前支持能力阶级变化及伤害技命中后的异常状态。";
+    let content = rsx! {
         section { class: "admin-page admin-data-page", "data-testid": "effects-page",
-            // Dioxus effect_data.rs:25 同款内联样式：layout/_page.scss 把
-            // .admin-page-header 设成 display:none（Dioxus 不画页头），这一页的
-            // 按钮挂在页头里，要显式显示出来。
-            div { class: "admin-page-header", style: "display:flex;",
-                h2 { "效果管理" }
-                div { class: "admin-actions", ..header_buttons }
-            }
-            p { class: "admin-field__help", "效果保存后，可在「技能数据」中绑定。当前支持能力阶级变化及伤害技命中后的异常状态。" }
+            {hk::page_header("效果管理", Some(subtitle.to_string()), Vec::new())}
             {page_error}
-            div { class: "admin-card data-table-card",
-                {table}
+            // 表格卡片是一个滚动区：卡片只管定位（滚动条的轨道挂它末尾），里面
+            // 那一层才滚。窄视口下表格比卡片宽，横轴也走覆盖式滚动条。
+            div { class: "admin-card data-table-card", "data-hk-scroll": "true",
+                div { class: "data-table-card__scroll", "data-hk-scroll-viewport": "true", "data-hk-scroll-axis": "both",
+                    {table}
+                }
             }
             {editor}
             {delete_modal}
         }
-    }
+    };
+    crate::shell::PageView::with_actions(content, actions)
 }
 
 /// Dioxus `EffectChoice`：带固定 id / testid 的原生下拉。

@@ -8,7 +8,7 @@ const bundle = adminBundle();
 const artifacts = path.join(__dirname, 'artifacts/admin-actions');
 const html = adminShell(bundle);
 async function fixture(options = {}) {
-  const state = {requests: [], rows: {}, unexpected: [], hold: null, afterHold: null, fail: null, releases: [], completed: [], itemReplies: {},
+  const state = {requests: [], rows: {}, unexpected: [], hold: null, afterHold: null, fail: null, failNetwork: null, releases: [], completed: [], itemReplies: {},
     config: {_TYPE:'global_config',version:'proof',ann_title:'server title',ann_url:'https://example.invalid/notice',medical_price:7777,egg_price:3210},
     ...options};
   const server = http.createServer(async (req, res) => {
@@ -17,6 +17,17 @@ async function fixture(options = {}) {
       if (req.method === 'POST' && url.pathname === '/plugin.php') {
         let body = ''; for await (const part of req) body += part;
         const payload = JSON.parse(body); state.requests.push(payload);
+        // 「服务器没答上来」：回一页非信封的正文（同步指示灯判丢的依据是
+        // 正文解析不出信封，见 api.rs 的 not_envelope）。`'*'` 让这一段里的
+        // 每条请求都坏——只看单条的话，同一页并发的另一条请求到达服务器就
+        // 把红掐回绿了。不用 res.destroy()：连接被重置且没有响应时 Chromium
+        // 会自己重发 POST，观测到的请求数就不止 wasm 发出去的那些了。
+        if (state.failNetwork === '*' || state.failNetwork === payload.action) {
+          // 正文不能以 `<` 开头：那会被当成 Discuz 的登录提示页（session_lost）。
+          res.writeHead(503, {'Content-Type':'text/plain; charset=utf-8'});
+          res.end('service unavailable');
+          return;
+        }
         const [operation, entity] = payload.action.split('::');
         if (state.hold === payload.action || (typeof state.hold === 'function' && state.hold(payload))) await new Promise(resolve => state.releases.push(resolve));
         let result;
@@ -563,7 +574,7 @@ async function openUser(page, uid) {
     // 变换是常驻的：量一次就对，不逐帧重量。
     await expectFewRemountsWhile(page,tilted);
   });
-  await run('user-grant-search-dropdown-survives-quick-refocus',async(page,state)=>{
+   await run('user-grant-search-dropdown-survives-quick-refocus',async(page,state)=>{
     await grantDropdownBoxes(page,state);
     const input=page.getByPlaceholder('输入物品名称搜索...',{exact:true});
     const dropdown=page.locator('.admin-search-dropdown-portal');
@@ -573,5 +584,154 @@ async function openUser(page, uid) {
     await expect(dropdown).toBeVisible();
     await input.blur();
     await expect(dropdown).toHaveCount(0);
+  });
+  // 宿主的 admin-chrome.js 按 hikari 的相位机驱动弹窗过渡：起始姿势 → 终姿
+  // → 过渡跑完摘类。这期间弹窗正文可滚，轨道挂在 .hk-modal-body 末尾。
+  await run('modal-enter-transitions-and-overlay-scrollbar',async(page,state)=>{
+    seedUsers(state);
+    // 弹窗一出现就把过渡类收集下来：类在 0.42s 后摘掉，事后再看就扑空了。
+    await page.evaluate(()=>{
+      window.__hkTransitionClasses=[];
+      new MutationObserver(records=>{
+        for (const record of records){
+          if (record.type!=='attributes'||record.attributeName!=='class') continue;
+          const hits=[...record.target.classList].filter(name=>/-(enter|leave)-(from|to|active)$/.test(name));
+          if (hits.length) window.__hkTransitionClasses.push({tag:record.target.className.split(' ')[0],hits});
+        }
+      }).observe(document.documentElement,{attributes:true,subtree:true,attributeFilter:['class']});
+    });
+    await page.getByRole('button',{name:'用户数据',exact:true}).click();
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
+    await page.locator('tbody tr').filter({hasText:'Trainer1'}).click();
+    const panel=page.locator('.hk-modal-content');
+    await expect(panel).toBeVisible();
+    // 面板与遮罩都走过 enter-from → enter-to，并最终摘干净。
+    const seen=await expect.poll(()=>page.evaluate(()=>{
+      const names=window.__hkTransitionClasses.map(entry=>entry.tag);
+      return names.includes('hk-modal-content')&&names.includes('hk-modal-overlay')
+        &&window.__hkTransitionClasses.some(entry=>entry.tag==='hk-modal-content'&&entry.hits.includes('hk-modal-content-enter-from'))
+        &&window.__hkTransitionClasses.some(entry=>entry.tag==='hk-modal-content'&&entry.hits.includes('hk-modal-content-enter-to'));
+    })).toBe(true);
+    await expect.poll(()=>panel.evaluate(el=>/-(enter|leave)-/.test(el.className))).toBe(false);
+    // 覆盖式滚动条：原生条藏起来，hikari 的轨道挂在 .hk-modal-body 末尾。
+    const scrollbar=await page.evaluate(()=>{
+      const scroller=document.querySelector('.hk-modal-body-scroll');
+      const track=document.querySelector('.hk-modal-body > .hk-scrollbar-track');
+      return {
+        nativeHidden:getComputedStyle(scroller).scrollbarWidth==='none',
+        track:!!track,trackVisible:track?getComputedStyle(track).display!=='none':false,
+        thumb:!!(track&&track.querySelector('.hk-scrollbar-thumb')),
+        hostPosition:getComputedStyle(track?.parentElement??scroller).position,
+      };
+    });
+    assert.deepEqual(scrollbar,{nativeHidden:true,track:true,trackVisible:true,thumb:true,hostPosition:'relative'});
+    // 关上：节点演完退场才真正移除（先成为 data-hk-leaving 残影，再消失）。
+    await page.getByRole('button',{name:'关闭',exact:true}).click();
+    await expect(page.locator('[data-hk-leaving]')).toHaveCount(1);
+    await expect(page.locator('[data-hk-leaving]')).toHaveCount(0,{timeout:2000});
+    await expect(page.locator('.hk-modal-root')).toHaveCount(0);
+    // 退场中用户一上手（这里是一下焦点 / 点击），残影当场撤掉，不空等动画。
+    await page.locator('tbody tr').filter({hasText:'Trainer1'}).click();
+    await expect(page.locator('.hk-modal-root')).toHaveCount(1);
+    await page.getByRole('button',{name:'关闭',exact:true}).click();
+    await expect(page.locator('[data-hk-leaving]')).toHaveCount(1);
+    await page.locator('tbody tr').filter({hasText:'Trainer1'}).click();
+    await expect(page.locator('[data-hk-leaving]')).toHaveCount(0);
+    await expect(page.locator('.hk-modal-root')).toHaveCount(1);
+    await expect(page.getByRole('heading',{name:'用户 #1 的附属数据'})).toBeVisible();
+  });
+  // 页头动作：hikari 通用页头的右翼。列表页按 [新建][筛选][刷新] 排，效果管理
+  // 的「新增效果」带 testid，配置页是 [刷新][恢复][保存]、保存最靠右。
+  await run('page-actions-live-in-the-shared-header',async(page,state)=>{
+    const actionsBy=()=>page.evaluate(()=>Array.from(document.querySelectorAll('.s-admin-header-actions button'))
+      .map(button=>({label:button.getAttribute('aria-label'),disabled:button.disabled,size:Math.round(button.getBoundingClientRect().width),glyph:button.querySelector('svg')?.getAttribute('width')})));
+    // 桌面：ghost 图标钮，32px 尺寸的图标钮、16px 字形。
+    await page.getByRole('button',{name:'道具数据',exact:true}).click();
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
+    const items=await actionsBy();
+    assert.deepEqual(items.map(action=>action.label),['新增道具','展开筛选','刷新']);
+    assert.deepEqual(items.map(action=>action.size),[32,32,32]);
+    assert.deepEqual(items.map(action=>action.glyph),['16','16','16']);
+    // 展开筛选：图标钮的 aria-expanded 跟着面板开合，筛选生效时带一个圆点。
+    const filterButton=page.getByRole('button',{name:'展开筛选',exact:true});
+    await expect(filterButton).toHaveAttribute('aria-expanded','false');
+    await filterButton.click();
+    await expect(page.getByRole('button',{name:'收起筛选',exact:true})).toHaveAttribute('aria-expanded','true');
+    await expect(page.locator('.adm-list-filter')).toBeVisible();
+    await page.getByRole('button',{name:'收起筛选',exact:true}).click();
+    await expect(page.locator('.adm-list-filter')).toHaveCount(0);
+    // 配置页：保存靠右，闲置时禁用；改一笔就启用。页面上不再有底部 dock。
+    await page.getByRole('button',{name:'全局配置',exact:true}).click();
+    await expect(page.getByRole('button',{name:'保存配置',exact:true})).toBeVisible();
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
+    assert.deepEqual((await actionsBy()).map(action=>action.label),['重新读取配置','恢复已保存版本','保存配置']);
+    const save=page.getByRole('button',{name:'保存配置',exact:true});
+    await expect(save).toBeDisabled();
+    const title=page.getByPlaceholder('输入公告标题',{exact:true});
+    await title.fill('页头动作测试');
+    await expect(save).toBeEnabled();
+    await expect(page.locator('.admin-list-bottom-dock')).toHaveCount(0);
+    await expect(page.locator('.admin-config-bottom-bar')).toHaveCount(0);
+    // 效果管理：新增 / 刷新带 testid，按钮仍可按可访问名称找到。
+    await page.getByTestId('nav-effects').click();
+    await expect(page.getByTestId('effect-create')).toBeVisible();
+    assert.deepEqual((await actionsBy()).map(action=>action.label),['新增效果','刷新']);
+    // 窄屏（< 1024px）动作钮缩一档（28px），字形仍是 16px。
+    await page.setViewportSize({width:390,height:844});
+    await expect.poll(()=>actionsBy().then(actions=>actions.map(action=>action.size))).toEqual([28,28]);
+  });
+  // 状态栏：左下角是身份胶囊（版本来自 data-pm-plugin-version）+ 同步指示灯。
+  // 灯色走 hikari 的三态：绿 = 已同步、黄 = 请求在途 / 配置有未保存修改、
+  // 红 = 上一次请求没到达服务器；红过之后回绿的那一下闪一次恢复。
+  await run('status-bar-sync-indicator-follows-the-link',async(page,state)=>{
+    const light=()=>page.evaluate(()=>{
+      const tag=document.querySelector('[data-test-adm-sync]');
+      const dot=tag&&tag.querySelector('.s-status-bar-dot');
+      return tag?{mode:tag.getAttribute('data-test-adm-sync'),text:tag.textContent.trim(),dot:getComputedStyle(dot).backgroundColor,
+        connecting:tag.classList.contains('s-status-bar-tag-reconnecting'),recovered:tag.classList.contains('s-status-bar-tag-recovered'),
+        inLeft:!!tag.closest('.s-status-bar-left')}:null;
+    });
+    const green='rgb(31, 101, 48)',yellow='rgb(137, 72, 0)',red='rgb(166, 41, 55)';
+    // 身份胶囊在左区，档位显示页脚给的版本。
+    const brand=await page.evaluate(()=>{
+      const left=document.querySelector('.s-status-bar-left');
+      const pill=left&&left.querySelector('.s-status-bar-tag');
+      return pill?{text:pill.textContent.trim(),version:pill.querySelector('.s-status-bar-version__static')?.textContent,
+        dot:!!pill.querySelector('.s-status-bar-dot'),rightEmpty:!document.querySelector('.s-status-bar-right [data-test-adm-sync]')}:null;
+    });
+    assert.equal(brand.text,'宠物插件后台vbrowser-test');
+    assert.equal(brand.version,'vbrowser-test');
+    assert.equal(brand.dot,false,'身份胶囊不带灯');
+    assert.equal(brand.rightEmpty,true);
+    await expect.poll(light).toMatchObject({mode:'connected',text:'已同步',dot:green,connecting:false,recovered:false,inLeft:true});
+    // 普通请求的黄 → 绿不算恢复：不闪「恢复」。
+    await page.getByRole('button',{name:'道具数据',exact:true}).click();
+    await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
+    await expect.poll(light).toMatchObject({mode:'connected',recovered:false});
+    // 配置页有未保存改动 → 黄灯「有未保存修改」。
+    await page.getByRole('button',{name:'全局配置',exact:true}).click();
+    await expect(page.getByRole('button',{name:'保存配置',exact:true})).toBeDisabled();
+    await page.getByPlaceholder('输入公告标题',{exact:true}).fill('未保存的改动');
+    await expect.poll(light).toMatchObject({mode:'connecting',text:'有未保存修改',dot:yellow,connecting:true});
+    // 保存挂起：请求在途 → 仍是黄灯，文案回到「正在同步」。
+    state.hold='set::global_config';
+    await page.getByRole('button',{name:'保存配置',exact:true}).click();
+    await expect.poll(()=>state.releases.length).toBe(1);
+    await expect.poll(light).toMatchObject({mode:'connecting',text:'正在同步',dot:yellow});
+    state.hold=null;state.releases.splice(0).forEach(resolve=>resolve());
+    await expect(page.locator('.admin-toast--success')).toContainText('全局配置已保存');
+    await expect.poll(light).toMatchObject({mode:'connected',text:'已同步',dot:green,recovered:false});
+    // 请求没到达服务器 → 红灯；下一次成功 → 绿，并闪一次恢复。道具页已经
+    // 加载过，切回来不会再发请求——点页头的「刷新」触发一次。
+    await page.getByRole('button',{name:'道具数据',exact:true}).click();
+    await expect(page.getByRole('button',{name:'刷新',exact:true})).toBeVisible();
+    state.failNetwork='*';
+    await page.getByRole('button',{name:'刷新',exact:true}).click();
+    await expect.poll(light).toMatchObject({mode:'disconnected',text:'同步中断',dot:red});
+    state.failNetwork=null;
+    await page.getByRole('button',{name:'刷新',exact:true}).click();
+    await expect.poll(light).toMatchObject({mode:'connected',text:'已同步',dot:green,recovered:true});
+    // 闪一下就熄（约 1.1s）。
+    await expect.poll(()=>light().then(state=>state.recovered),{timeout:3000}).toBe(false);
   });
 })().catch(error=>{console.error(error);process.exitCode=1;});

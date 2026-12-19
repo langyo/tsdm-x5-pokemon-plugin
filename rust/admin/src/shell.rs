@@ -6,10 +6,12 @@
 //!
 //! ```text
 //! AdminShell                        = hikari FaceShell，文档模式（内容区自带滚动）
-//!   ├─ header    AdminHeader        标题 = 当前页；头像菜单：返回论坛 / 宠物中心 / 退出
+//!   ├─ header    AdminHeader        标题 = 当前页；右上翼 = 当前页登记的页头动作
+//!   │                               （见 [`PageActions`]）；头像菜单：返回论坛 /
+//!   │                               宠物中心 / 退出
 //!   ├─ sidebar   NavSidebar         八个数据页，一行一条路由
 //!   ├─ content   当前页
-//!   ├─ footer    状态栏三个区块      插件身份与版本 · 连接状态 · 界面切换
+//!   ├─ footer    状态栏             左区：身份与版本 · 同步指示灯
 //!   └─ overlays  头像下拉的遮罩、弹窗、Toast
 //! ```
 //!
@@ -29,9 +31,9 @@
 use crate::lucide::LucideIcon;
 use hikari_components::feedback::popover::PopoverAnchorRect;
 use hikari_components::{
-    admin_header_avatar_initial, AdminHeader, AdminHeaderAvatarAction, AdminHeaderGroup,
-    AdminHeaderProps, AdminShell, AdminShellProps, Badge, BadgeProps, BadgeSize, BadgeVariant,
-    NavItem, NavItemProps, StatusBar, StatusBarConnection, StatusBarProps,
+    admin_header_avatar_initial, status_bar_tag_classes, AdminHeader, AdminHeaderAvatarAction,
+    AdminHeaderGroup, AdminHeaderProps, AdminShell, AdminShellProps, Badge, BadgeProps, BadgeSize,
+    BadgeVariant, NavItem, NavItemProps, StatusBarConnection,
 };
 use tairitsu_macros::rsx;
 use tairitsu_vdom::{EventHandler, VNode, VText};
@@ -49,6 +51,96 @@ fn is_desktop(viewport_width: f64) -> bool {
 
 fn go(url: &str) {
     location::set_href(url);
+}
+
+// ---------------------------------------------------------------------------
+// 页头动作（hikari useActionBar 的受控版）
+// ---------------------------------------------------------------------------
+
+/// 页头动作的用途。hikari 的页面不直接往页头里塞按钮，而是按用途登记，页头按
+/// 固定的次序排（hikari `docs/en/design/page-chrome.md`）：
+/// `[create][filter][search][refresh][window]`，登记的先后不影响位置。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum PageActionSlot {
+    /// 页面的新建动作：右上角的加号，排在刷新左边。
+    Create,
+    /// 筛选的开关。
+    Filter,
+    /// 搜索的开关。
+    Search,
+    /// 刷新。
+    Refresh,
+    /// 打开二级窗口的入口。
+    Window,
+}
+
+impl PageActionSlot {
+    /// 次序，小的在左。
+    fn rank(self) -> u8 {
+        match self {
+            PageActionSlot::Create => 0,
+            PageActionSlot::Filter => 1,
+            PageActionSlot::Search => 2,
+            PageActionSlot::Refresh => 3,
+            PageActionSlot::Window => 4,
+        }
+    }
+}
+
+/// 一个页面登记给壳的页头动作。Vue 里是 provide/inject 的 `useActionBar()`
+/// （页面在 setup 里登记、离开时自动清掉）；tairitsu 没有这条通道，改成受控
+/// 的：页面渲染时把动作随正文一起交回来（[`PageView`]），壳按用途排好交给
+/// 页头。
+#[derive(Default)]
+pub struct PageActions {
+    canonical: Vec<(PageActionSlot, VNode)>,
+    /// 不在规范用途里的动作：排在规范区之后，先登记的在最右、后登记的往左
+    /// 挤——规范区的位置永远不被挤动。
+    customs: Vec<VNode>,
+}
+
+impl PageActions {
+    /// 登记一个规范用途的动作。
+    pub fn add(&mut self, slot: PageActionSlot, action: VNode) {
+        self.canonical.push((slot, action));
+    }
+
+    /// 登记一个自定义动作（见 [`PageActions::customs`]）。
+    pub fn custom(&mut self, action: VNode) {
+        self.customs.push(action);
+    }
+
+    /// 排好次序的页头动作，交给 `AdminHeaderProps::header_actions`。
+    pub fn into_header_actions(self) -> Vec<VNode> {
+        let mut canonical = self.canonical;
+        canonical.sort_by_key(|(slot, _)| slot.rank());
+        canonical
+            .into_iter()
+            .map(|(_, action)| action)
+            .chain(self.customs.into_iter().rev())
+            .collect()
+    }
+}
+
+/// 一页的渲染结果：正文交给壳的内容区，页头动作交给壳的页头。
+pub struct PageView {
+    pub content: VNode,
+    pub actions: PageActions,
+}
+
+impl PageView {
+    /// 没有页头动作的一页。
+    pub fn content(content: VNode) -> Self {
+        Self {
+            content,
+            actions: PageActions::default(),
+        }
+    }
+
+    /// 正文与页头动作。
+    pub fn with_actions(content: VNode, actions: PageActions) -> Self {
+        Self { content, actions }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -120,9 +212,13 @@ fn sidebar(state: &AppState) -> VNode {
             }
         })
         .collect();
+    // 侧栏是一个滚动区，按 hikari 覆盖式滚动条的宿主约定包两层：外层只管定位
+    // （轨道挂它末尾），内层滚动。导航条再短也不会滚，但窄高的窗口里会。
     rsx! {
-        div { class: "admin-nav-panel",
-            nav { class: "admin-nav", ..rows }
+        div { class: "admin-nav-panel", "data-hk-scroll": "true",
+            div { class: "admin-nav-panel__scroll", "data-hk-scroll-viewport": "true",
+                nav { class: "admin-nav", ..rows }
+            }
         }
     }
 }
@@ -272,10 +368,22 @@ fn set_menu_open(shell: &ShellState, open: bool) {
     crate::request_remount();
 }
 
-/// 头部：标题 = 当前页（「我在哪」，不是「我是谁」——身份在头像菜单里）。
+/// 页头 chrome 的尺寸档（hikari `useChromeActionSize`）：宽屏（≥1024）32，
+/// 窄屏 28。页头右上角的图标按钮全走这一档，混一个别的尺寸进去就像换了
+/// 一族按钮。
+pub fn chrome_action_size(viewport_width: f64) -> hikari_components::IconButtonSize {
+    if is_desktop(viewport_width) {
+        hikari_components::IconButtonSize::S32
+    } else {
+        hikari_components::IconButtonSize::S28
+    }
+}
+
+/// 头部：标题 = 当前页（「我在哪」，不是「我是谁」——身份在头像菜单里）；
+/// 右上翼是当前页登记的页头动作（`header_actions`，壳已按用途排好）。
 /// 下拉里的菜单行由宿主给（`user_menu` 覆盖内置行：hikari 内置的是头像
 /// 编辑 / 语言 / 退出，这里要的是论坛侧的四个去处）。
-fn header(state: &AppState, desktop: bool) -> VNode {
+fn header(state: &AppState, desktop: bool, header_actions: Vec<VNode>) -> VNode {
     let sh = state.shell.clone();
     let boot = sh.boot.clone();
     let group = boot.user_group.clone();
@@ -341,6 +449,7 @@ fn header(state: &AppState, desktop: bool) -> VNode {
             crate::request_remount();
         })),
         user_menu: Some(user_menu),
+        header_actions,
         ..Default::default()
     })
 }
@@ -349,8 +458,57 @@ fn header(state: &AppState, desktop: bool) -> VNode {
 // 状态栏
 // ---------------------------------------------------------------------------
 
-/// 状态栏三个区块：左 = 插件身份与版本，中空，右 = 连接状态 + 界面切换。
-/// 带子本身由 `FaceShell` 渲染（`footer.s-status-bar`），这里只填内容。
+/// 同步指示灯此刻的连接态与状态词。在途 → 黄；上一次没到达服务器、或登录
+/// 已过期 → 红；其余绿。全局配置页有还没保存的改动时也算没同步上：服务器上
+/// 还不是这一份，等它保存。
+fn sync_mode(state: &AppState) -> (StatusBarConnection, &'static str) {
+    use crate::state::SyncState;
+    if crate::api::session_lost() {
+        return (StatusBarConnection::Disconnected, "登录已过期");
+    }
+    match crate::state::sync_state() {
+        SyncState::Syncing => (StatusBarConnection::Connecting, "正在同步"),
+        SyncState::Lost => (StatusBarConnection::Disconnected, "同步中断"),
+        SyncState::Synced => {
+            let config_pending =
+                state.route.get() == AdminRoute::GlobalConfig && state.config.is_dirty();
+            if config_pending {
+                (StatusBarConnection::Connecting, "有未保存修改")
+            } else {
+                (StatusBarConnection::Connected, "已同步")
+            }
+        }
+    }
+}
+
+/// 同步指示灯：hikari 状态栏的信号灯语法——`s-status-bar-tag` 里一枚圆点 +
+/// 状态词。灯色取自 `StatusBarConnection::dot_color`，类名（在途时的黄色呼吸
+/// 底色、恢复时的那一次绿闪）由 hikari 的 `status_bar_tag_classes` 给。
+fn sync_tag(state: &AppState) -> VNode {
+    let (mode, label) = sync_mode(state);
+    let classes = status_bar_tag_classes(mode, crate::state::sync_recovered());
+    let dot = format!("background:{}", mode.dot_color());
+    let tip = match mode {
+        StatusBarConnection::Connected => "与服务器已同步",
+        StatusBarConnection::Connecting => "还没和服务器同步上：有请求在途，或有改动没保存",
+        _ => "与服务器失去同步：上一次请求没有到达，下一次成功后恢复",
+    };
+    let mode_token = mode.as_str();
+    rsx! {
+        span {
+            class: classes.as_str(),
+            style: "cursor:default",
+            "data-test-adm-sync": mode_token,
+            title: tip,
+            span { class: "s-status-bar-dot", style: dot.as_str() }
+            span { class: "s-status-bar-tag-value", "{label}" }
+        }
+    }
+}
+
+/// 状态栏。带子本身由 `FaceShell` 渲染（`footer.s-status-bar`），这里按 hikari
+/// `ConnectionStatus` 的分区填：左区是身份与版本、同步指示灯；中、右两区
+/// 留给以后。
 fn status_footer(state: &AppState) -> VNode {
     let boot = state.shell.boot.clone();
     let version = if boot.plugin_version.is_empty() {
@@ -358,44 +516,43 @@ fn status_footer(state: &AppState) -> VNode {
     } else {
         format!("v{}", boot.plugin_version)
     };
-    let status_version = if boot.plugin_version.is_empty() {
-        "宠物插件".to_string()
-    } else {
-        format!("宠物插件 {}", boot.plugin_version)
-    };
-    let left = rsx! {
-        div { class: "s-status-bar-left",
-            span { class: "admin-status-brand", "天使动漫 · 宠物插件后台" }
-            if !version.is_empty() {
-                span { class: "admin-status-version", "{version}" }
+    let brand_tip = format!("{} · 宠物插件后台", boot.site_name);
+    // 身份胶囊：hikari StatusBar 的胶囊语法（标签 + 版本格），没有灯——它说的是
+    // 「这是什么」，「现在怎样」归旁边的同步灯。点不出详情卡，不做按钮。
+    let brand = rsx! {
+        span {
+            class: "s-status-bar-tag",
+            style: "cursor:default",
+            title: brand_tip.as_str(),
+            span { class: "s-status-bar-tag-value",
+                span { class: "s-status-bar-tag-label", "宠物插件后台" }
+                if !version.is_empty() {
+                    span { class: "s-status-bar-version", title: version.as_str(),
+                        span { class: "s-status-bar-version__static", "{version}" }
+                    }
+                }
             }
         }
+    };
+    let left = rsx! {
+        div { class: "s-status-bar-left", ..vec![brand, sync_tag(state)] }
     };
     let center = rsx! {
         div { class: "s-status-bar-center" }
     };
-    let right = rsx! {
-        div { class: "s-status-bar-right",
-            {StatusBar(StatusBarProps {
-                standalone: false,
-                version: status_version,
-                connection_status: StatusBarConnection::Connected,
-                ..Default::default()
-            })}
-        }
-    };
-    VNode::Fragment(vec![left, center, right])
+    VNode::Fragment(vec![left, center])
 }
 
 // ---------------------------------------------------------------------------
 // 外壳
 // ---------------------------------------------------------------------------
 
-/// 把当前页与浮层装进壳。`content` 是页面正文，`overlays` 是浮在壳之上的
-/// 弹窗（各页的编辑器、删除确认）。
-pub fn render(state: &AppState, content: VNode, mut overlays: Vec<VNode>) -> VNode {
+/// 把当前页与浮层装进壳。`page` 是页面交回的正文与页头动作，`overlays` 是浮在
+/// 壳之上的弹窗（各页的编辑器、删除确认）。
+pub fn render(state: &AppState, page: PageView, mut overlays: Vec<VNode>) -> VNode {
     let sh = state.shell.clone();
     let desktop = is_desktop(sh.viewport_width.get());
+    let header_actions = page.actions.into_header_actions();
 
     // 头像下拉打开时铺一层透明遮罩：点到别处即收起。hikari 的下拉没有
     // 「点外部关闭」引擎（见 AdminHeader 头注），这一步留给宿主；层级压在
@@ -429,10 +586,10 @@ pub fn render(state: &AppState, content: VNode, mut overlays: Vec<VNode>) -> VNo
         // （见 FaceShell 头注），先按 ayane 的做法保持展开。
         sidebar_collapsible: false,
         sidebar_width: "224px".to_string(),
-        header: Some(header(state, desktop)),
+        header: Some(header(state, desktop, header_actions)),
         sidebar: Some(sidebar(state)),
         user_panel: Some(user_panel(state)),
-        content,
+        content: page.content,
         footer: Some(status_footer(state)),
         on_mobile_open_change: Some(EventHandler::new(move |open: bool| {
             mobile_state.mobile_open.inner().set(open);

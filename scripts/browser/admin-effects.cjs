@@ -131,6 +131,64 @@ async function run() {
     assert.equal(fixture.state.effects.length, 0);
     console.log('PASS: referenced-delete error, explicit unbind and effect deletion');
 
+    // 效果表是整页滚动区：卡片按宿主滚动区的约定包两层，轨道挂在卡片末尾、
+    // 原生条藏起来。种一批行把表撑出滚动，核对轨道 / 滑块与操作列的留隙。
+    for (let id = 2; id <= 24; id += 1) {
+      fixture.state.effects.push({_TYPE: 'effect_data', id, code: `scroll_effect_${id}`,
+        description: `滚动测试 ${id}`, hooks: ['on_after_move'],
+        params: {code: 'stages_boost', stat: 'atk', stages: 1, target: 'self'}});
+    }
+    await page.getByTestId('effect-refresh').click();
+    await expect(page.getByTestId('effect-row-24')).toBeVisible();
+    const scroller = page.locator('.data-table-card__scroll');
+    await expect(scroller).toHaveAttribute('data-hk-scroll-viewport', 'true');
+    await expect(page.locator('.data-table-card')).toHaveAttribute('data-hk-scroll', 'true');
+    const overlay = await page.evaluate(() => {
+      const scroll = document.querySelector('.data-table-card__scroll');
+      const track = document.querySelector('.data-table-card > .hk-scrollbar-track');
+      const thumb = track && track.querySelector('.hk-scrollbar-thumb');
+      return {
+        nativeHidden: getComputedStyle(scroll).scrollbarWidth === 'none',
+        trackShown: !!track && getComputedStyle(track).display !== 'none' && track.getBoundingClientRect().height > 0,
+        thumbShown: !!thumb && thumb.getBoundingClientRect().height > 0,
+        trackIsLastChild: !!track && track === track.parentElement.lastElementChild,
+        hostPosition: getComputedStyle(document.querySelector('.data-table-card')).position,
+        scrollable: scroll.scrollHeight > scroll.clientHeight,
+      };
+    });
+    assert.deepEqual(overlay, {nativeHidden: true, trackShown: true, thumbShown: true,
+      trackIsLastChild: true, hostPosition: 'relative', scrollable: true});
+    // 滚一下：滚动位置真的动了，轨道亮一下（is-scrolling）。
+    await scroller.hover();
+    await page.mouse.wheel(0, 160);
+    await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+    await expect(page.locator('.data-table-card > .hk-scrollbar-track.is-scrolling')).toHaveCount(1);
+    // 滚回顶部再量各列（让第一行回到视口内）。
+    await scroller.evaluate(el => { el.scrollTop = 0; });
+    // 「操作」列留出空隙：两个按钮排在同一行，删除按钮右边离操作列右缘至少
+    // 留 12px——轨道贴着卡片右缘，不能压在按钮上（用户报的截断）。
+    // 效果 #1 在上一节已删掉，种子行从 #2 起。
+    for (const row of [2, 3, 24]) {
+      const cell = page.getByTestId(`effect-row-${row}`).locator('td.admin-table-actions-cell');
+      const edit = page.getByTestId(`effect-edit-${row}`);
+      const remove = page.getByTestId(`effect-delete-${row}`);
+      const [cellBox, editBox, removeBox] = await Promise.all([cell.boundingBox(), edit.boundingBox(), remove.boundingBox()]);
+      assert.ok(Math.abs(editBox.y - removeBox.y) <= 1, '操作按钮在同一行');
+      assert.ok(editBox.x + editBox.width <= removeBox.x, '编辑在删除左侧、留有空隙');
+      assert.ok(removeBox.x + removeBox.width <= cellBox.x + cellBox.width - 12,
+        `删除按钮离操作列右缘留隙：${removeBox.x + removeBox.width} vs ${cellBox.x + cellBox.width}`);
+    }
+    const header = page.locator('th.admin-table-actions-cell');
+    await expect(header).toHaveText('操作');
+    const headerBox = await header.boundingBox();
+    const firstCell = await page.getByTestId('effect-row-2').locator('td.admin-table-actions-cell').boundingBox();
+    assert.ok(Math.abs((headerBox.x + headerBox.width) - (firstCell.x + firstCell.width)) <= 1, '表头与操作列对齐');
+    // 收尾：把种子行清掉，后面的断言回到原样。
+    fixture.state.effects.splice(1);
+    await page.getByTestId('effect-refresh').click();
+    await expect(page.getByTestId('effect-row-24')).toHaveCount(0);
+    console.log('PASS: effects table scrolls on the overlay scrollbar and pads its action column');
+
     assert.deepEqual(fixture.state.unexpected, [], 'No unexpected fixture requests');
     assert.deepEqual(errors, [], 'No uncaught browser errors');
     await context.tracing.stop();

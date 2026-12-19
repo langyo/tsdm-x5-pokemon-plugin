@@ -1,10 +1,6 @@
 @use '../../../../../styles-core/variables';
 
 @media (max-width: 960px) {
-  #main .admin-page-header {
-    flex-direction: column;
-  }
-
   #main .admin-floating-action-bar,
   #main .admin-config-bottom-bar {
     right: 16px;
@@ -32,28 +28,6 @@
 
   #main .config-meta-grid {
     grid-template-columns: 1fr 1fr;
-  }
-
-  #main .admin-list-bottom-dock {
-    width: 100%;
-    bottom: 0;
-  }
-
-  #main .admin-list-bottom-dock__status {
-    padding: 0 14px;
-  }
-
-  #main .admin-list-bottom-dock__summary {
-    gap: variables.$spacing-sm;
-  }
-
-  #main .admin-list-bottom-dock__actions {
-    gap: 6px;
-    padding: 0 10px 0 8px;
-  }
-
-  #main .admin-list-bottom-dock__summary {
-    font-size: variables.$font-size-sm;
   }
 }
 

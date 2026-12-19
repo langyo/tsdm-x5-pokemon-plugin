@@ -6,10 +6,12 @@
 //
 // 分层：壳与标准控件（AdminShell / AdminHeader / NavSidebar / Modal / Button /
 // Input …）的样式来自 hikari 总表 admin-hikari.css（见 hikari.scss），这里
-// 只写两样东西——
+// 只写三样东西——
 //   1. 独立页面的文档级设置（hikari 的壳按 `height: 100%` 铺满，需要文档链
 //      给出确定高度）；
-//   2. 本后台自己的页面片段（列表页、各编辑器表单的排布）。
+//   2. 本后台自己的页面片段（列表页、各编辑器表单的排布）；
+//   3. 滚动区接到 hikari 覆盖式滚动条上的那一半样式（滚动条的 DOM 与交互在
+//      rust/admin/host/admin-chrome.js，外观是 hikari 的 .hk-scrollbar-*）。
 //
 // 页面片段仍包在 `#app` 下：类名都很通用（.admin-card、.adm-table），加一层
 // 限定免得与 hikari 的类名互相覆盖。
@@ -20,6 +22,13 @@ html,
 body,
 #app {
   height: 100%;
+}
+
+// 滚动区的宿主（data-hk-scroll）是一个定位上下文：hikari 的滚动条轨道是
+// absolute，挂在宿主末尾。零特异度——宿主自己声明了 position（下拉是 fixed）
+// 的以它为准。
+:where([data-hk-scroll]) {
+  position: relative;
 }
 
 // 页面底色与正文色：hikari 的 token 层只定义变量（--color-background /
@@ -41,13 +50,19 @@ html {
 
 #app {
   // ---- 外壳的宿主侧补充 ----
-  // 侧栏面板的内边距与滚动；面板宽度、底色、分隔线由 FaceShell 的 <aside> 给。
+  // 侧栏是一个滚动区（见下面「滚动区」一节）：面板只管撑满，内边距与滚动都在
+  // 里面那一层。面板宽度、底色、分隔线由 FaceShell 的 <aside> 给。
   .admin-nav-panel {
     display: flex;
     flex-direction: column;
     height: 100%;
+    min-height: 0;
+  }
+  .admin-nav-panel__scroll {
+    flex: 1 1 auto;
+    min-height: 0;
     padding: 12px 10px;
-    overflow: auto;
+    overflow-y: auto;
   }
   .admin-nav {
     display: flex;
@@ -96,13 +111,65 @@ html {
     z-index: 12001;
   }
 
-  // ---- 数据列表页的高度链（Dioxus 版式的 dx_table_page）----
-  // Dioxus 的 .admin-data-page 靠 flex: 1 + min-height: 0 在弹性父级里收敛到
-  // 可用高度，表格卡内部滚动，底部 dock 贴底。hikari 的滚动容器
-  // （.s-admin-shell-scroll）是 display: block，页面直接被内容撑开，dock
-  // 就跑到了 5000px 之下、滚动容器外。这里把滚动容器对数据页的包装层
-  // 变成弹性列并让页面填满：表格滚动回到卡片里，dock 回到视口底部。
-  // 只对含 .admin-data-page 的页面生效，配置页等整页滚动的页面不受影响。
+  // ---- 滚动区：接到 hikari 的覆盖式滚动条上 ----
+  // hikari 全库只有一套滚动条：视口保留自己 overflow 的滚动机制、藏掉原生条，
+  // 轨道与滑块（.hk-scrollbar-track / .hk-scrollbar-thumb，样式在 hikari 总表
+  // 里）由宿主 chrome 挂在「恰好包着视口」的那一层末尾。hikari 自己的滚动区
+  // （弹窗正文、下拉面板、抽屉）样式表里已经藏了原生条；这里补上页面滚动区
+  // 和后台自己的那些（统一写成 data-hk-scroll 包 data-hk-scroll-viewport）。
+  .s-admin-shell-scroll,
+  [data-hk-scroll-viewport] {
+    scrollbar-width: none;
+    &::-webkit-scrollbar {
+      display: none;
+    }
+  }
+  // 轨道是 absolute：页面滚动区的宿主是 <main>，它得自己是一个定位上下文
+  // （不用引擎的内联提升——那一层是 vdom 的，样式补丁可能把它冲掉）。
+  .s-admin-shell-main {
+    position: relative;
+  }
+  // 表格卡片：卡片（.hk-card）→ 带 id 的定位宿主 → 滚动视口。高度链要一路
+  // 传下去，视口才收敛到可用高度里滚动。
+  .adm-list-card > [data-hk-scroll] {
+    display: flex;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  // 弹窗里的实例表：外层限高并裁掉溢出，里面那一层才滚。
+  .admin-modal-table-section .admin-table-wrapper[data-hk-scroll] {
+    overflow: hidden;
+    > .hk-scroll-viewport {
+      max-height: 30vh;
+      min-height: 0;
+      overflow-y: auto;
+    }
+  }
+  // 下钻弹窗的页签条：横向滚动区。
+  .adm-tabs-host {
+    position: relative;
+  }
+  // 提示条退场时留在原处演完（hikari Toast 的 leave 类把它设成 absolute，会
+  // 跳到队尾；这里让它留在流里淡出）。
+  .admin-toast[data-hk-leaving] {
+    position: relative;
+    pointer-events: none;
+  }
+
+  // ---- 页头 chrome ----
+  // 页面的动作登记在 hikari 通用页头的右上翼（AdminHeader 的 header_actions）。
+  // 带 testid 的动作外面包了一层（hikari IconButton 不收透传属性）。
+  .admin-chrome-action {
+    display: inline-flex;
+  }
+
+  // ---- 数据页的高度链（效果管理页）----
+  // .admin-data-page 靠 flex: 1 + min-height: 0 在弹性父级里收敛到可用高度，
+  // 表格卡片内部滚动。hikari 的滚动容器（.s-admin-shell-scroll）是
+  // display: block，页面直接被内容撑开。这里把滚动容器对数据页的包装层
+  // 变成弹性列并让页面填满：表格滚动回到卡片里。
+  // 只对含 .admin-data-page 的页面生效，其余整页滚动的页面不受影响。
   .s-admin-shell-scroll:has(.admin-data-page) {
     display: flex;
     flex-direction: column;
@@ -139,29 +206,8 @@ html {
     justify-content: center;
     margin-top: 12px;
   }
-  // 状态栏左右两区块里的本站内容。
-  .admin-status-brand {
-    font-size: 12px;
-    font-weight: 600;
-    white-space: nowrap;
-  }
-  .admin-status-version {
-    font-size: 12px;
-    opacity: 0.65;
-    font-variant-numeric: tabular-nums;
-  }
-  .admin-status-link {
-    font-size: 12px;
-    margin-right: 12px;
-    text-decoration: none;
-    color: inherit;
-    opacity: 0.75;
-
-    &:hover {
-      opacity: 1;
-      text-decoration: underline;
-    }
-  }
+  // 状态栏左区的身份胶囊与同步灯用的是 hikari 状态栏自己的类名
+  // （s-status-bar-tag / -dot / -version），样式在 hikari 总表里，这里不用补。
   // 移动端抽屉底部的账号区。
   .admin-drawer-user {
     display: flex;
@@ -422,7 +468,7 @@ html {
 
   // 下钻弹窗的页签条（hk::tabs）：hikari Tabs 的 header + nav，紧贴弹窗内容区的
   // 左右内边距对齐。
-  .adm-tabs.hk-tabs-header { margin: 0 -4px; }
+  .adm-tabs { margin: 0 -4px; }
   .adm-tabs .hk-tab { cursor: pointer; }
 
   // 列表页（list_page.rs）：壳是 hikari AdminTablePage——页头 / 筛选槽 / 三态
@@ -436,6 +482,21 @@ html {
     overflow: hidden;
   }
   .hk-admin-table-page-filter { flex: none; }
+  // 效果表的「操作」列：按内容定宽（表宽由内容分配），两个按钮排一行、中间留
+  // 空隙，右侧再多留一截——滚动条的轨道贴着卡片右缘，不能压在按钮上。
+  .admin-data-page .admin-table {
+    table-layout: auto;
+    th.admin-table-actions-cell,
+    td.admin-table-actions-cell {
+      width: 1%;
+      padding-right: 18px;
+      white-space: nowrap;
+    }
+    .admin-table-actions {
+      justify-content: flex-end;
+      gap: 8px;
+    }
+  }
   .adm-list-filter {
     display: flex;
     flex-direction: column;
@@ -444,12 +505,9 @@ html {
     font-size: 12px;
     color: rgb(var(--color-text-secondary));
 
-    &__head { display: flex; align-items: center; gap: 8px; }
-    &__label { font-weight: 600; color: rgb(var(--color-text)); }
     &__fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
     &__actions { display: flex; gap: 8px; }
   }
-  .adm-list-actions { display: flex; align-items: center; gap: 8px; }
   .adm-list-card {
     flex: 1 1 auto;
     min-height: 0;
@@ -459,11 +517,13 @@ html {
     &__scroll {
       flex: 1 1 auto;
       min-height: 0;
-      overflow-x: hidden;
-      overflow-y: auto;
+      // 横轴也接同一个覆盖式滚动条：窄视口下表格比卡片宽，滚的是这里。
+      overflow: auto;
       position: relative;
     }
-    .admin-table { margin: 0; }
+    // 表格在窄视口下保持可读的最小宽度：列不再被压成一字一行，宽度不够
+    // 时由上面那层的横向覆盖式滚动条接管。
+    .admin-table { margin: 0; min-width: 44rem; }
   }
   .adm-editor-body { padding: 16px 18px; }
   .adm-editor-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 12px; }
@@ -521,10 +581,21 @@ html {
     margin-top: 12px;
     image-rendering: pixelated;
   }
-  .adm-tab-btn { padding: 2px 10px; font-size: 11px; margin-left: 6px; }
 
   // ---- 发放向导 ----
-  .adm-grant-results { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; max-height: 180px; overflow: auto; }
+  // 向导里的已选 / 搜索结果是一个滚动区：外层限高，里面那一层排芯片并滚动。
+  .adm-grant-results {
+    margin-top: 10px;
+    max-height: 180px;
+    overflow: hidden;
+    > .hk-scroll-viewport {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      max-height: 180px;
+      overflow-y: auto;
+    }
+  }
   .adm-grant-result { padding: 4px 10px; font-size: 12px; }
   .adm-grant-picked { display: flex; align-items: center; gap: 10px; margin: 4px 0 12px; }
 
@@ -572,14 +643,6 @@ html {
   .adm-boss-ivs { grid-template-columns: repeat(3, 1fr); }
   .adm-species-picker { display: flex; flex-direction: column; gap: 8px; margin-top: 4px; }
 
-  // ---- 后台导航 ----
-  .admin-nav-badge {
-    font-size: 10px;
-    padding: 1px 6px;
-    border-radius: 8px;
-    background: #8e44ad;
-    color: #fff;
-  }
 }
 
 // 启动占位（组件挂载前就在，因此不能限定在 #app 内）。

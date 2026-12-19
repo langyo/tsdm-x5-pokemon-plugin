@@ -1270,6 +1270,101 @@ pub struct RowMenu {
     pub anchor: MenuAnchor,
 }
 
+// ---------------------------------------------------------------------------
+// 与服务器的同步情况（状态栏左下角的指示灯）
+// ---------------------------------------------------------------------------
+
+/// 指示灯的三态。绿 = 已同步；黄 = 有请求在途（或本地有还没送出去的改动，
+/// 由壳另行判定）；红 = 上一次请求没到达服务器（断网、登录过期之类），直到
+/// 下一次请求成功才回绿。
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum SyncState {
+    Synced,
+    Syncing,
+    Lost,
+}
+
+thread_local! {
+    /// 在途请求数：api 层每发一个加一、回来减一。
+    static IN_FLIGHT: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// 上一次到达服务器的请求之后，有没有哪一次没到达。
+    static LINK_FAILED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// 恢复的绿闪还亮着（[`sync_changed`] 点亮，定时器熄灭）。
+    static RECOVERED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// api 层发请求之前。
+pub fn sync_begin() {
+    IN_FLIGHT.with(|count| count.set(count.get().saturating_add(1)));
+    sync_changed();
+}
+
+/// api 层收到答复之后。`reached` = 服务器答上了（哪怕答的是 `success: false`：
+/// 校验不过说明连接是通的）；没连上、或答的不是信封才算丢。
+pub fn sync_end(reached: bool) {
+    IN_FLIGHT.with(|count| count.set(count.get().saturating_sub(1)));
+    let was_lost = LINK_FAILED.with(|failed| failed.get());
+    LINK_FAILED.with(|failed| failed.set(!reached));
+    // 恢复闪只认「红过之后回绿」。hikari 的 `status_bar_recover_flash` 把
+    // 在途的黄 → 绿也算一次恢复（它的连接态里 connecting 是断线重连）；这里
+    // 的黄是普通请求在途，不算失联，所以「见过绿」直接换成「上一单丢过」。
+    let (flash, _) =
+        hikari_components::status_bar_recover_flash(sync_connection(sync_state()), was_lost);
+    if flash {
+        RECOVERED.with(|recovered| recovered.set(true));
+        schedule_recovered_off();
+    }
+    sync_changed();
+}
+
+/// 此刻的同步情况：有在途的请求就是黄灯，否则看上一次有没有丢。
+pub fn sync_state() -> SyncState {
+    if IN_FLIGHT.with(|count| count.get()) > 0 {
+        SyncState::Syncing
+    } else if LINK_FAILED.with(|failed| failed.get()) {
+        SyncState::Lost
+    } else {
+        SyncState::Synced
+    }
+}
+
+/// 同步情况落到 hikari 状态灯的连接态上：灯色、在途时的呼吸底色都从它来。
+pub fn sync_connection(state: SyncState) -> hikari_components::StatusBarConnection {
+    use hikari_components::StatusBarConnection;
+    match state {
+        SyncState::Synced => StatusBarConnection::Connected,
+        SyncState::Syncing => StatusBarConnection::Connecting,
+        SyncState::Lost => StatusBarConnection::Disconnected,
+    }
+}
+
+/// 恢复的绿闪是否还亮着（hikari `.s-status-bar-tag-recovered`）。
+pub fn sync_recovered() -> bool {
+    RECOVERED.with(|recovered| recovered.get())
+}
+
+fn sync_changed() {
+    #[cfg(target_family = "wasm")]
+    crate::request_remount();
+}
+
+#[cfg(target_family = "wasm")]
+fn schedule_recovered_off() {
+    use tairitsu_vdom::platform::TimerOps;
+    if let Ok(platform) = tairitsu_web::WitPlatform::new() {
+        platform.set_timeout(
+            Box::new(|| {
+                RECOVERED.with(|recovered| recovered.set(false));
+                sync_changed();
+            }),
+            1100,
+        );
+    }
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn schedule_recovered_off() {}
+
 /// 应用级状态。
 #[derive(Clone)]
 pub struct AppState {
