@@ -308,6 +308,36 @@ def test_learned_skill_authorization():
         ok("learned skill authorization regression")
 
 
+def test_script_sources_are_typescript():
+    """Hand-written scripts are TypeScript; .js is only a build product and .mjs
+    is forbidden outright (user rule: 全仓严禁再出现 js/mjs，全是 ts)."""
+    print("\n=== Script source extensions ===")
+    # Directories that hold vendored/build output rather than our sources.
+    ignored_dirs = {".git", "node_modules", "target", "dist", "artifacts", "wasm", "_x5-ref"}
+    banned_mjs = []
+    js_sources = []
+    for path in ROOT.rglob("*"):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(ROOT)
+        if any(part in ignored_dirs for part in rel.parts):
+            continue
+        if path.suffix == ".mjs":
+            banned_mjs.append(rel)
+        elif path.suffix == ".js":
+            # Only build products may be .js: rust/*/target output is skipped by
+            # `target`, so anything left here is hand-written source.
+            js_sources.append(rel)
+    if banned_mjs:
+        fail("no .mjs files", ", ".join(map(str, banned_mjs[:5])))
+    else:
+        ok("no .mjs files")
+    if js_sources:
+        fail("no hand-written .js sources", ", ".join(map(str, js_sources[:5])))
+    else:
+        ok("no hand-written .js sources (scripts are .ts)")
+
+
 def test_php_syntax():
     print("\n=== PHP syntax check ===")
     import shutil
@@ -424,6 +454,7 @@ def main():
     test_party_pokemon_moves()
     test_migration_coverage()
     test_x2_export_regression()
+    test_script_sources_are_typescript()
     test_learned_skill_authorization()
     test_php_syntax()
     test_equipment_occupancy()

@@ -9,7 +9,7 @@
 //! `generation` 代号——关掉弹窗或换人都会让代号递增，旧请求回来时对不上
 //! 就整包丢弃；`owns_busy` 记着全局忙状态是不是这一轮自己拉起的。
 //!
-//! 浏览器回归（`admin-actions.cjs` 的 user-* 五条）按 Dioxus 的类名与文案
+//! 浏览器回归（`admin-actions.ts` 的 user-* 五条）按 Dioxus 的类名与文案
 //! 定位：`.admin-table--user-item-info`、`.admin-modal-section--user-meta`、
 //! `.admin-confirm-dialog .admin-form-actions .admin-btn--danger`、向导标题
 //! 「给予物品给用户 #N」与占位「输入物品名称搜索...」。
@@ -1037,7 +1037,7 @@ fn run_search(st: &AppState, kind: GrantKind, query: String) {
 // ---------------------------------------------------------------------------
 
 /// 页面入口：用户表（Dioxus 版式，行可点击）+ 下钻弹窗树。
-pub fn page(st: &AppState) -> VNode {
+pub fn page(st: &AppState) -> crate::shell::PageView {
     ensure_catalogs(st);
     let shape = crate::list_page::DxTableShape {
         columns: &["UID", "昵称", "胜 / 负", "金钱", "经验值", "宠物", "道具"],
@@ -1052,13 +1052,14 @@ pub fn page(st: &AppState) -> VNode {
                 .collect::<Vec<VNode>>()
         }),
     };
-    let table = crate::list_page::dx_table_page(st, USER_SPEC, &st.user, "user", shape, None);
+    let view = crate::list_page::dx_table_page(st, USER_SPEC, &st.user, "user", shape, None);
     let modals = drill_modals(st);
-    rsx! {
+    let content = rsx! {
         div {
-            ..vec![table, modals]
+            ..vec![view.content, modals]
         }
-    }
+    };
+    crate::shell::PageView::with_actions(content, view.actions)
 }
 
 /// 用户行（Dioxus `UserRow`）：点行打开下钻。
@@ -1207,12 +1208,17 @@ fn pokemon_section(st: &AppState, uid: u64) -> VNode {
             }
         }
     };
+    // 实例表是一个滚动区（行多过 30vh 才滚）：hikari 覆盖式滚动条的轨道挂在
+    // 带限高的那一层末尾。
+    let scroller = hk::scroll_region(
+        "admin-table-wrapper admin-table-wrapper--limited",
+        "vertical",
+        vec![body],
+    );
     rsx! {
         div { class: "admin-modal-table-section",
             {header}
-            div { class: "admin-table-wrapper admin-table-wrapper--limited",
-                {body}
-            }
+            {scroller}
         }
     }
 }
@@ -1316,12 +1322,17 @@ fn item_section(st: &AppState, uid: u64) -> VNode {
             }
         }
     };
+    // 实例表是一个滚动区（行多过 30vh 才滚）：hikari 覆盖式滚动条的轨道挂在
+    // 带限高的那一层末尾。
+    let scroller = hk::scroll_region(
+        "admin-table-wrapper admin-table-wrapper--limited",
+        "vertical",
+        vec![body],
+    );
     rsx! {
         div { class: "admin-modal-table-section",
             {header}
-            div { class: "admin-table-wrapper admin-table-wrapper--limited",
-                {body}
-            }
+            {scroller}
         }
     }
 }

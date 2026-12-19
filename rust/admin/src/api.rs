@@ -5,19 +5,45 @@
 use serde_json::Value;
 
 fn request(body: String, on_done: Box<dyn FnOnce(Result<Value, String>)>) {
-    let url = "/plugin.php?id=pokemon:pokemon&index=admin";
-    let options = serde_json::json!({ "method": "POST", "body": body }).to_string();
+    send(body, parse_envelope, on_done);
+}
+
+/// 发一次请求：在途记账 → POST → 按信封解析 → 收账 → 交给调用方。`parse` 是
+/// 信封的读法（带 data 的用 [`parse_envelope`]，只看 success 的用
+/// [`parse_envelope_ok`]）。
+///
+/// 记账喂的是状态栏左下角的同步指示灯（[`crate::state::sync_begin`] /
+/// [`crate::state::sync_end`]）：每一条发往服务器的请求都从这里出去，指示灯
+/// 才看得全。
+fn send<T: 'static>(
+    body: String,
+    parse: fn(&str) -> Result<T, String>,
+    on_done: Box<dyn FnOnce(Result<T, String>)>,
+) {
+    crate::state::sync_begin();
     tairitsu_web::fetch_text_with_options(
-        url,
-        &options,
-        Box::new(move |resp| match resp {
-            Ok(text) => match parse_envelope(&text) {
-                Ok(v) => on_done(Ok(v)),
-                Err(e) => on_done(Err(e)),
-            },
-            Err(_) => on_done(Err(NETWORK_ERROR.to_string())),
+        "/plugin.php?id=pokemon:pokemon&index=admin",
+        &serde_json::json!({ "method": "POST", "body": body }).to_string(),
+        Box::new(move |resp| {
+            let outcome = match resp {
+                Ok(text) => parse(&text),
+                Err(_) => Err(NETWORK_ERROR.to_string()),
+            };
+            // 服务器答上了就算通，哪怕回的是 `success: false`（校验不过说明连接
+            // 没问题）；没连上、或答的不是信封，才算丢。
+            crate::state::sync_end(match &outcome {
+                Ok(_) => true,
+                Err(reason) => !is_link_failure(reason),
+            });
+            on_done(outcome);
         }),
     );
+}
+
+/// 这个失败原因是不是「没到达服务器」：请求没发出去 / 没等到响应，或答的
+/// 不是信封（登录过期被送回登录页）。
+fn is_link_failure(reason: &str) -> bool {
+    reason == NETWORK_ERROR || reason == NOT_ENVELOPE || reason == SESSION_LOST_TEXT
 }
 
 /// 响应不是 JSON 信封时的提示。
@@ -31,6 +57,9 @@ const NOT_ENVELOPE: &str =
 /// 请求没发出去 / 没等到响应。宿主给的原因是 `TypeError: Failed to fetch`
 /// 一类，对使用者没有信息量，所以只留结论与下一步。
 const NETWORK_ERROR: &str = "无法连接服务器，请检查网络后重试";
+
+/// 正文是一张 HTML 页时的提示（见 [`not_envelope`]）。
+const SESSION_LOST_TEXT: &str = "登录已过期或没有权限";
 
 thread_local! {
     /// 收到过 Discuz 的提示页（未登录 / 无权限）：外壳据此弹「重新登录」。
@@ -52,7 +81,7 @@ fn not_envelope(body: &str) -> String {
     if body.trim_start().starts_with('<') {
         SESSION_LOST.with(|flag| flag.set(true));
         crate::request_remount();
-        "登录已过期或没有权限".to_string()
+        SESSION_LOST_TEXT.to_string()
     } else {
         NOT_ENVELOPE.to_string()
     }
@@ -334,13 +363,10 @@ pub fn wild_add(map_id: u64, pokemon_type_id: u64, on_done: Box<dyn FnOnce(Resul
         "pokemon_type_id": pokemon_type_id,
     })
     .to_string();
-    tairitsu_web::fetch_text_with_options(
-        "/plugin.php?id=pokemon:pokemon&index=admin",
-        &serde_json::json!({ "method": "POST", "body": body }).to_string(),
-        Box::new(move |resp| match resp {
-            Ok(text) => on_done(parse_envelope_ok(&text)),
-            Err(_) => on_done(Err(NETWORK_ERROR.to_string())),
-        }),
+    send(
+        body,
+        parse_envelope_ok,
+        Box::new(move |result: Result<(), String>| on_done(result)),
     );
 }
 
@@ -355,13 +381,10 @@ pub fn wild_remove(
         "pokemon_type_id": pokemon_type_id,
     })
     .to_string();
-    tairitsu_web::fetch_text_with_options(
-        "/plugin.php?id=pokemon:pokemon&index=admin",
-        &serde_json::json!({ "method": "POST", "body": body }).to_string(),
-        Box::new(move |resp| match resp {
-            Ok(text) => on_done(parse_envelope_ok(&text)),
-            Err(_) => on_done(Err(NETWORK_ERROR.to_string())),
-        }),
+    send(
+        body,
+        parse_envelope_ok,
+        Box::new(move |result: Result<(), String>| on_done(result)),
     );
 }
 
@@ -372,12 +395,9 @@ pub fn delete_entity(entity: &str, id: u64, on_done: Box<dyn FnOnce(Result<(), S
         "id": id,
     })
     .to_string();
-    tairitsu_web::fetch_text_with_options(
-        "/plugin.php?id=pokemon:pokemon&index=admin",
-        &serde_json::json!({ "method": "POST", "body": body }).to_string(),
-        Box::new(move |resp| match resp {
-            Ok(text) => on_done(parse_envelope_ok(&text)),
-            Err(_) => on_done(Err(NETWORK_ERROR.to_string())),
-        }),
+    send(
+        body,
+        parse_envelope_ok,
+        Box::new(move |result: Result<(), String>| on_done(result)),
     );
 }

@@ -40,6 +40,35 @@ ADMIN_DIR = ROOT / "rust" / "admin"
 WASM_ARTIFACT = ADMIN_DIR / "target" / "wasm32-wasip2" / "release" / "_admin.wasm"
 COMPONENT = "_admin"
 
+# 宿主 chrome：hikari 留给宿主驱动的两样东西（覆盖式滚动条、窗口进出场）。
+# 源码是 TypeScript（仓库规则：手写 JS 一律 .ts，.js 只做产物），由这里用 Node
+# 的类型剥离编译成 plugin/wasm/admin-chrome.js，admin-boot.js 在组件启动前装载。
+# 缓存戳取产物自己的 mtime，不跟 wasm 的构建戳走：只改了它、Rust 没动的时候
+# wasm 的构建戳不变，它不能跟着一起被浏览器缓存住。
+HOST_CHROME_SOURCE = ADMIN_DIR / "host" / "admin-chrome.ts"
+HOST_CHROME_NAME = "admin-chrome.js"
+
+# 注入 admin-boot.js 的宿主 chrome 装载段（落在 __tairitsuBoot 之前）。
+HOST_CHROME_LOADER = """\
+  // 宿主 chrome（hikari 的覆盖式滚动条 + 窗口进出场）：同样是普通 script，要在
+  // 组件启动前同步就位——它的观察器得先于第一帧补丁。装载失败只降级（原生
+  // 滚动条、硬切），不阻断后台启动。
+  function loadHostChrome() {
+    if (globalThis.__adminChrome) return Promise.resolve();
+    return new Promise(function (resolve) {
+      var script = document.createElement('script');
+      script.src = BASE + '/admin-chrome.js?v=' + HOST_CHROME_ID;
+      script.onload = resolve;
+      script.onerror = function () {
+        console.error('[admin] admin-chrome.js failed to load: native scrollbars and hard cuts stay');
+        resolve();
+      };
+      document.head.appendChild(script);
+    });
+  }
+
+"""
+
 # hikari-components 的 styles/index.scss 里一行 vue-mirror 组件表导入。
 MIRROR_IMPORT_RE = re.compile(r"^\s*@import\s+'(\./vue-mirror/[^']+)'\s*;", re.MULTILINE)
 
@@ -102,8 +131,37 @@ def bust_wrapper_cache(build_id: str) -> None:
 # admin 独有的导入（如 location.setHref）以前不在接口级对账的视野里。
 
 
+def copy_host_chrome() -> None:
+    """rust/admin/host/admin-chrome.ts → plugin/wasm/admin-chrome.js（剥离类型）。"""
+    node = shutil.which("node") or "node"
+    script = (
+        "const fs=require('fs'),m=require('node:module');"
+        "const src=fs.readFileSync(process.argv[1],'utf8');"
+        "process.stdout.write(m.stripTypeScriptTypes(src,{mode:'strip'}));"
+    )
+    result = subprocess.run(
+        [node, "--disable-warning=ExperimentalWarning", "-e", script, str(HOST_CHROME_SOURCE)],
+        check=False,
+        capture_output=True,
+    )
+    if result.returncode != 0:
+        sys.exit(f"host chrome type stripping failed:\n{result.stderr.decode('utf-8', 'replace')}")
+    output = OUT / HOST_CHROME_NAME
+    output.write_bytes(result.stdout)
+    print(f"[admin] host chrome → {output.name} ({len(result.stdout)} bytes)")
+
+
+def replace_once(text: str, old: str, new: str) -> str:
+    """替换恰好一处。锚点落空就报错退出：模板变了措辞，宁可构建失败，也别
+    悄悄生成一份少了宿主 chrome 的启动脚本。"""
+    if text.count(old) != 1:
+        sys.exit(f"boot.js template anchor not found exactly once: {old!r}")
+    return text.replace(old, new)
+
+
 def write_boot_assets(build_id: str) -> None:
-    """admin-boot.js：以 boot.js 为模板，仅替换组件名与产物清单。
+    """admin-boot.js：以 boot.js 为模板，替换组件名与产物清单，并在组件
+    启动前装上宿主 chrome。
 
     boot.js 的装配（importmap / MessageChannel rAF / 同步 glue-core /
     findStart / pm-flush 观察器）已在本仓库验证可靠，直接复用最稳。
@@ -113,9 +171,30 @@ def write_boot_assets(build_id: str) -> None:
         "由 scripts/publish/build_tairitsu_poc.py 生成",
         "由 scripts/publish/build_tairitsu_admin.py 生成（模板：boot.js）",
     )
-    boot = boot.replace(
+    chrome_id = str(int((OUT / HOST_CHROME_NAME).stat().st_mtime))
+    boot = replace_once(
+        boot,
         "import(BASE + '/component-wrapper/_game.js?b=' + BUILD_ID)",
         "import(BASE + '/component-wrapper/_admin.js?b=' + BUILD_ID)",
+    )
+    boot = replace_once(
+        boot,
+        "  var BASE = ",
+        f"  var HOST_CHROME_ID = '{chrome_id}';\n  var BASE = ",
+    )
+    boot = replace_once(
+        boot,
+        "  // 挂载点：#app 由 PHP 模板预置。",
+        HOST_CHROME_LOADER + "  // 挂载点：#app 由 PHP 模板预置。",
+    )
+    boot = replace_once(
+        boot,
+        "    return loadGlueCore().then(function () {\n"
+        "      return import(BASE + '/component-wrapper/_admin.js?b=' + BUILD_ID);",
+        "    return loadGlueCore().then(function () {\n"
+        "      return loadHostChrome();\n"
+        "    }).then(function () {\n"
+        "      return import(BASE + '/component-wrapper/_admin.js?b=' + BUILD_ID);",
     )
     (OUT / "admin-boot.js").write_text(boot, encoding="utf-8")
 
@@ -288,6 +367,7 @@ def main() -> None:
     compile_hikari_css()
     compile_admin_css()
     compile_dx_css()
+    copy_host_chrome()
     # Rust 镜像自带、但 Vue 表没覆盖的组件样式（见 dump_hikari_mirror_css.py）。
     # 必须在 compile_hikari_css 之后：它拿编译产物里已有的 .hk-* 类名做底，
     # 只补缺的那几段。

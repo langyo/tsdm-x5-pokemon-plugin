@@ -1,11 +1,5 @@
 @use '../../../../../styles-core/variables';
 
-#main .admin-page h2 {
-  margin: 0 0 variables.$spacing-sm 0;
-  color: variables.$color-gray-900;
-  font-size: variables.$font-size-xl;
-}
-
 #main .admin-page {
   display: flex;
   flex-direction: column;
@@ -28,26 +22,31 @@
   color: variables.$color-gray-700;
 }
 
-#main .admin-page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: variables.$spacing-base;
-  display: none;
-}
-
+// 表格卡片是一个滚动区（hikari 覆盖式滚动条的宿主约定）：卡片自己只管
+// 定位并裁掉溢出，里面那一层才滚——滚动条的轨道挂在卡片末尾。
 #main .data-table-card {
   flex: 1 1 auto;
   min-height: 0;
-  overflow-x: hidden;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   position: relative;
   padding: 0 !important;
   max-width: 100%;
 }
 
+#main .data-table-card__scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  // 横轴也接同一个覆盖式滚动条（窄视口下表格比卡片宽）。
+  overflow: auto;
+}
+
+// 表格在窄视口下保持可读的最小宽度：列不再被压成一字一行，宽度不够时由
+// 上面那层的横向覆盖式滚动条接管。
 #main .data-table-card .admin-table {
   margin: 0;
+  min-width: 44rem;
 }
 
 #main .data-table-card .empty-hint {

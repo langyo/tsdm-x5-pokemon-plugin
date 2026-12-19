@@ -124,7 +124,7 @@ Dioxus 旧版挂 `&ui=v1`；两版页顶的版本对照条同步反转。
    - 技能可学种族为 chip 选择器（搜索添加/去重/移除/名称后台解析，
      验收全绿）
 1. ~~**多浏览器/移动端抽测**~~ **已完成（2026-11-25）**：`scripts/browser/
-   tairitsu-smoke.cjs` 以 Playwright 驱动 chromium / firefox / webkit 三引擎
+   tairitsu-smoke.ts` 以 Playwright 驱动 chromium / firefox / webkit 三引擎
    对 wasm 产物做启动级冒烟（boot 完成、欢迎页渲染、调度器出帧、无 panic），
    全部 PASS。verify_game2.mjs 深断言仍绑定 CDP+活栈（chromium），功能级
    回归继续由它承担；webkit 与 Safari 同源 WebCore，作为 Safari 兼容代理

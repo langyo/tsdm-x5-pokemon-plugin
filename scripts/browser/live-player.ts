@@ -1,18 +1,18 @@
 // Real game WASM -> PHP CGI -> an isolated MariaDB database. No API JSON stubs.
-const assert = require('node:assert/strict');
-const {execFile} = require('node:child_process');
-const {randomBytes} = require('node:crypto');
-const fs = require('node:fs/promises');
-const http = require('node:http');
-const path = require('node:path');
-const {promisify} = require('node:util');
-const {chromium, expect: baseExpect} = require('@playwright/test');
-const {gameBundle, gameShell, staticMounts, serveStatic, waitForApp} = require('./bundle.cjs');
+import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
+import fs from 'node:fs/promises';
+import http from 'node:http';
+import path from 'node:path';
+import {promisify} from 'node:util';
+import {chromium, expect as baseExpect} from '@playwright/test';
+import {gameBundle, gameShell, staticMounts, serveStatic, waitForApp} from './bundle.ts';
 const execute = promisify(execFile);
 const expect = baseExpect.configure({timeout: 12000});
-const root = path.resolve(__dirname, '../..');
+const root = path.resolve(import.meta.dirname, '../..');
 const wasmDirectory = process.env.GAME_WASM_DIRECTORY || path.join(root, 'plugin/wasm');
-const artifacts = path.join(__dirname, 'artifacts/live-player');
+const artifacts = path.join(import.meta.dirname, 'artifacts/live-player');
 const pixel = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
 // Ignore any caller-supplied TSDM_TEST_DB: this run owns one fresh random database.
 const database = `tsdm_test_browser_${randomBytes(16).toString('hex')}`;
@@ -88,7 +88,7 @@ async function cgi(request, url, body) {
 }
 
 async function serve() {
-  // The production page shell from bundle.cjs: it carries the same formhash
+  // The production page shell from bundle.ts: it carries the same formhash
   // wrapper as plugin/game.inc.php (so PHP validates a browser-sent header)
   // and boots the tairitsu component the way the real page does.
   const bundle = gameBundle();

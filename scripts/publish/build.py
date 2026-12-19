@@ -54,6 +54,7 @@ RUNTIME_WASM_TOP = {
     "boot.js", "manifest.json", "glue-core.js", "glue/", "shims/", "wasi/",
     "component-wrapper/", "hikari.css", "game.css",
     "admin-boot.js", "admin-manifest.json", "admin.css", "admin-dx.css", "admin-hikari.css", "admin-mirror.css",
+    "admin-chrome.js",
     "cap-boot.js", "cap-manifest.json",
 }
 DEV_WASM_NAMES = {".gitignore"}
@@ -79,6 +80,7 @@ REQUIRED_IN_ZIP = [
     "pokemon/wasm/admin-manifest.json",
     "pokemon/wasm/component-wrapper/_admin.js",
     "pokemon/wasm/component-wrapper/_admin.core.wasm",
+    "pokemon/wasm/admin-chrome.js",
     "pokemon/migrations/001_x3_to_x5_migration.sql",
     "pokemon/sql/02-pokemon-schema.sql",
     "pokemon/sql/05-pokemon-data.sql",

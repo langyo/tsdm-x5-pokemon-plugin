@@ -1,14 +1,20 @@
 // Only the API is simulated: Chromium runs the shipped WASM application, selected
 // with ADMIN_WASM_DIRECTORY (Dioxus plugin/wasm by default, tairitsu plugin/wasm).
 // PHP validation and dispatch behavior are covered by scripts/test/run.py.
-const assert = require('node:assert/strict');
-const http = require('node:http');
-const {adminBundle, adminShell, serveStatic, staticMounts} = require('./bundle.cjs');
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import {adminBundle, adminShell, serveStatic, staticMounts} from './bundle.ts';
 
 const bundle = adminBundle();
 const html = adminShell(bundle, {lang: 'zh-CN', title: 'Pokemon admin browser fixture'});
 
-async function startFixture() {
+export interface Fixture {
+  state: Record<string, any>;
+  url: string;
+  close: () => Promise<void>;
+}
+
+async function startFixture(): Promise<Fixture> {
   const state = {
     effects: [],
     skills: [{
@@ -82,7 +88,7 @@ async function startFixture() {
         response.writeHead(200, {'Content-Type': 'text/html; charset=utf-8'});
         response.end(html);
       } else if (await serveStatic(request, response, url, staticMounts(bundle))) {
-        // Static bundle assets are served by bundle.cjs.
+        // Static bundle assets are served by bundle.ts.
       } else {
         response.writeHead(404);
         response.end();
@@ -101,4 +107,4 @@ async function startFixture() {
   };
 }
 
-module.exports = {startFixture, bundle};
+export {startFixture, bundle};

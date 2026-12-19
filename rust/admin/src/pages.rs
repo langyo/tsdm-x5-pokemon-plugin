@@ -1,14 +1,16 @@
 //! 后台页面：壳（侧边导航 + 忙指示 + Toast）与全局配置页。
 
 use hikari_components::{
-    ButtonSize, ButtonVariant, ConfirmDialog, ConfirmDialogProps, ConfirmVariant,
+    Alert, AlertProps, AlertVariant, ButtonSize, ButtonVariant, ConfirmDialog, ConfirmDialogProps,
+    ConfirmVariant,
 };
 use tairitsu_macros::{component, rsx};
 use tairitsu_vdom::{EventHandler, VNode};
 
 use crate::app_state::AppState;
-use crate::hk;
+use crate::hk::{self, ChromeAction};
 use crate::lucide::LucideIcon;
+use crate::shell::{PageActionSlot, PageActions, PageView};
 use crate::state::{AdminRoute, ToastKind};
 
 /// 首次进入装载当前页数据。
@@ -448,7 +450,7 @@ pub fn Admin(state: Box<AppState>) -> VNode {
     let st = state;
     let route = st.route.get();
 
-    let content = match route {
+    let page = match route {
         AdminRoute::GlobalConfig => global_config_page(&st),
         AdminRoute::PokemonData => pokemon_data_page(&st),
         AdminRoute::ItemData => item_data_page(&st),
@@ -473,7 +475,7 @@ pub fn Admin(state: Box<AppState>) -> VNode {
     if crate::api::session_lost() {
         overlays.push(relogin_modal());
     }
-    crate::shell::render(&st, content, overlays)
+    crate::shell::render(&st, page, overlays)
 }
 
 /// 「登录已过期」：罩住整个后台，只留「重新登录」一个去处（关不掉——关掉之后
@@ -497,7 +499,9 @@ fn relogin_modal() -> VNode {
     )
 }
 
-fn global_config_page(st: &AppState) -> VNode {
+/// 全局配置页。动作全在页头（保存 · 恢复 · 重新读取），同步情况在状态栏的
+/// 指示灯上——页面正文里不再放底部工具条。
+fn global_config_page(st: &AppState) -> PageView {
     let cfg = st.config.clone();
     let boot = st.shell.boot.clone();
     let busy = st.busy.get();
@@ -543,20 +547,18 @@ fn global_config_page(st: &AppState) -> VNode {
         }
     };
 
-    // ---- 读取失败：一条带「重新读取配置」的横幅，不自动重试 ----
+    // ---- 读取失败：一条横幅说明下一步，重试的按钮在页头 ----
     let error_card = match load_error {
-        Some(error) => {
-            let reload_state = st.clone();
-            rsx! {
-                div { class: "admin-card", "role": "alert",
-                    p { {format!("读取配置失败：{error}")} }
-                    p { "请重新读取配置，成功后才能编辑或保存。" }
-                    {hk::btn("重新读取配置", "admin-btn--primary", busy, None, move || {
-                        reload_config(&reload_state)
-                    })}
-                }
-            }
-        }
+        Some(error) => Alert(AlertProps {
+            variant: AlertVariant::Error,
+            title: Some("读取配置失败".to_string()),
+            message: String::new(),
+            body: Some(rsx! {
+                p { "{error}" }
+                p { "请点页头的「重新读取配置」，成功后才能编辑或保存。" }
+            }),
+            ..Default::default()
+        }),
         None => VNode::empty(),
     };
 
@@ -572,62 +574,49 @@ fn global_config_page(st: &AppState) -> VNode {
         }
     };
 
-    // ---- 底部：配置状态 + 恢复 / 保存 ----
-    let status = if loading {
-        "处理中"
-    } else if !initialized {
-        "尚未成功读取"
-    } else if dirty {
-        "有未保存修改"
-    } else {
-        "已同步"
-    };
-    let reset_state = st.clone();
-    let save_state = st.clone();
-    let dock = rsx! {
-        div { class: "admin-list-bottom-dock",
-            div { class: "admin-list-bottom-dock__status",
-                div { class: "admin-list-bottom-dock__summary",
-                    span { class: "admin-list-status-bar__item",
-                        span { class: "admin-list-status-bar__label", "配置状态" }
-                        strong { class: "admin-list-status-bar__value", "{status}" }
-                    }
-                }
-            }
-            div { class: "admin-list-bottom-dock__actions",
-                {hk::icon_button_dx(
-                    LucideIcon::RotateCcw,
-                    "恢复已保存版本",
-                    busy || !initialized || !dirty,
-                    hk::IconBtnSize::Default,
-                    None,
-                    move || reset_config(&reset_state),
-                )}
-                {hk::icon_button_dx(
-                    LucideIcon::Save,
-                    "保存配置",
-                    busy || !initialized || !dirty,
-                    hk::IconBtnSize::Default,
-                    None,
-                    move || save_config(&save_state),
-                )}
-            }
-        }
-    };
+    // ---- 页头动作：保存（最右）· 恢复已保存版本 · 重新读取配置 ----
+    // 自定义动作先登记的在最右：保存登记在最前，落在最右边，恢复在它左边；
+    // 重新读取是规范用途里的「刷新」，排在更左边。
+    let chrome = crate::shell::chrome_action_size(st.shell.viewport_width.get());
+    let mut actions = PageActions::default();
+    {
+        let save_state = st.clone();
+        actions.custom(
+            ChromeAction::new(LucideIcon::Save, "保存配置", chrome)
+                .disabled(busy || !initialized || !dirty)
+                .render(move || save_config(&save_state)),
+        );
+    }
+    {
+        let reset_state = st.clone();
+        actions.custom(
+            ChromeAction::new(LucideIcon::RotateCcw, "恢复已保存版本", chrome)
+                .disabled(busy || !initialized || !dirty)
+                .render(move || reset_config(&reset_state)),
+        );
+    }
+    {
+        // 重新读取会把草稿一并换成服务器上的那一份：有没保存的改动时先不读
+        // （要放弃改动用「恢复已保存版本」）。
+        let reload_state = st.clone();
+        actions.add(
+            PageActionSlot::Refresh,
+            ChromeAction::new(LucideIcon::RefreshCw, "重新读取配置", chrome)
+                .disabled(busy || loading || dirty)
+                .render(move || reload_config(&reload_state)),
+        );
+    }
 
-    rsx! {
+    let subtitle = "站点的开关、费用与公告；改动要点页头的「保存配置」才生效。";
+    let content = rsx! {
         section { class: "admin-page admin-config-page",
-            div { class: "admin-page-header",
-                div {
-                    h2 { "全局配置" }
-                }
-            }
+            {hk::page_header("全局配置", Some(subtitle.to_string()), Vec::new())}
             {meta}
             {error_card}
             {form}
-            {dock}
         }
-    }
+    };
+    PageView::with_actions(content, actions)
 }
 
 // ---------------------------------------------------------------------------
@@ -697,7 +686,7 @@ pub fn row_actions(st: &AppState, id: &str) -> Vec<crate::hk::HkAction> {
 
 /// 宠物数据页：Dioxus 版式（`table.admin-table--pokemon`，行可点击——点行
 /// 打开编辑器），见 `list_page::dx_table_page`。
-fn pokemon_data_page(st: &AppState) -> VNode {
+fn pokemon_data_page(st: &AppState) -> PageView {
     let shape = crate::list_page::DxTableShape {
         columns: &["ID", "名称", "属性", "售价", "六维概览"],
         kind: "pokemon",
@@ -713,7 +702,7 @@ fn pokemon_data_page(st: &AppState) -> VNode {
     };
     let new_state = st.clone();
     let on_new: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || open_pokemon_new(&new_state));
-    let page = crate::list_page::dx_table_page(
+    let view = crate::list_page::dx_table_page(
         st,
         crate::state::POKEMON_SPEC,
         &st.pokemon,
@@ -721,11 +710,12 @@ fn pokemon_data_page(st: &AppState) -> VNode {
         shape,
         Some(("新增宠物", on_new)),
     );
-    rsx! {
+    let content = rsx! {
         div {
-            ..vec![page, pokemon_editor_modal(st)]
+            ..vec![view.content, pokemon_editor_modal(st)]
         }
-    }
+    };
+    PageView::with_actions(content, view.actions)
 }
 
 /// 宠物行（Dioxus `PokemonRow`）：`tr.admin-table-row--clickable`（点行 =
@@ -840,7 +830,7 @@ fn pokemon_stat_grid(item: &serde_json::Value) -> VNode {
 
 /// 道具数据页：Dioxus 版式（`table.admin-table--item`，行可点击——点行打开
 /// 编辑器），见 `list_page::dx_table_page`。
-fn item_data_page(st: &AppState) -> VNode {
+fn item_data_page(st: &AppState) -> PageView {
     let shape = crate::list_page::DxTableShape {
         columns: &["ID", "名称", "类型", "价格", "出售", "描述"],
         kind: "item",
@@ -856,7 +846,7 @@ fn item_data_page(st: &AppState) -> VNode {
     };
     let new_state = st.clone();
     let on_new: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || open_item_new(&new_state));
-    let page = crate::list_page::dx_table_page(
+    let view = crate::list_page::dx_table_page(
         st,
         crate::state::ITEM_SPEC,
         &st.item,
@@ -864,11 +854,12 @@ fn item_data_page(st: &AppState) -> VNode {
         shape,
         Some(("新增道具", on_new)),
     );
-    rsx! {
+    let content = rsx! {
         div {
-            ..vec![page, item_editor_modal(st)]
+            ..vec![view.content, item_editor_modal(st)]
         }
-    }
+    };
+    PageView::with_actions(content, view.actions)
 }
 
 /// 道具行（Dioxus `ItemRow`）：`tr.admin-table-row--clickable`（点行 = 打开
@@ -963,7 +954,7 @@ fn area_name(code: &str) -> &'static str {
 
 /// 地图设定页：Dioxus 版式（`table.admin-table--map`，行可点击——点行打开
 /// 编辑器），见 `list_page::dx_table_page`。
-fn map_data_page(st: &AppState) -> VNode {
+fn map_data_page(st: &AppState) -> PageView {
     let shape = crate::list_page::DxTableShape {
         columns: &[
             "ID",
@@ -988,7 +979,7 @@ fn map_data_page(st: &AppState) -> VNode {
     };
     let new_state = st.clone();
     let on_new: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || open_map_new(&new_state));
-    let page = crate::list_page::dx_table_page(
+    let view = crate::list_page::dx_table_page(
         st,
         crate::state::MAP_SPEC,
         &st.map,
@@ -996,11 +987,12 @@ fn map_data_page(st: &AppState) -> VNode {
         shape,
         Some(("新增地图", on_new)),
     );
-    rsx! {
+    let content = rsx! {
         div {
-            ..vec![page, map_editor_modal(st)]
+            ..vec![view.content, map_editor_modal(st)]
         }
-    }
+    };
+    PageView::with_actions(content, view.actions)
 }
 
 /// 地图行（Dioxus `MapRow`）：`tr.admin-table-row--clickable`（点行 = 打开
@@ -1061,12 +1053,12 @@ fn quality_grade(rank: u8) -> &'static str {
 }
 
 /// 用户数据页：Dioxus 版式（可点击的用户行 + 下钻弹窗），见 `user_data.rs`。
-fn user_data_page(st: &AppState) -> VNode {
+fn user_data_page(st: &AppState) -> PageView {
     crate::user_data::page(st)
 }
 
 /// 进化链数据页：Dioxus 版式，行可点击（点行 = 打开编辑器）。
-fn evolution_data_page(st: &AppState) -> VNode {
+fn evolution_data_page(st: &AppState) -> PageView {
     let shape = crate::list_page::DxTableShape {
         columns: &["ID", "来源", "目标", "规则", "优先级"],
         kind: "evolution",
@@ -1102,7 +1094,7 @@ fn evolution_data_page(st: &AppState) -> VNode {
     };
     let new_state = st.clone();
     let on_new: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || open_evolution_new(&new_state));
-    let page = crate::list_page::dx_table_page(
+    let view = crate::list_page::dx_table_page(
         st,
         crate::state::EVOLUTION_SPEC,
         &st.evolution,
@@ -1110,11 +1102,12 @@ fn evolution_data_page(st: &AppState) -> VNode {
         shape,
         Some(("新增规则", on_new)),
     );
-    rsx! {
+    let content = rsx! {
         div {
-            ..vec![page, evolution_editor_modal(st)]
+            ..vec![view.content, evolution_editor_modal(st)]
         }
-    }
+    };
+    PageView::with_actions(content, view.actions)
 }
 
 /// 进化链行：ID / 来源 / 目标 / 规则 / 优先级（Dioxus `EvolutionRow`）。
@@ -1199,7 +1192,7 @@ fn evolution_rule_label(condition: Option<&serde_json::Value>) -> String {
 }
 
 /// 技能数据页：Dioxus 版式（行可点击；名称是一个 `skill-edit-{id}` 按钮）。
-fn skill_data_page(st: &AppState) -> VNode {
+fn skill_data_page(st: &AppState) -> PageView {
     let shape = crate::list_page::DxTableShape {
         columns: &["ID", "名称", "最低等级", "充能次数", "可用种族数"],
         kind: "skill",
@@ -1257,7 +1250,7 @@ fn skill_data_page(st: &AppState) -> VNode {
     };
     let new_state = st.clone();
     let on_new: std::rc::Rc<dyn Fn()> = std::rc::Rc::new(move || open_skill_new(&new_state));
-    let page = crate::list_page::dx_table_page(
+    let view = crate::list_page::dx_table_page(
         st,
         crate::state::SKILL_SPEC,
         &st.skill,
@@ -1265,16 +1258,17 @@ fn skill_data_page(st: &AppState) -> VNode {
         shape,
         Some(("新增技能", on_new)),
     );
-    rsx! {
+    let content = rsx! {
         div {
-            ..vec![page, skill_editor_modal(st)]
+            ..vec![view.content, skill_editor_modal(st)]
         }
-    }
+    };
+    PageView::with_actions(content, view.actions)
 }
 
 /// 效果数据页：Dioxus 版式（类型化参数编辑器 + 带 testid 的行操作），
 /// 见 `effect_data.rs`。
-fn effect_data_page(st: &AppState) -> VNode {
+fn effect_data_page(st: &AppState) -> PageView {
     crate::effect_data::page(st)
 }
 
@@ -3099,9 +3093,7 @@ fn map_editor_modal(st: &AppState) -> VNode {
             } else if result_chips.is_empty() {
                 VNode::empty()
             } else {
-                rsx! {
-                    div { class: "adm-grant-results", ..result_chips }
-                }
+                hk::scroll_region("adm-grant-results", "vertical", result_chips)
             };
             let picked = if ed.boss_species_id.get() != 0 {
                 format!(
@@ -3243,7 +3235,7 @@ fn map_editor_modal(st: &AppState) -> VNode {
         } else if chips.is_empty() {
             rsx! { p { class: "adm-editor-hint", "该地图暂无野怪。" } }
         } else {
-            rsx! { div { class: "adm-grant-results", ..chips } }
+            hk::scroll_region("adm-grant-results", "vertical", chips)
         };
         let mut result_chips: Vec<VNode> = Vec::new();
         for (pid, name) in ed.wild_results.get().into_iter() {
@@ -3262,7 +3254,7 @@ fn map_editor_modal(st: &AppState) -> VNode {
         } else if result_chips.is_empty() {
             VNode::empty()
         } else {
-            rsx! { div { class: "adm-grant-results", ..result_chips } }
+            hk::scroll_region("adm-grant-results", "vertical", result_chips)
         };
         match editing {
             Some(_) => {
@@ -3654,9 +3646,7 @@ fn skill_species_block(st: &AppState) -> VNode {
     let chips_block = if chips.is_empty() {
         rsx! { p { class: "adm-editor-hint", "暂无可学种族，搜索后点选添加。" } }
     } else {
-        rsx! {
-            div { class: "adm-grant-results", ..chips }
-        }
+        hk::scroll_region("adm-grant-results", "vertical", chips)
     };
     let searching = ed.species_searching.get();
     let mut result_chips: Vec<VNode> = Vec::new();
@@ -3677,9 +3667,7 @@ fn skill_species_block(st: &AppState) -> VNode {
     } else if result_chips.is_empty() {
         VNode::empty()
     } else {
-        rsx! {
-            div { class: "adm-grant-results", ..result_chips }
-        }
+        hk::scroll_region("adm-grant-results", "vertical", result_chips)
     };
     let search_state = st.clone();
     let search = crate::hk::button(

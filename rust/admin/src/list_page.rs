@@ -1,18 +1,16 @@
-//! 七张数据列表页共用的页面壳：Dioxus 版式（`pages/*_data.rs` +
-//! `pages/shared.rs` 的 `ListBottomDock` / `FilterCollapsiblePanel`）。
-//!
-//! 七张列表页（宠物 / 物品 / 地图 / 用户 / 进化 / 技能 / 效果）只有「表格列」
-//! 与「每行能做什么」不同，其余全在这里：
+//! 六张数据列表页共用的页面壳（宠物 / 物品 / 地图 / 用户 / 进化 / 技能）。
+//! 只有「表格列」与「每行能做什么」不同，其余全在这里：
 //!
 //! ```text
-//! section.admin-page.admin-data-page
-//!   ├─ 页头     只有 h2（没有动作按钮）
-//!   ├─ 底部 dock   总数 / 已加载 + 新增 / 重新加载 / 筛选（sticky；DOM 位置紧随
-//!   │             页头，与 Dioxus 相同，靠 order: 999 排到视觉末尾）
-//!   ├─ 折叠筛选  默认收起，dock 的「筛选」按钮展开；每个字段一行 FilterFieldRow
-//!   └─ 表格卡片 div#{key}-table-scroll.admin-card.data-table-card
+//! hikari AdminTablePage（页头：标题 + 计数；三态：加载 / 出错 / 空）
+//!   ├─ 筛选      默认收起，页头的漏斗开关展开；每个字段一行 FilterFieldRow
+//!   └─ 表格卡片 div#{key}-table-scroll > .adm-list-card__scroll（滚动区）
 //!          loading | empty-hint | table.admin-table.admin-table--{kind}；has_more 时加载更多
 //! ```
+//!
+//! 页头动作按 hikari 的 page-chrome 语法登记给壳的页头（`shell::PageActions`）：
+//! 新建是右上角的加号、排在刷新左边，筛选的开关夹在两者之间——页面正文里
+//! 不再放动作按钮。
 //!
 //! 行是调用方给的 VNode（`DxTableShape::rows`）：hikari 的表格行没有点击
 //! 事件，Dioxus 的行可点击、行内还可能自带操作按钮。
@@ -26,17 +24,18 @@ use tairitsu_macros::rsx;
 use tairitsu_vdom::{EventHandler, VNode};
 
 use crate::app_state::AppState;
-use crate::hk::{self, HkAction};
+use crate::hk::{self, ChromeAction, HkAction};
 use crate::lucide::LucideIcon;
 use crate::pages::{
     apply_list_filters_pub, load_more_list_pub, reload_list_pub, reset_list_filters_pub,
 };
+use crate::shell::{chrome_action_size, PageActionSlot, PageActions, PageView};
 use crate::state::{EntitySpec, FilterKind, ListState};
 use hikari_components::{
     AdminTablePageProps, ButtonSize, ButtonVariant, LoadMore, LoadMoreProps, LoadMoreState,
 };
 
-/// Dioxus 表格的「新增」按钮：(文案, 点击回调)。文案是 dock 里图标按钮的
+/// Dioxus 表格的「新增」按钮：(文案, 点击回调)。文案是页头那个加号按钮的
 /// title / aria-label（验收脚本按它找按钮：「新增宠物」「新增道具」「新增地图」）。
 type CreateAction = Option<(&'static str, Rc<dyn Fn()>)>;
 
@@ -240,10 +239,10 @@ pub struct DxTableShape<'a> {
 /// 一张 Dioxus 版式数据页的行（`tbody` 的内容）。
 type RowsFn<'a> = Box<dyn Fn(&AppState) -> Vec<VNode> + 'a>;
 
-/// Dioxus 版式的一张数据列表页（`section.admin-page.admin-data-page`）：只有
-/// h2 的页头、底部 dock（总数 / 已加载 + 新增 / 重新加载 / 筛选）、默认收起的
-/// 折叠筛选面板、`table.admin-table`、加载更多。`key` 是页面键（滚动容器
-/// 与筛选项的元素 id 用，对齐 Dioxus：pokemon / item / map / user / …）。
+/// 一张数据列表页：hikari `AdminTablePage`（页头 + 三态）、页头登记的三个
+/// 动作（新建 · 筛选 · 刷新）、默认收起的筛选面板、`table.admin-table`、加载
+/// 更多。`key` 是页面键（滚动容器的元素 id 与筛选项的 id 用，对齐 Dioxus：
+/// pokemon / item / map / user / …）。
 ///
 /// 筛选的启用与 operator 跟 Dioxus 一样：字段要先打开开关才能输入，也只有
 /// 打开且非空的字段参与「应用筛选」；「重置筛选」清空值并把开关全部关掉。
@@ -254,7 +253,7 @@ pub fn dx_table_page(
     key: &str,
     shape: DxTableShape<'_>,
     create: CreateAction,
-) -> VNode {
+) -> PageView {
     let load_state = ls.loaded.get();
     let busy = st.busy.get() || ls.busy.get();
     let filtered = ls.filtered.get();
@@ -262,38 +261,57 @@ pub fn dx_table_page(
     let loaded_count = ls.loaded_count.get();
     let has_more = matches!(load_state, Some(Ok(()))) && !filtered && loaded_count < total;
     let table_class = format!("admin-table admin-table--{}", shape.kind);
-    // ---- 页头动作：刷新 + 新增（hikari Button，shittim-chest 的列表页把动作放页头右侧）----
-    let (create_title, on_create) = match create {
-        Some((title, on_new)) => (title, Some(on_new)),
-        None => ("", None),
-    };
-    let reload_state = st.clone();
-    let reload_ls = ls.clone();
-    let mut actions: Vec<VNode> = vec![hk::icon_button(
-        LucideIcon::RotateCcw,
-        "刷新",
-        ButtonVariant::Ghost,
-        ButtonSize::Sm,
-        busy,
-        None,
-        move || reload(&reload_state, spec, &reload_ls),
-    )];
-    if let Some(on_new) = on_create {
-        actions.push(hk::icon_button(
-            LucideIcon::Plus,
-            create_title,
-            ButtonVariant::Primary,
-            ButtonSize::Sm,
-            busy,
-            None,
-            move || on_new(),
-        ));
-    }
-    let actions_el: VNode = rsx! {
-        div { class: "adm-list-actions", ..actions }
-    };
+    let chrome = chrome_action_size(st.shell.viewport_width.get());
 
-    // ---- 筛选（AdminTablePage 的 filter 槽）：一行字段 + 应用 / 重置 ----
+    // ---- 页头动作（按用途登记，壳排次序）：新建 · 筛选 · 刷新 ----
+    let mut actions = PageActions::default();
+    if let Some((title, on_new)) = create {
+        actions.add(
+            PageActionSlot::Create,
+            ChromeAction::new(LucideIcon::Plus, title, chrome)
+                .disabled(busy)
+                .render(move || on_new()),
+        );
+    }
+    {
+        let toggle_ls = ls.clone();
+        let open = ls.filter_open.get();
+        // 筛选生效中时按钮角上带一枚状态点（hikari 的筛选开关也是这么报的）。
+        let action = ChromeAction::new(
+            LucideIcon::Filter,
+            if open { "收起筛选" } else { "展开筛选" },
+            chrome,
+        )
+        .disabled(busy)
+        .expanded(open);
+        let action = if filtered {
+            action.dot("筛选生效中")
+        } else {
+            action
+        };
+        actions.add(
+            PageActionSlot::Filter,
+            action.render(move || {
+                toggle_ls
+                    .filter_open
+                    .inner()
+                    .set(!toggle_ls.filter_open.get());
+                crate::request_remount();
+            }),
+        );
+    }
+    {
+        let reload_state = st.clone();
+        let reload_ls = ls.clone();
+        actions.add(
+            PageActionSlot::Refresh,
+            ChromeAction::new(LucideIcon::RotateCcw, "刷新", chrome)
+                .disabled(busy)
+                .render(move || reload(&reload_state, spec, &reload_ls)),
+        );
+    }
+
+    // ---- 筛选面板：展开时一行字段 + 应用 / 重置 ----
     let apply: Rc<dyn Fn()> = {
         let apply_spec = spec;
         let apply_state = st.clone();
@@ -306,7 +324,6 @@ pub fn dx_table_page(
         let reset_ls = ls.clone();
         Rc::new(move || reset_list_filters_pub(reset_spec, &reset_state, &reset_ls))
     };
-    let toggle_ls = ls.clone();
     let filter_open = ls.filter_open.get();
     let mut filter_fields: Vec<VNode> = vec![
         filter_field_row(
@@ -352,18 +369,10 @@ pub fn dx_table_page(
     }
     let apply_clone = Rc::clone(&apply);
     let reset_clone = Rc::clone(&reset);
-    let filter_el: VNode = rsx! {
-        div { class: "adm-list-filter",
-            div { class: "adm-list-filter__head",
-                span { class: "adm-list-filter__label", "筛选" }
-                div { class: "adm-list-filter__toggles",
-                    {hk::icon_only_button(LucideIcon::Search, if filter_open { "收起筛选" } else { "展开筛选" }, ButtonVariant::Ghost, ButtonSize::Xs, busy, move || {
-                        toggle_ls.filter_open.inner().set(!toggle_ls.filter_open.get());
-                        crate::request_remount();
-                    })}
-                }
-            }
-            if filter_open {
+    // 面板只在展开时进 filter 槽：开关在页头，收起时这里什么都不画。
+    let filter_el: VNode = if filter_open {
+        rsx! {
+            div { class: "adm-list-filter",
                 div { class: "adm-list-filter__fields", ..filter_fields }
                 div { class: "adm-list-filter__actions",
                     {hk::button("应用筛选", ButtonVariant::Primary, ButtonSize::Sm, busy, move || apply_clone())}
@@ -371,6 +380,8 @@ pub fn dx_table_page(
                 }
             }
         }
+    } else {
+        VNode::empty()
     };
 
     // ---- 表格 + 加载更多（body 槽）：行由调用方给 ----
@@ -440,7 +451,9 @@ pub fn dx_table_page(
     let scroll_id = format!("{key}-table-scroll");
     let body_el: VNode = hk::card(
         rsx! {
-            div { class: "adm-list-card__scroll", ..vec![table_inner, more_node] }
+            // 表格卡片的滚动视口（轨道由宿主 chrome 挂在带 id 的那层末尾）。
+            // 窄视口下表格比卡片宽：横轴也走覆盖式滚动条，轨道只在真溢出时画。
+            div { class: "adm-list-card__scroll", "data-hk-scroll-viewport": "true", "data-hk-scroll-axis": "both", ..vec![table_inner, more_node] }
         },
         Some(scroll_id.as_str()),
     );
@@ -469,7 +482,7 @@ pub fn dx_table_page(
         ),
         Some(Ok(())) => (false, true, String::new()),
     };
-    hk::admin_table_page(AdminTablePageProps {
+    let page = hk::admin_table_page(AdminTablePageProps {
         title,
         subtitle: Some(subtitle),
         loading,
@@ -483,9 +496,9 @@ pub fn dx_table_page(
         },
         columns: Vec::new(),
         empty_title,
-        actions: Some(actions_el),
         filter: Some(filter_el),
         body: if use_body { Some(body_el) } else { None },
         ..Default::default()
-    })
+    });
+    PageView::with_actions(page, actions)
 }

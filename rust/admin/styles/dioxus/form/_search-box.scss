@@ -121,6 +121,8 @@
   text-transform: uppercase;
 }
 
+// 下拉是一个滚动区（hikari 覆盖式滚动条的宿主约定）：定位、边框、阴影在
+// 外层，滚动在里面那一层。
 .admin-search-dropdown-portal {
   position: fixed;
   z-index: 10000;
@@ -128,6 +130,11 @@
   border: 1px solid variables.$color-gray-200;
   border-radius: variables.$radius-sm;
   box-shadow: variables.$shadow-lg;
+  max-height: 280px;
+  overflow: hidden;
+}
+
+.admin-search-dropdown-portal__scroll {
   max-height: 280px;
   overflow-y: auto;
 }

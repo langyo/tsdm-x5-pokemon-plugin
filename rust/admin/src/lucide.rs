@@ -33,6 +33,8 @@ pub enum LucideIcon {
     ExternalLink,
     RefreshCw,
     Pencil,
+    /// 筛选的开关（页头 chrome）：hikari 的 `HkFilterTrigger` 画的同一枚漏斗。
+    Filter,
 }
 
 impl LucideIcon {
@@ -87,6 +89,9 @@ impl LucideIcon {
             LucideIcon::Pencil => {
                 r##"<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>"##
             }
+            LucideIcon::Filter => {
+                r##"<path d="M3 4h18l-7 8.462V19a2 2 0 0 1-1.015 1.747l-2 1.2A2 2 0 0 1 8 19.2v-6.738Z"/>"##
+            }
         }
     }
 
@@ -113,6 +118,7 @@ impl LucideIcon {
             LucideIcon::ExternalLink => "external-link",
             LucideIcon::RefreshCw => "refresh-cw",
             LucideIcon::Pencil => "pencil",
+            LucideIcon::Filter => "filter",
         }
     }
 }

@@ -2,16 +2,17 @@
   "name": "pokemon-admin-browser-tests",
   "private": true,
   "scripts": {
-    "test": "node battle-actions.cjs && node storage-inventory.cjs && node player-actions.cjs && node admin-actions.cjs && node admin-effects.cjs",
-    "test:tairitsu": "node run-tairitsu.cjs",
-    "smoke:tairitsu": "node tairitsu-smoke.cjs && node tairitsu-smoke.cjs firefox && node tairitsu-smoke.cjs webkit",
-    "test:battle": "node battle-actions.cjs",
-    "test:inventory": "node storage-inventory.cjs",
-    "test:player": "node player-actions.cjs",
-    "test:admin": "node admin-actions.cjs",
-    "test:effects": "node admin-effects.cjs"
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning battle-actions.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning storage-inventory.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning player-actions.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning admin-actions.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning admin-effects.ts",
+    "test:tairitsu": "node --experimental-strip-types --disable-warning=ExperimentalWarning run-tairitsu.ts",
+    "smoke:tairitsu": "node --experimental-strip-types --disable-warning=ExperimentalWarning tairitsu-smoke.ts && node --experimental-strip-types --disable-warning=ExperimentalWarning tairitsu-smoke.ts firefox && node --experimental-strip-types --disable-warning=ExperimentalWarning tairitsu-smoke.ts webkit",
+    "test:battle": "node --experimental-strip-types --disable-warning=ExperimentalWarning battle-actions.ts",
+    "test:inventory": "node --experimental-strip-types --disable-warning=ExperimentalWarning storage-inventory.ts",
+    "test:player": "node --experimental-strip-types --disable-warning=ExperimentalWarning player-actions.ts",
+    "test:admin": "node --experimental-strip-types --disable-warning=ExperimentalWarning admin-actions.ts",
+    "test:effects": "node --experimental-strip-types --disable-warning=ExperimentalWarning admin-effects.ts"
   },
   "devDependencies": {
     "@playwright/test": "^1"
-  }
+  },
+  "type": "module"
 }
