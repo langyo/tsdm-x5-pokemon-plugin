@@ -924,6 +924,8 @@ pub struct GrantState {
     pub picked_name: ReactiveSignal<String>,
     // SearchBox 的本地状态（Dioxus 里是组件内的 use_signal）
     pub search_focused: ReactiveSignal<bool>,
+    /// 搜索框的聚焦次数：失焦 200ms 内又聚焦回去，上次失焦的收起作废。
+    pub focus_counter: ReactiveSignal<u32>,
     pub search_value: ReactiveSignal<String>,
     pub debounce_counter: ReactiveSignal<u32>,
     /// 下拉的 (left, top, min-width)。
@@ -946,6 +948,7 @@ impl GrantState {
             picked_id: use_signal(|| None),
             picked_name: use_signal(String::new),
             search_focused: use_signal(|| false),
+            focus_counter: use_signal(|| 0u32),
             search_value: use_signal(String::new),
             debounce_counter: use_signal(|| 0u32),
             dropdown_pos: use_signal(|| (0i32, 0i32, 0u32)),
