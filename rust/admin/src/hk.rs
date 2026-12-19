@@ -384,7 +384,8 @@ pub fn measure(selector: &str) -> Option<MenuAnchor> {
     })
 }
 
-/// 在 `position: fixed` 的坐标系里量一个元素。
+/// 在 `position: fixed` 的坐标系里量一个元素，附带它此刻是否已不在变换之中
+/// （见 [`being_transformed`]）。
 ///
 /// hikari 的 Select / Popover 面板是 fixed 定位。fixed 的坐标系默认是视口，
 /// 但祖先只要带 transform / filter / `contain: layout` 这类属性，就成了 fixed
@@ -393,7 +394,7 @@ pub fn measure(selector: &str) -> Option<MenuAnchor> {
 /// contain: layout，都是这种祖先。所以这里不认具体的 class：沿祖先链按计算
 /// 样式找最近的包含块，有就把触发钮的矩形换算到它的坐标系，没有就还是视口
 /// 坐标。
-pub fn measure_fixed(selector: &str) -> Option<MenuAnchor> {
+fn measure_fixed(selector: &str) -> Option<(MenuAnchor, bool)> {
     use tairitsu_vdom::platform::{DomOps, LayoutOps};
     use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::element;
     let platform = tairitsu_web::WitPlatform::new().ok()?;
@@ -413,7 +414,91 @@ pub fn measure_fixed(selector: &str) -> Option<MenuAnchor> {
         anchor.x -= origin.x + css_px(&computed_style(&platform, block, "border-left-width"));
         anchor.y -= origin.y + css_px(&computed_style(&platform, block, "border-top-width"));
     }
-    Some(anchor)
+    Some((anchor, !being_transformed(&platform, trigger.as_raw())))
+}
+
+/// 量一次 `selector`，把锚点交给 `on_anchor` 并请求重渲染；元素还在被变换就
+/// 逐帧重量，直到变换停下、位置连着几帧不动，或者 `on_anchor` 说不用再追。
+///
+/// `measure_fixed` 量的是屏幕上的矩形，而 fixed 面板的 left / top 落在包含块
+/// 的本地坐标系里：祖先被缩放或旋转时（弹窗入场动画的 scale 0.97 → 1），量到
+/// 的偏移被同样缩放，动画一停就错位，一直留到下次有人再量。所以量完看一眼
+/// 元素是否还在变换之中，是就下一帧再量。位置连着几帧不动就撒手——那是祖先
+/// 带着常驻的缩放，再量也对不上。
+///
+/// `on_anchor` 回报还要不要接着追（比如下拉还开着）。同一时刻只有最近一次
+/// [`track_fixed`] 的那条链在追：连着几次事件各起一条链，旧的就此作废。
+pub fn track_fixed(selector: String, on_anchor: Rc<dyn Fn(MenuAnchor) -> bool>) {
+    let chain = TRACKING.with(|latest| {
+        latest.set(latest.get().wrapping_add(1));
+        latest.get()
+    });
+    track_frame(selector, on_anchor, None, 0, chain);
+}
+
+thread_local! {
+    /// 最近一次 `track_fixed` 的编号；在追的链编号不等于它就作废。
+    static TRACKING: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// 位置连着这么多帧没变，就当作不会再动了。
+const STILL_FRAMES: u32 = 3;
+
+/// `previous` 是上一帧的锚点，`still` 是它已经连着几帧没变。
+fn track_frame(
+    selector: String,
+    on_anchor: Rc<dyn Fn(MenuAnchor) -> bool>,
+    previous: Option<MenuAnchor>,
+    still: u32,
+    chain: u64,
+) {
+    let Some((anchor, settled)) = measure_fixed(&selector) else {
+        return;
+    };
+    let keep_going = on_anchor(anchor);
+    crate::request_remount();
+    let unchanged = previous == Some(anchor);
+    let still = if unchanged { still + 1 } else { 0 };
+    if settled || !keep_going || still >= STILL_FRAMES {
+        return;
+    }
+    next_frame(move || {
+        // 期间又有新一轮测量开始：这条链作废。
+        if TRACKING.with(|latest| latest.get()) != chain {
+            return;
+        }
+        track_frame(selector, on_anchor, Some(anchor), still, chain);
+    });
+}
+
+/// 元素或它的哪个祖先此刻带着会改变几何的变换（transform / rotate / scale）。
+///
+/// 计算样式在过渡 / 动画期间给的是当前这一帧的值，动画一停回到 `none`，所以
+/// 「变换停了」能判断得很准。单独的 translate 属性不在此列：它是纯平移，差值
+/// 里已经抵消。
+fn being_transformed(platform: &tairitsu_web::WitPlatform, start: u64) -> bool {
+    use tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::node;
+    let mut current = Some(start);
+    while let Some(raw) = current {
+        if ["transform", "rotate", "scale"].iter().any(|property| {
+            !matches!(
+                computed_style(platform, raw, property).as_str(),
+                "" | "none"
+            )
+        }) {
+            return true;
+        }
+        current = node::get_parent_element(raw);
+    }
+    false
+}
+
+/// 下一动画帧再跑 `run`。
+fn next_frame(run: impl FnOnce() + 'static) {
+    use tairitsu_vdom::platform::TimerOps;
+    if let Ok(platform) = tairitsu_web::WitPlatform::new() {
+        platform.request_animation_frame(Box::new(move |_| run()));
+    }
 }
 
 /// 离 `start` 最近的 fixed 包含块祖先；`None` 表示一路到根都没有，包含块是视口。
@@ -1716,19 +1801,31 @@ pub fn select_field(
             height: ui.anchor.height,
         }),
         on_open_change: Some(EventHandler::new(move |open: bool| {
-            let ui = if open {
-                measure_fixed(&format!(
-                    "[data-hk-select=\"{key_for_toggle}\"] .hk-select-trigger"
-                ))
-                .map(|anchor| RowMenu {
-                    key: key_for_toggle.clone(),
-                    anchor,
-                })
-            } else {
-                None
-            };
-            toggle_state.select_ui.inner().set(ui);
-            crate::request_remount();
+            if !open {
+                toggle_state.select_ui.inner().set(None);
+                crate::request_remount();
+                return;
+            }
+            // 打开这一刻量一次；弹窗还在入场动画里就接着逐帧重量（见 track_fixed）。
+            let follow_state = toggle_state.clone();
+            let key = key_for_toggle.clone();
+            let first = Rc::new(std::cell::Cell::new(true));
+            track_fixed(
+                format!("[data-hk-select=\"{key}\"] .hk-select-trigger"),
+                Rc::new(move |anchor| {
+                    // 逐帧追的过程中下拉已经关掉（或换成了别的）：别再把它打开，
+                    // 也不用再追。
+                    let open = first.replace(false)
+                        || follow_state.select_ui.get().is_some_and(|ui| ui.key == key);
+                    if open {
+                        follow_state.select_ui.inner().set(Some(RowMenu {
+                            key: key.clone(),
+                            anchor,
+                        }));
+                    }
+                    open
+                }),
+            );
         })),
         on_value_change: Some(EventHandler::new(move |value: String| {
             set(&pick_state, field, &value);
