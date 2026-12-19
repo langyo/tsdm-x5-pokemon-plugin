@@ -34,8 +34,17 @@ function shopListPage(params) {
   const perPage=8;
   return {items:rows.slice((page-1)*perPage,page*perPage),total:rows.length,page,per_page:perPage,total_pages:rows.length?Math.ceil(rows.length/perPage):0};
 }
+// 世界地图夹具：三个地区各一张地图，region/pos_x/pos_y 对齐 07-pokemon-maps.sql
+// 固化后的种子值（初代 8/12、中央 59/48、南部 42/84——南部的 y 越过 70，
+// 顺带覆盖标记贴下沿时标签翻转到点上方的类），用来断言标记坐标来自数据库、
+// 互不重叠。
+const worldMaps=[
+  {id:1,name:'101号道路',area_type:'g',area_type_name:'草丛',region:'初代',pos_x:8,pos_y:12,is_enabled:true,min_level:2,max_level:5,mode:'wild',bosses:[],wild_pokemons:[{id:19,name:'小拉达'}]},
+  {id:107,name:'天元市',area_type:'l',area_type_name:'平原',region:'中央',pos_x:59,pos_y:48,is_enabled:true,min_level:4,max_level:5,mode:'wild',bosses:[],wild_pokemons:[{id:19,name:'小拉达'}]},
+  {id:138,name:'烟特山',area_type:'l',area_type_name:'平原',region:'南部',pos_x:42,pos_y:84,is_enabled:true,min_level:20,max_level:25,mode:'wild',bosses:[],wild_pokemons:[{id:19,name:'小拉达'}]},
+];
 async function fixture(options={}) {
-  const state={requests:[],unexpected:[],gates:new Map(),money:1000,battle:!!options.battle,profileFailures:options.profileFailure?1:0,renameFailure:false,buys:0,initializations:0,newPlayer:!!options.newPlayer,pets:[pet(25,'皮卡丘',1,20),pet(1,'妙蛙种子',2,40)]};
+  const state={requests:[],unexpected:[],gates:new Map(),money:1000,battle:!!options.battle,profileFailures:options.profileFailure?1:0,renameFailure:false,buys:0,initializations:0,newPlayer:!!options.newPlayer,pets:[pet(25,'皮卡丘',1,20),pet(1,'妙蛙种子',2,40)],maps:options.worldMap?worldMaps:[]};
   state.items=options.medicine ? [17,18].map(id=>({id:1000+id,type_id:id,item_type:1,name:`药水${id}`,description:'回复20点HP',image:'hp20',quantity:2,type_name:'回复药',can_use:true}))
     : (options.qualityMedicine ? [{id:1046,type_id:46,item_type:4,name:'品质重洗药',description:'重洗品质',image:'yypg',quantity:2,type_name:'强化道具',can_use:true,module:'quality'}]
     : (options.resetTablet ? [{id:1212,type_id:212,item_type:4,name:'怠惰药片',description:'清空精灵的努力值',image:'yypg',quantity:2,type_name:'强化道具',can_use:true,module:'clean_equipment'}] : []));
@@ -104,7 +113,7 @@ async function fixture(options={}) {
         if(state.renameFailure) {state.renameFailure=false;return {success:false,error:'昵称暂时无法保存',code:400};}
         state.pets.find(p=>p.id===body.id).nickname=body.name;data=null;break;
       case 'battle/recover':if(!state.battle)return {success:false,error:'No battle',code:404};data=scene();break;
-      case 'battle/maps':data={maps:[],total:0};break;
+      case 'battle/maps':data={maps:state.maps,total:state.maps.length};break;
       case 'battle/get_battle_items':data={items:[]};break;
       case 'user/inventory':data={items:state.items.filter(item=>item.quantity>0),total:state.items.filter(item=>item.quantity>0).length,page:1,per_page:50,total_pages:1};break;
       case 'user/get_usable_pokemon':{
@@ -222,6 +231,29 @@ async function run() {
       await page.keyboard.press('Enter');await expect(page.locator('.page-adventure')).toBeVisible();
       await page.locator('.logo-link').focus();await page.keyboard.press('Enter');await expect(page.locator('.page-home')).toBeVisible();
       await page.screenshot({path:path.join(artifacts,'header-keyboard.png'),fullPage:true});
+    });
+    await runCase(browser,'world-map-markers-follow-db-positions-and-never-overlap',{worldMap:true},async(page,app)=>{
+      await page.getByRole('button',{name:'野外冒险',exact:true}).click();
+      await expect(page.locator('.map-marker')).toHaveCount(3);
+      const markers=await page.evaluate(()=>[...document.querySelectorAll('.map-marker')].map(el=>({
+        name:el.getAttribute('data-test-bt-region'),cls:el.className,left:el.style.left,top:el.style.top,
+        box:el.getBoundingClientRect().toJSON()})));
+      // 坐标来自数据库：初代 8/12、中央 59/48、南部 42/84（松容差，别跟百分比取整较劲）。
+      const at=name=>markers.find(marker=>marker.name===name);
+      const assertAt=(name,x,y)=>{const marker=at(name);assert(marker,`missing marker ${name}`);
+        assert(Math.abs(parseFloat(marker.left)-x)<0.5,`marker ${name} left ${marker.left}`);
+        assert(Math.abs(parseFloat(marker.top)-y)<0.5,`marker ${name} top ${marker.top}`);};
+      assertAt('初代',8,12);assertAt('中央地区',59,48);assertAt('南部地区',42,84);
+      // 南部贴画布下沿：标签翻到点的上方。
+      assert.match(at('南部地区').cls,/marker-label-above/);
+      assert.doesNotMatch(at('初代').cls,/marker-label-above/);
+      // 两两不叠：外接矩形可以贴边，不许压住（严格 < 连贴边都算不上重叠）。
+      for(let i=0;i<markers.length;i++)for(let j=i+1;j<markers.length;j++){
+        const a=markers[i].box,b=markers[j].box;
+        const overlaps=a.left<b.right&&b.left<a.right&&a.top<b.bottom&&b.top<a.bottom;
+        assert(!overlaps,`markers ${markers[i].name} and ${markers[j].name} overlap`);
+      }
+      await page.screenshot({path:path.join(artifacts,'world-map-markers.png'),fullPage:true});
     });
     await runCase(browser,'badge-state-load-does-not-overwrite-mutation',{},async(page,app)=>{
       const release=app.hold('user/badge_status',true);await page.getByText('商店',{exact:true}).click();

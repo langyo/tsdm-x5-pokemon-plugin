@@ -17,6 +17,40 @@ function ensure_map_min_quality_column()
 }
 
 /**
+ * 老站点惰性补列：pm_map.pos_x / pos_y（世界地图标记坐标，百分比，默认 50/50）。
+ * 仅供管理端写入路径调用；读取路径（battle.php）对缺列已做降级探测。
+ */
+function ensure_map_position_columns()
+{
+  static $done = false;
+  if ($done) {
+    return;
+  }
+  $done = true;
+  if (!DB::fetch_first("SHOW COLUMNS FROM pm_map LIKE 'pos_x'")) {
+    DB::query("ALTER TABLE pm_map ADD COLUMN pos_x tinyint(3) unsigned NOT NULL DEFAULT 50", 'SILENT');
+  }
+  if (!DB::fetch_first("SHOW COLUMNS FROM pm_map LIKE 'pos_y'")) {
+    DB::query("ALTER TABLE pm_map ADD COLUMN pos_y tinyint(3) unsigned NOT NULL DEFAULT 50", 'SILENT');
+  }
+}
+
+/**
+ * 校验并归一化地图标记坐标输入（0-100 百分比，50/50 = 地图中心）
+ */
+function normalize_map_position($value)
+{
+  $pos = intval($value ?? 0);
+  if ($pos < 0 || $pos > 100) {
+    $json_ret = [];
+    $json_ret["success"] = false;
+    $json_ret["reason"] = "坐标必须在 0-100 之间";
+    exit(json_encode($json_ret, JSON_UNESCAPED_UNICODE));
+  }
+  return $pos;
+}
+
+/**
  * 校验并归一化地图品质门槛输入（0=不限制，1-8 = E..SS+）
  */
 function normalize_map_min_quality($value)
@@ -59,7 +93,9 @@ function list_map_info($from, $count)
         intval($query['max_level']),
         intval($query['experience']),
         $query['boss_config'],
-        isset($query['min_quality']) ? intval($query['min_quality']) : 0
+        isset($query['min_quality']) ? intval($query['min_quality']) : 0,
+        isset($query['pos_x']) ? intval($query['pos_x']) : 50,
+        isset($query['pos_y']) ? intval($query['pos_y']) : 50
       );
 
       array_push($ret, $item);
@@ -85,7 +121,9 @@ function get_map_info($id)
       intval($query['max_level']),
       intval($query['experience']),
       $query['boss_config'],
-      isset($query['min_quality']) ? intval($query['min_quality']) : 0
+      isset($query['min_quality']) ? intval($query['min_quality']) : 0,
+      isset($query['pos_x']) ? intval($query['pos_x']) : 50,
+      isset($query['pos_y']) ? intval($query['pos_y']) : 50
     );
 
     array_push($ret, $item);
@@ -137,6 +175,20 @@ function set_map_info($info)
       : intval(isset($query['min_quality']) ? $query['min_quality'] : 0);
     if ($new_min_quality > 0) {
       ensure_map_min_quality_column();
+    }
+
+    // 标记坐标（0-100 百分比，50/50 = 地图中心）；老客户端未发送该字段时保持原值
+    $current_pos_x = intval(isset($query['pos_x']) ? $query['pos_x'] : 50);
+    $current_pos_y = intval(isset($query['pos_y']) ? $query['pos_y'] : 50);
+    $new_pos_x = array_key_exists("pos_x", $info)
+      ? normalize_map_position($info["pos_x"])
+      : $current_pos_x;
+    $new_pos_y = array_key_exists("pos_y", $info)
+      ? normalize_map_position($info["pos_y"])
+      : $current_pos_y;
+    if ($new_pos_x !== $current_pos_x || $new_pos_y !== $current_pos_y) {
+      ensure_map_position_columns();
+      DB::query("UPDATE pm_map set pos_x={$new_pos_x}, pos_y={$new_pos_y} where id=$id");
     }
 
     if ($query['name'] != $info["name"]) {
@@ -226,6 +278,15 @@ function insert_map_info($info)
     : 0;
   ensure_map_min_quality_column();
 
+  // 标记坐标（0-100 百分比，50/50 = 地图中心）；老客户端未发送该字段时落在中心
+  $pos_x = array_key_exists("pos_x", $info)
+    ? normalize_map_position($info["pos_x"])
+    : 50;
+  $pos_y = array_key_exists("pos_y", $info)
+    ? normalize_map_position($info["pos_y"])
+    : 50;
+  ensure_map_position_columns();
+
   $name = addslashes(strval($info["name"]));
   $site = addslashes(strval($info["area_type"]));
   $kg = boolval($info["is_enabled"]) ? 1 : 0;
@@ -244,9 +305,9 @@ function insert_map_info($info)
 
   $expn_escaped = addslashes($expn);
   DB::query("INSERT INTO pm_map (
-    name, site, is_enabled, min_level, max_level, experience, boss_config, min_quality
+    name, site, is_enabled, min_level, max_level, experience, boss_config, min_quality, pos_x, pos_y
   ) VALUES (
-    '$name', '$site', $kg, $minlevel, $maxlevel, $experience, '$expn_escaped', $min_quality
+    '$name', '$site', $kg, $minlevel, $maxlevel, $experience, '$expn_escaped', $min_quality, $pos_x, $pos_y
   )");
 
   return intval(DB::insert_id());
@@ -326,7 +387,9 @@ function filter_map_info($list)
         intval($query['max_level']),
         intval($query['experience']),
         $query['boss_config'],
-        isset($query['min_quality']) ? intval($query['min_quality']) : 0
+        isset($query['min_quality']) ? intval($query['min_quality']) : 0,
+        isset($query['pos_x']) ? intval($query['pos_x']) : 50,
+        isset($query['pos_y']) ? intval($query['pos_y']) : 50
       );
 
       array_push($ret, $item);
