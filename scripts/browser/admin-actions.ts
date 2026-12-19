@@ -90,6 +90,18 @@ async function run(name, action, {viewport = {width:1440,height:1000}, ...option
     await browser.close();await app.close();
   }
 }
+// 弹窗自己的入场过渡（宿主 admin-chrome 驱动）走完：注入的 rotateX 之类的
+// 常驻变换/动画不算，只等 transition。位置前提要在弹窗停稳之后量。
+async function settleModalEnter(page) {
+  await page.evaluate(()=>new Promise(resolve=>{
+    const panel=[...document.querySelectorAll('.hk-modal-content')].pop();
+    if(!panel) return resolve();
+    requestAnimationFrame(()=>requestAnimationFrame(function tick(){
+      if(panel.getAnimations().some(animation=>animation.transitionProperty)) requestAnimationFrame(tick);
+      else resolve();
+    }));
+  }));
+}
 async function openCreate(page, nav, create) {
   await page.getByRole('button',{name:nav,exact:true}).click();
   await expect(page.locator('.hk-loading-veil')).toHaveCount(0);
@@ -411,11 +423,22 @@ async function openUser(page, uid) {
     const {input,...boxes}=await grantDropdownBoxes(page,state);
     expectDropdownAnchored(boxes);
     expect(await containingBlockIs(input,'.hk-modal-content')).toBe(true);
+    // 面板自己的入场过渡（0.42s）结束后再量它落在哪：过渡中底边还差着一点。
+    await page.evaluate(()=>new Promise(resolve=>{
+      const panel=document.querySelector('.hk-modal-content:has(.admin-search-box)');
+      if(!panel) return resolve();
+      requestAnimationFrame(()=>requestAnimationFrame(function tick(){
+        if(panel.getAnimations().some(animation=>animation.transitionProperty)) requestAnimationFrame(tick);
+        else resolve();
+      }));
+    }));
     const panel=await wizardPanel(page).evaluate(el=>{const style=getComputedStyle(el);return {translate:style.translate,contain:style.contain,rect:el.getBoundingClientRect().toJSON()};});
     if (mode==='sheet') {
       expect(panel.translate).toBe('none');
       expect(panel.contain.split(/\s+/)).toContain('layout');
-      assert.equal(Math.round(panel.rect.width),viewport.width);assert.equal(Math.round(panel.rect.bottom),viewport.height);
+      // 底部弹层贴满整宽、底边落在视口底边；亚像素舍入允许 1px。
+      assert.ok(Math.abs(panel.rect.width-viewport.width)<=1,`sheet width ${panel.rect.width} vs ${viewport.width}`);
+      assert.ok(Math.abs(panel.rect.bottom-viewport.height)<=1,`sheet bottom ${panel.rect.bottom} vs ${viewport.height}`);
     } else {
       expect(panel.translate).not.toBe('none');
     }
@@ -511,7 +534,20 @@ async function openUser(page, uid) {
   });
   // 同一件事的另一半：弹窗里的 hikari Select 没有「下一次输入」来纠正，打开那
   // 一刻量的位置就是它一直用的位置。
+  // hikari 的 Select 弹层自己也有一段入场过渡（0.2s 缩放 + 位移）：量它的位置
+  // 之前先等这段过渡走完，否则量到的是起始姿态的盒子。
+  const settledPopout=async page=>{
+    await page.evaluate(()=>new Promise(resolve=>{
+      const host=document.querySelector('.hk-select-popout-host');
+      if(!host) return resolve();
+      requestAnimationFrame(()=>requestAnimationFrame(function tick(){
+        if(host.getAnimations().some(animation=>animation.transitionProperty)) requestAnimationFrame(tick);
+        else resolve();
+      }));
+    }));
+  };
   const expectPopoutUnderTrigger=async page=>{
+    await settledPopout(page);
     const [triggerBox,hostBox]=await rectsOf(page,[itemTrigger,itemHost]);
     expect(Math.abs(hostBox.x-triggerBox.x),`left ${hostBox.x} vs ${triggerBox.x}`).toBeLessThanOrEqual(1);
     expect(Math.abs(hostBox.width-triggerBox.width),`width ${hostBox.width} vs ${triggerBox.width}`).toBeLessThanOrEqual(1);
@@ -549,6 +585,7 @@ async function openUser(page, uid) {
   await run('item-select-popout-follows-trigger-under-scaled-ancestor',async(page,state)=>{
     await openCreate(page,'道具数据','新增道具');
     await page.addStyleTag({content:'.hk-modal-body:has([data-hk-select="it-tag-kind"]){transform:scale(1.05);}'});
+    await settleModalEnter(page);
     const trigger=page.locator(itemTrigger),host=page.locator(itemHost);
     // 前提：缩放的那个祖先就是包含块。
     expect(await containingBlockIs(trigger,'.hk-modal-body')).toBe(true);
@@ -563,6 +600,7 @@ async function openUser(page, uid) {
     await openCreate(page,'道具数据','新增道具');
     const body='.hk-modal-body:has([data-hk-select="it-tag-kind"])';
     await page.addStyleTag({content:`${body},${body} > *{transform:rotateX(30deg);}`});
+    await settleModalEnter(page);
     const trigger=page.locator(itemTrigger),host=page.locator(itemHost);
     // 前提：里层那个祖先就是包含块，触发钮在屏幕上压到 40 × cos30² = 30 高。
     const tilted=()=>containingBlockIs(trigger,'.hk-modal-body-scroll');

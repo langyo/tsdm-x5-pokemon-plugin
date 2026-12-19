@@ -144,25 +144,34 @@ async function run() {
     await expect(scroller).toHaveAttribute('data-hk-scroll-viewport', 'true');
     await expect(page.locator('.data-table-card')).toHaveAttribute('data-hk-scroll', 'true');
     const overlay = await page.evaluate(() => {
-      const scroll = document.querySelector('.data-table-card__scroll');
-      const track = document.querySelector('.data-table-card > .hk-scrollbar-track');
-      const thumb = track && track.querySelector('.hk-scrollbar-thumb');
+      const card = document.querySelector('.data-table-card');
+      const scroll = card.querySelector('.data-table-card__scroll');
+      // 双轴登记（data-hk-scroll-axis="both"）：一根竖轨、一根横轨，都排在
+      // vdom 的最后一个子节点之后。
+      const tracks = [...card.children].filter(el => el.classList.contains('hk-scrollbar-track'));
+      const vertical = tracks.find(el => !el.hasAttribute('data-axis'));
+      const horizontal = tracks.find(el => el.getAttribute('data-axis') === 'horizontal');
+      const thumb = vertical && vertical.querySelector('.hk-scrollbar-thumb');
+      const viewportIndex = [...card.children].indexOf(scroll);
       return {
         nativeHidden: getComputedStyle(scroll).scrollbarWidth === 'none',
-        trackShown: !!track && getComputedStyle(track).display !== 'none' && track.getBoundingClientRect().height > 0,
+        axes: tracks.map(el => el.getAttribute('data-axis') ?? 'vertical').sort(),
+        tracksAfterViewport: tracks.every(el => [...card.children].indexOf(el) > viewportIndex),
+        trackShown: !!vertical && getComputedStyle(vertical).display !== 'none' && vertical.getBoundingClientRect().height > 0,
         thumbShown: !!thumb && thumb.getBoundingClientRect().height > 0,
-        trackIsLastChild: !!track && track === track.parentElement.lastElementChild,
-        hostPosition: getComputedStyle(document.querySelector('.data-table-card')).position,
+        hostPosition: getComputedStyle(card).position,
         scrollable: scroll.scrollHeight > scroll.clientHeight,
       };
     });
-    assert.deepEqual(overlay, {nativeHidden: true, trackShown: true, thumbShown: true,
-      trackIsLastChild: true, hostPosition: 'relative', scrollable: true});
+    assert.deepEqual(overlay, {nativeHidden: true, axes: ['horizontal', 'vertical'],
+      tracksAfterViewport: true, trackShown: true, thumbShown: true,
+      hostPosition: 'relative', scrollable: true});
     // 滚一下：滚动位置真的动了，轨道亮一下（is-scrolling）。
     await scroller.hover();
     await page.mouse.wheel(0, 160);
     await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
-    await expect(page.locator('.data-table-card > .hk-scrollbar-track.is-scrolling')).toHaveCount(1);
+    // 双轴：竖轨与横轨一起亮（都挂在卡片末尾）。
+    await expect(page.locator('.data-table-card > .hk-scrollbar-track.is-scrolling')).toHaveCount(2);
     // 滚回顶部再量各列（让第一行回到视口内）。
     await scroller.evaluate(el => { el.scrollTop = 0; });
     // 「操作」列留出空隙：两个按钮排在同一行，删除按钮右边离操作列右缘至少
