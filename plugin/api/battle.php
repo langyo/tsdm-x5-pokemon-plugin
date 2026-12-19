@@ -17,7 +17,6 @@
  * - GET  ?action=get_battle_items 获取战斗可用物品
  * - GET  ?action=maps          获取地图列表
  * - GET  ?action=recover       恢复战斗状态
- * - GET  ?action=battle_log   查询战报（事件流 + 可分享 BBCode）
  */
 
 // 加载 API 辅助函数（包含 get_param, api_error 等）
@@ -36,14 +35,6 @@ global $_G;
 $settings = isset($_G['cache']['plugin']['pokemon']) ? $_G['cache']['plugin']['pokemon'] : array();
 
 $action = get_param('action', '');
-
-// battle_log 只依赖战斗核心与持久化帮助函数
-if ($action === 'battle_log') {
-    require_once __DIR__ . '/index.php';
-    require_once __DIR__ . '/battle_core.php';
-    battle_api_get_battle_log();
-    exit;
-}
 
 // maps 接口不需要加载额外的依赖
 if ($action === 'maps') {
@@ -637,96 +628,7 @@ function battle_lang()
     return $lang;
 }
 
-/**
- * 查询战报（GET ?action=battle_log&battle_id=N）。
- *
- * 返回事件流（版本化）、按事件渲染的逐行文案，以及可直接粘贴到帖子的
- * BBCode 摘要（对局信息 + 逐回合战报）。只能查询本人参与的对局。
- */
-function battle_api_get_battle_log()
-{
-    require_login();
-    battle_ensure_tables();
-
-    global $_G;
-    $battle_id = intval(get_param('battle_id', 0));
-    if ($battle_id <= 0) {
-        api_error('Invalid battle_id', 400);
-    }
-
-    $battle = DB::fetch_first(pm_sql(
-        "SELECT * FROM " . pm_table('pm_battle') . " WHERE id = %d AND uid = %d",
-        $battle_id, $_G['uid']
-    ));
-    if (!$battle) {
-        api_error('Battle not found', 404);
-    }
-    $units = DB::fetch_all(pm_sql(
-        "SELECT * FROM " . pm_table('pm_battle_unit') . " WHERE battle_id = %d",
-        $battle_id
-    ));
-    $event_rows = DB::fetch_all(pm_sql(
-        "SELECT turn, seq, type, payload_json FROM " . pm_table('pm_battle_event') . "
-        WHERE battle_id = %d ORDER BY seq ASC",
-        $battle_id
-    ));
-
-    $events = [];
-    foreach ((array)$event_rows as $row) {
-        $events[] = [
-            'turn' => (int)$row['turn'],
-            'seq' => (int)$row['seq'],
-            'type' => strval($row['type']),
-            'payload' => json_decode($row['payload_json'], true),
-        ];
-    }
-
-    // 显示名：从单位快照取（我方显示名/野怪种族名）
-    $names = ['ally' => '我方', 'enemy' => '野怪'];
-    foreach ((array)$units as $u) {
-        if ($u['side'] === 'ally') {
-            $names['ally'] = $u['name'] ?: $u['species_name'];
-        } else {
-            $names['enemy'] = $u['species_name'] ?: $u['name'];
-        }
-    }
-    $lines = battle_core_render_messages($events, $names, battle_lang());
-    $turn_events = [];
-    foreach ($events as $event) $turn_events[$event['turn']][] = $event;
-    $turns = [];
-    foreach ($turn_events as $turn => $group) {
-        $turns[] = ['turn' => intval($turn), 'lines' => battle_core_render_messages($group, $names, battle_lang())];
-    }
-
-    // BBCode：可直接分享到帖子
-    $bbcode = "[quote]" . ($battle['kind'] === 'boss' ? '[BOSS战]' : '[野外战斗]') . " 回合数 {$battle['turn']}
-";
-    $bbcode .= "{$names['ally']} vs {$names['enemy']}
-";
-    foreach ($lines as $line) {
-        $bbcode .= $line . "
-";
-    }
-    $bbcode .= "[/quote]";
-
-    api_success([
-        'battle_id' => (int)$battle_id,
-        'kind' => strval($battle['kind']),
-        'turn' => (int)$battle['turn'],
-        'phase' => strval($battle['phase']),
-        'result' => strval($battle['result']),
-        'rules_version' => (int)$battle['rules_version'],
-        'schema_version' => BATTLE_EVENT_SCHEMA_VERSION,
-        'names' => $names,
-        'lines' => $lines,
-        'turns' => $turns,
-        'events' => $events,
-        'bbcode' => $bbcode,
-    ]);
-}
-
 switch ($action) {
-    case 'start':
     case 'start':
         api_start_battle();
         break;
@@ -894,7 +796,8 @@ function api_start_battle()
         time(), $_G['uid']
     ));
 
-    // 战报保留 30 天：清理该用户过期的已结束对局与事件（战报留存期）
+    // 已结束对局的引擎数据保留 30 天：清理该用户过期的已结束对局及其单位与
+    // 事件行（这是 pm_battle / pm_battle_unit / pm_battle_event 唯一的垃圾回收）。
     $stale = DB::fetch_all(pm_sql(
         "SELECT id FROM " . pm_table('pm_battle') . "
         WHERE uid = %d AND phase = 'ended' AND updated_at > 0 AND updated_at < %d",

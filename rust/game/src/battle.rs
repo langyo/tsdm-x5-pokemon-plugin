@@ -16,7 +16,7 @@
 //! - 品质门槛不做客户端预判（list 载荷无个体值；服务端仍会拦截），
 //!   地图卡仍显示门槛要求文案。
 
-use hikari_components::{Button, ButtonProps, Textarea, TextareaProps};
+use hikari_components::{Button, ButtonProps};
 use tairitsu_macros::{component, rsx};
 use tairitsu_vdom::VNode;
 
@@ -707,40 +707,6 @@ pub fn cancel_selection(state: &AppState) {
     crate::request_remount();
 }
 
-pub fn open_log(state: &AppState) {
-    let bt = state.battle.clone();
-    let battle_id = bt
-        .scene
-        .get()
-        .flatten()
-        .map(|s| s.engine_battle_id)
-        .unwrap_or(0);
-    if battle_id == 0 {
-        return;
-    }
-    bt.show_log.inner().set(true);
-    bt.log_data.inner().set(None);
-    bt.log_copy_status.inner().set(String::new());
-    crate::request_remount();
-    crate::api::get_battle_log(
-        battle_id,
-        Box::new(move |result| {
-            bt.log_data.inner().set(Some(result));
-            crate::request_remount();
-        }),
-    );
-}
-
-pub fn close_log(state: &AppState) {
-    state.battle.show_log.inner().set(false);
-    crate::request_remount();
-}
-
-/// 战报弹窗的「重新载入」（旧版 `report.restart()`）：清掉复制提示，重拉战报。
-pub fn reload_log(state: &AppState) {
-    open_log(state);
-}
-
 // ---------------------------------------------------------------------------
 // 道具 / 精灵球卡（旧版 BattleItemCard 的组件内状态）
 // ---------------------------------------------------------------------------
@@ -783,41 +749,6 @@ fn show_player_tooltip(state: &AppState) {
 fn hide_player_tooltip(state: &AppState) {
     state.battle.player_hover.inner().set(false);
     crate::request_remount();
-}
-
-/// 复制战报 BBCode 到剪贴板（对齐 Dioxus 版 log.rs 的「复制战报」）：写入
-/// 完成后才出结果提示——成功「已复制」，失败提示手动选取。
-pub fn copy_log(state: &AppState) {
-    use tairitsu_vdom::platform::ClipboardOps;
-
-    let bbcode = state
-        .battle
-        .log_data
-        .get()
-        .and_then(|r| r.ok())
-        .map(|d| d.bbcode)
-        .unwrap_or_default();
-    if bbcode.is_empty() {
-        return;
-    }
-    let Ok(platform) = tairitsu_web::WitPlatform::new() else {
-        return;
-    };
-    let st = state.clone();
-    platform.clipboard_write_text_async(
-        &bbcode,
-        Box::new(move |result| {
-            st.battle.log_copy_status.inner().set(
-                if result.is_ok() {
-                    "已复制战报，可贴到论坛。"
-                } else {
-                    "无法自动复制，请选取上方文字后复制。"
-                }
-                .to_string(),
-            );
-            crate::request_remount();
-        }),
-    );
 }
 
 // ---------------------------------------------------------------------------
@@ -1830,7 +1761,7 @@ fn battle_scene(
         }
     };
 
-    // —— 结算 / 换宠 / 技能选择 / 战报 弹窗 ——
+    // —— 结算 / 换宠 / 技能选择 弹窗 ——
     let modal = if battle_over {
         result_modal(st, scene, loading)
     } else if needs_replacement {
@@ -1904,126 +1835,6 @@ fn battle_scene(
             )
         }
         None => VNode::empty(),
-    };
-
-    let log_modal = if bt.show_log.get() {
-        // 对齐 Dioxus 版 log.rs：「重新载入」+ 逐回合分组 + 「可贴到论坛的战报」
-        // 文本框 + 复制按钮，整列排在 `.battle-log-panel`（flex 列、12px 间距）里。
-        let log = bt.log_data.get();
-        let copy_status = bt.log_copy_status.get();
-        let reload_state = st.clone();
-        let reload_btn: VNode = crate::button::hooked(
-            tairitsu_macros::rsx! { Button {
-            class: ("btn btn-secondary").to_string(),
-            onclick: crate::button::click(move || reload_log(&reload_state)),
-            "重新载入"
-                        } },
-            [
-                ("data-testid", ("battle-log-refresh").to_string()),
-                ("data-test-bt-log-refresh", ("1").to_string()),
-            ],
-        );
-        let report = match log {
-            None => rsx! { p { role: "status", "正在载入战报..." } },
-            Some(Err(e)) => {
-                let msg = format!("战报载入失败：{e}。请重新载入。");
-                rsx! { p { role: "alert", "data-testid": "battle-log-error", "data-test-bt-log-error": "1", "{msg}" } }
-            }
-            Some(Ok(data)) => {
-                let bbcode = data.bbcode.clone();
-                let turns: Vec<VNode> = data
-                    .turns
-                    .iter()
-                    .map(|t| {
-                        let title = format!("第 {} 回合", t.turn);
-                        let rows: Vec<VNode> = t
-                            .lines
-                            .iter()
-                            .map(|l| {
-                                let text = l.clone();
-                                rsx! { p { "{text}" } }
-                            })
-                            .collect();
-                        rsx! {
-                            section { class: "battle-log-turn",
-                                h4 { "{title}" }
-                                for i in 0..rows.len() {
-                                    ..vec![rows[i].clone()]
-                                }
-                            }
-                        }
-                    })
-                    .collect();
-                let flat: Vec<VNode> = data
-                    .lines
-                    .iter()
-                    .map(|l| {
-                        let text = l.clone();
-                        rsx! { p { "{text}" } }
-                    })
-                    .collect();
-                let empty_notice = rsx! { p { "尚无战斗事件。" } };
-                let copy_state = st.clone();
-                rsx! {
-                    div { class: "battle-log-events", "data-testid": "battle-log-events",
-                        if data.turns.is_empty() {
-                            if data.lines.is_empty() {
-                                ..vec![empty_notice]
-                            }
-                            for i in 0..flat.len() {
-                                ..vec![flat[i].clone()]
-                            }
-                        } else {
-                            for i in 0..turns.len() {
-                                ..vec![turns[i].clone()]
-                            }
-                        }
-                    }
-                    label { "for": "battle-share-text", "可贴到论坛的战报" }
-                    // hikari `Textarea` 的裸形态：只出 `<textarea>`，`id` / 回归钩子 /
-                    // 只读走 `attrs`（tairitsu 把 textarea 的 `value` 写成实时属性，
-                    // 与旧版的子文本相同）。
-                    { Textarea(TextareaProps {
-                        bare: true,
-                        model_value: bbcode,
-                        rows: 5,
-                        attrs: vec![
-                            ("id".to_string(), "battle-share-text".to_string()),
-                            // live-player.cjs 用 getByTestId 找它：id 与 testid 同名。
-                            ("data-testid".to_string(), "battle-share-text".to_string()),
-                            ("data-test-bt-log-text".to_string(), "1".to_string()),
-                            ("readonly".to_string(), "readonly".to_string()),
-                        ],
-                        ..Default::default()
-                    }) }
-                    { crate::button::hooked(tairitsu_macros::rsx! { Button {
-                        class: ("btn btn-primary").to_string(),
-                        onclick: crate::button::click(move || copy_log(&copy_state)),
-                        "复制战报"
-                                                    } }, [("data-testid", ("battle-log-copy").to_string()), ("data-test-bt-log-copy", ("1").to_string())]) }
-                    // 旧版这一行没有类（game.css 里那条 `.battle-copy-status` 是孤儿规则）：
-                    // 带上会变成 12px 灰字并多出 4px 上边距。
-                    p { role: "status", "data-testid": "battle-copy-status", "data-test-bt-log-copy-status": "1", "{copy_status}" }
-                }
-            }
-        };
-        let log_overlay_state = st.clone();
-        let log_close_state = st.clone();
-        // 外壳是共用的 hikari Modal（见 crate::modal）。旧正文的类
-        // `battle-log-panel` 落在 body_class 上，子节点与旧版相同。
-        crate::modal::modal_hooked(
-            crate::modal::ModalSpec {
-                body_class: "battle-log-panel",
-                ..crate::modal::ModalSpec::new("逐回合战报", false)
-            },
-            crate::modal::hook_close_button("data-test-bt-log-close", move || {
-                close_log(&log_close_state)
-            }),
-            move || close_log(&log_overlay_state),
-            vec![reload_btn, report],
-        )
-    } else {
-        VNode::empty()
     };
 
     // 点开的道具卡详情弹窗（旧版渲染在卡片组件里；这里放在页面层）。卡片上的悬浮
@@ -2162,14 +1973,13 @@ fn battle_scene(
                     }
                 }
             }
-            ..vec![modal, selection_modal, log_modal, item_details]
+            ..vec![modal, selection_modal, item_details]
         }
     }
 }
 
 /// 结算弹窗（胜利/失败/逃脱/捕捉 + 奖励 + 结束/继续）。
 fn result_modal(st: &AppState, scene: &crate::battle_types::BattleScene, loading: bool) -> VNode {
-    let result_log_state = st.clone();
     let end_state = st.clone();
     let continue_state = st.clone();
     let title = scene.status.result_title();
@@ -2293,11 +2103,6 @@ fn result_modal(st: &AppState, scene: &crate::battle_types::BattleScene, loading
         },
         rsx! {
             div { class: "battle-end-buttons",
-                { crate::button::hooked(tairitsu_macros::rsx! { Button {
-                    class: ("battle-end-btn").to_string(),
-                    onclick: crate::button::click(move || open_log(&result_log_state)),
-                    "查看 / 分享战报"
-                                } }, [("data-testid", ("battle-end-log").to_string()), ("data-test-bt-end-log", ("1").to_string())]) }
                 { crate::button::hooked(tairitsu_macros::rsx! { Button {
                     class: ("battle-end-btn").to_string(),
                     disabled: loading,

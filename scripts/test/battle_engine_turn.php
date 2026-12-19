@@ -30,7 +30,6 @@ $wanted = ['battle_reload_action_context', 'battle_consume_owned_item',
     'battle_render_counter_messages',
     'battle_skill_effects',
     'battle_pick_enemy_move',
-    'battle_api_get_battle_log',
     'battle_lang',
     'api_normalize_skill_category', 'battle_calc_my_stats',
     'calculate_rewards', 'apply_rewards', 'clear_battle_state',
@@ -166,7 +165,6 @@ class DB
     public static $pet_row;
     public static $battles = [];
     public static $units = [];
-    public static $events = [];
     public static $myskills = [];
     public static $items = [];
     public static $myitems = [];
@@ -180,7 +178,7 @@ class DB
 
     public static function reset()
     {
-        // keep battles/units/events (the seeded rows must survive into run_turn);
+        // keep battles/units (the seeded rows must survive into run_turn);
         // only clear the SQL audit log so per-scenario assertions stay scoped
         self::$logs = [];
         self::$affected = 0;
@@ -190,7 +188,6 @@ class DB
     {
         self::$battles = [];
         self::$units = [];
-        self::$events = [];
     }
 
     public static function query($sql)
@@ -300,17 +297,8 @@ class DB
             self::$affected = 1;
             return;
         }
+        // 事件流照写不误（battle_persist_state 每回合追加一行），桩只记影响行数。
         if (preg_match('/^INSERT INTO pm_battle_event\b/', $sql)) {
-            if (preg_match('/VALUES \((.*)\)$/s', $sql, $vm)) {
-                $vals = str_getcsv($vm[1], ',', chr(39), chr(92));
-                self::$events[] = [
-                    'battle_id' => (int)(isset($vals[0]) ? $vals[0] : 0),
-                    'turn' => (int)(isset($vals[1]) ? $vals[1] : 0),
-                    'seq' => (int)(isset($vals[2]) ? $vals[2] : 0),
-                    'type' => isset($vals[3]) ? trim($vals[3], chr(39) . ' ') : '',
-                    'payload_json' => isset($vals[4]) ? trim($vals[4], chr(39) . ' ') : '{}',
-                ];
-            }
             self::$affected = 1;
             return;
         }
@@ -589,11 +577,6 @@ class DB
 
     public static function fetch_all($sql)
     {
-        if (preg_match('/FROM pm_battle_event\b.*?WHERE battle_id = (\d+)/s', $sql, $m)) {
-            return array_values(array_filter(self::$events, function ($e) use ($m) {
-                return (int)$e['battle_id'] === (int)$m[1];
-            }));
-        }
         if (preg_match('/FROM pm_mypm\b.*?site < 3 AND hp > 0 AND state != 0\s+ORDER BY/s', $sql)) {
             $rows = array_values(array_filter(self::$mypm, function ($pm) {
                 return (int)$pm['site'] < 3 && (int)$pm['hp'] > 0 && (int)$pm['state'] != 0;
@@ -1349,46 +1332,6 @@ check('ground move hit the electric pet super-effectively', (function () use ($n
 })());
 check('AI message mentions the enemy move', strpos($nb['message'], '泥巴射击') !== false);
 
-
-
-echo "=== scenario O: battle log query and share BBCode ===" . PHP_EOL;
-seed_battle(80, 15, 30, 42);
-seed_pet_and_party(100, 0);
-$r = run_turn();
-$ob = $r->data;
-$battle_id = null;
-foreach (DB::$battles as $row) {
-    if (in_array($row['phase'], ['active', 'awaiting_switch'], true)) {
-        $battle_id = (int)$row['id'];
-    }
-}
-check('an active battle id exists', $battle_id !== null);
-$GLOBALS['input'] = ['battle_id' => $battle_id];
-$log = null;
-try {
-    battle_api_get_battle_log();
-} catch (BattleApiResponse $orr) {
-    $log = $orr->data;
-}
-check('battle log responds', isset($log) && $log !== null && $log['battle_id'] === $battle_id);
-check('log carries the event stream', is_array($log['events']) && count($log['events']) >= 3);
-check('log renders legacy-style lines', is_array($log['lines']) && count($log['lines']) >= 1);
-check('log groups translated messages by turn', count($log['turns']) > 0 && is_int($log['turns'][0]['turn']) && is_array($log['turns'][0]['lines']));
-$grouped_lines = [];
-foreach ($log['turns'] as $group) $grouped_lines = array_merge($grouped_lines, $group['lines']);
-check('grouped log preserves all rendered lines', $grouped_lines === $log['lines']);
-check('log exposes shareable bbcode', strpos($log['bbcode'], '[quote]') === 0 && strpos($log['bbcode'], '[/quote]') !== false);
-check('log reports the rules version', $log['rules_version'] === 2);
-// ownership: someone else's battle id must 404
-$GLOBALS['input'] = ['battle_id' => $battle_id + 9999];
-$denied = null;
-try {
-    battle_api_get_battle_log();
-} catch (BattleApiResponse $orr2) {
-    $denied = $orr2->getCode();
-}
-check('foreign battle log rejected', $denied === 404);
-
 // A second request can finish while this request waits for the account lock.
 // Apply its committed state at lock acquisition, after the endpoint's preflight
 // reads. The endpoint must use that state and reject already-consumed resources.
@@ -1419,7 +1362,7 @@ function seed_race_items($hp = 80)
     DB::$myitems = [['id' => 902, 'uid' => 1, 'itemid' => 502, 'nums' => 1]];
 }
 
-echo "=== scenario P: actions reload state after acquiring the account lock ===" . PHP_EOL;
+echo "=== scenario O: actions reload state after acquiring the account lock ===" . PHP_EOL;
 seed_race_items();
 DB::$on_user_lock = function () { race_set_hp(30); };
 $r = run_turn();

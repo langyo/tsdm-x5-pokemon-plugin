@@ -133,8 +133,8 @@ fn hide_toast(id: u64) {
     crate::request_remount();
 }
 
-/// 把提示文字写进剪贴板（与战报的「复制战报」同一个平台接口；旧版优先
-/// navigator.clipboard、不可用回退 execCommand，这里的平台接口等价）。
+/// 把提示文字写进剪贴板（旧版优先 navigator.clipboard、不可用回退
+/// execCommand，这里的平台接口等价）。
 fn copy_to_clipboard(text: &str) {
     tairitsu_web::wit_platform::wasm_impl::bindings::tairitsu_browser::full::platform_helpers::copy_to_clipboard(text);
 }
