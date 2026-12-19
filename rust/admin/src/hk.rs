@@ -430,12 +430,13 @@ fn fixed_containing_block(platform: &tairitsu_web::WitPlatform, start: u64) -> O
 }
 
 /// 非 `none` 就让元素成为 fixed 后代包含块的属性（will-change 点名它们也算）。
-const FIXED_CONTAINING_PROPERTIES: [&str; 7] = [
+const FIXED_CONTAINING_PROPERTIES: [&str; 8] = [
     "transform",
     "translate",
     "rotate",
     "scale",
     "perspective",
+    "offset-path",
     "filter",
     "backdrop-filter",
 ];
@@ -451,7 +452,9 @@ fn establishes_fixed_containing_block(platform: &tairitsu_web::WitPlatform, raw:
     };
     let lists = |property: &str, keywords: &[&str]| {
         computed_style(platform, raw, property)
-            .split_whitespace()
+            // will-change 是逗号列表（"transform, opacity"），contain 是空格列表。
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .filter(|token| !token.is_empty())
             .any(|token| keywords.contains(&token))
     };
     FIXED_CONTAINING_PROPERTIES

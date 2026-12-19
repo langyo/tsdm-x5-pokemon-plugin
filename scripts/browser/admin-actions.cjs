@@ -336,7 +336,7 @@ async function openUser(page, uid) {
     assert.equal(state.rows.item_info.find(row=>row.id===3).count,7);
   });
   // 「给予物品」第一步的搜索下拉是 fixed 定位。种两个用户，打开向导、搜出
-  // 一个结果，返回输入框与下拉的矩形。
+  // 一个结果，返回输入框定位器与输入框 / 下拉的矩形。
   async function grantDropdownBoxes(page,state) {
     seedUsers(state);
     const nav=page.getByRole('button',{name:'用户数据',exact:true});
@@ -347,28 +347,45 @@ async function openUser(page, uid) {
     await openUser(page,1);
     await page.getByRole('button',{name:'给予物品',exact:true}).click();
     const input=page.getByPlaceholder('输入物品名称搜索...',{exact:true});
-    await input.fill('Potion');
+    // 聚焦和输入放在同一个任务里：`--active` 类要到下一帧才进 DOM，分两步做
+    // （Playwright 的 fill）时中间可能恰好插进一帧，量不到的竞态就复现不出来。
+    await input.evaluate(el=>{el.focus();el.value='Potion';el.dispatchEvent(new Event('input',{bubbles:true}));});
     const dropdown=page.locator('.admin-search-dropdown-portal');
     await expect(dropdown).toBeVisible();
-    return {input:await input.boundingBox(),dropdown:await dropdown.boundingBox()};
+    return {input,inputBox:await input.boundingBox(),dropdownBox:await dropdown.boundingBox()};
   }
-  // 下拉贴住输入框：左缘对齐、顶边压在输入框底边、同宽（left/top 取整到整像素）。
-  function expectDropdownAnchored({input,dropdown}) {
-    expect(Math.abs(dropdown.x-input.x),`left ${dropdown.x} vs ${input.x}`).toBeLessThanOrEqual(1);
-    expect(Math.abs(dropdown.y-(input.y+input.height)),`top ${dropdown.y} vs ${input.y+input.height}`).toBeLessThanOrEqual(1);
-    expect(Math.abs(dropdown.width-input.width),`width ${dropdown.width} vs ${input.width}`).toBeLessThanOrEqual(1);
+  // 下拉贴住输入框：左缘对齐、顶边压在输入框底边、同宽（left/top 截断到整像素）。
+  function expectDropdownAnchored({inputBox,dropdownBox}) {
+    expect(Math.abs(dropdownBox.x-inputBox.x),`left ${dropdownBox.x} vs ${inputBox.x}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(dropdownBox.y-(inputBox.y+inputBox.height)),`top ${dropdownBox.y} vs ${inputBox.y+inputBox.height}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(dropdownBox.width-inputBox.width),`width ${dropdownBox.width} vs ${inputBox.width}`).toBeLessThanOrEqual(1);
   }
+  // 页面侧按 CSS 规范找 fixed 后代最近的包含块祖先，判据与 measure_fixed 一致：
+  // 它匹配 `selector` → true，是别的元素 → false，一路到根都没有 → null。
+  // 每个用例先把自己的前提钉死，免得布局一变用例就空转。
+  const containingBlockIs=(input,selector)=>input.evaluate((el,selector)=>{
+    const properties=['transform','translate','rotate','scale','perspective','offset-path','filter','backdrop-filter'];
+    for (let node=el.parentElement;node;node=node.parentElement){
+      const style=getComputedStyle(node);const value=p=>style.getPropertyValue(p);
+      const tokens=p=>value(p).split(/[\s,]+/).filter(Boolean);
+      if (properties.some(p=>value(p)&&value(p)!=='none')
+        ||tokens('will-change').some(t=>properties.includes(t))
+        ||tokens('contain').some(t=>['layout','paint','strict','content'].includes(t))
+        ||(value('container-type')&&value('container-type')!=='normal')
+        ||(value('content-visibility')&&value('content-visibility')!=='visible')) return node.matches(selector);
+    }
+    return null;
+  },selector);
+  const wizardPanel=page=>page.locator('.hk-modal-content:has(.admin-search-box)');
   // hikari Modal 的面板是 fixed 后代的包含块：桌面靠 translate 居中，窄屏
   // （≤ 767px）变成底部弹层、改靠 contain: layout。两种面板下一出现就得贴住
   // 输入框——定位是在 focus / input 事件里量的，等 `--active` 类渲染出来再量
   // 就晚了，第一次展开会落在面板左上角。
   for (const [mode,viewport] of [['desktop',{width:1440,height:1000}],['sheet',{width:390,height:844}]]) await run(`user-grant-search-dropdown-follows-input-${mode}`,async(page,state)=>{
-    expectDropdownAnchored(await grantDropdownBoxes(page,state));
-    // 把前提钉住：面板确实靠这个属性当包含块。
-    const panel=await page.evaluate(()=>{
-      const el=document.querySelector('.admin-search-dropdown-portal').closest('.hk-modal-content');const style=getComputedStyle(el);
-      return {translate:style.translate,contain:style.contain,rect:el.getBoundingClientRect().toJSON()};
-    });
+    const {input,...boxes}=await grantDropdownBoxes(page,state);
+    expectDropdownAnchored(boxes);
+    expect(await containingBlockIs(input,'.hk-modal-content')).toBe(true);
+    const panel=await wizardPanel(page).evaluate(el=>{const style=getComputedStyle(el);return {translate:style.translate,contain:style.contain,rect:el.getBoundingClientRect().toJSON()};});
     if (mode==='sheet') {
       expect(panel.translate).toBe('none');
       expect(panel.contain.split(/\s+/)).toContain('layout');
@@ -377,16 +394,26 @@ async function openUser(page, uid) {
       expect(panel.translate).not.toBe('none');
     }
   },{viewport});
-  // 包含块是按计算样式找的，不是认 .hk-modal-content：向导面板不再是包含块时
-  // 按视口坐标，半路的祖先成了包含块时按它的坐标——下拉都还得贴住输入框。
-  // （只动带搜索框的那个面板：用户下钻弹窗也用 .hk-modal-content，挪走它
-  // 就点不到「给予物品」了。）
-  for (const [variant,css] of [
-    ['viewport','.hk-modal-content:has(.admin-search-box){translate:none!important;transform:none!important;contain:none!important;}'],
-    ['inner-block','.hk-modal-body:has(.admin-search-box){transform:translateZ(0)!important;}'],
+  // 包含块是按计算样式找的，不是认 .hk-modal-content。注入样式换掉谁是包含块，
+  // 下拉都得照旧贴住输入框。只动带搜索框的那个面板：用户下钻弹窗也用
+  // .hk-modal-content，挪走它就点不到「给予物品」了。
+  for (const [variant,css,block] of [
+    // 面板不再是包含块 → 按视口坐标。
+    ['viewport','.hk-modal-content:has(.admin-search-box){translate:none!important;transform:none!important;contain:none!important;will-change:auto!important;filter:none!important;backdrop-filter:none!important;}',null],
+    // 半路的祖先成了包含块 → 按它的坐标。
+    ['inner-block','.hk-modal-body:has(.admin-search-box){transform:translateZ(0)!important;}', '.hk-modal-body'],
+    // 同上，但只靠 will-change 的逗号列表点名 transform。
+    ['inner-will-change','.hk-modal-body:has(.admin-search-box){will-change:transform, opacity;}','.hk-modal-body'],
+    // 包含块从 padding box 算起：面板留出粗边框，坐标差的就是这 20px。
+    ['padding-box','.hk-modal-content:has(.admin-search-box){border-left-width:20px!important;border-top-width:20px!important;}','.hk-modal-content'],
   ]) await run(`user-grant-search-dropdown-follows-input-${variant}`,async(page,state)=>{
     await page.addStyleTag({content:css});
-    expectDropdownAnchored(await grantDropdownBoxes(page,state));
+    const {input,...boxes}=await grantDropdownBoxes(page,state);
+    expectDropdownAnchored(boxes);
+    expect(await containingBlockIs(input,block??'*')).toBe(block?true:null);
+    if (variant==='padding-box') {
+      expect(await wizardPanel(page).evaluate(el=>getComputedStyle(el).borderLeftWidth)).toBe('20px');
+    }
   });
   await run('user-grant-search-dropdown-survives-quick-refocus',async(page,state)=>{
     await grantDropdownBoxes(page,state);
