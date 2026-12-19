@@ -397,7 +397,7 @@ pub fn measure(selector: &str) -> Option<MenuAnchor> {
 /// 干脆带着常驻的缩放），屏幕上的矩形是变了形的，直接相减得到的偏移也带着这个
 /// 形变。所以把各层变换的线性部分合起来求逆，用外接框的中心和大小反推本地
 /// 矩形（[`exact_anchor`]）：量一次就是对的，与动画走到哪一帧无关。映射不是
-/// 仿射的（透视、绕 x / y 轴的旋转）时反推不了，退回直接相减，第二个值给
+/// 仿射的（透视、offset-path）时反推不了，退回直接相减，第二个值给
 /// `true`，由 [`track_fixed`] 盯着变换追到它停下。
 fn measure_fixed(selector: &str) -> Option<(MenuAnchor, bool)> {
     use tairitsu_vdom::platform::{DomOps, LayoutOps};
@@ -415,8 +415,13 @@ fn measure_fixed(selector: &str) -> Option<(MenuAnchor, bool)> {
         height: rect.height,
     };
     let Some(block) = fixed_containing_block(&platform, trigger.as_raw()) else {
-        // 一路上谁都没变换过（变了就成了包含块），屏幕坐标就是视口坐标。
-        return Some((anchor, false));
+        // 一路上谁都没变换过（变了就成了包含块），屏幕坐标就是视口坐标。触发元素
+        // 自己的变换照样褪掉，和弹窗里贴的是同一个盒子。
+        return match layout_box(&platform, trigger.as_raw(), rect) {
+            Some(anchor) => Some((anchor, false)),
+            // 褪不掉（带着透视，或者斜着转）：贴屏幕上的外接框，它还在变就追。
+            None => Some((anchor, being_transformed(&platform, trigger.as_raw()))),
+        };
     };
     // 包含块从 padding box 算起，而 get_bounding_client_rect 量的是 border box。
     let border = (
@@ -444,8 +449,8 @@ fn measure_fixed(selector: &str) -> Option<(MenuAnchor, bool)> {
 /// 把触发元素和包含块在屏幕上的外接框换算回包含块 padding box 的本地坐标。
 ///
 /// 外接框的中心就是矩形中心的像，所以中心之差只差一个线性变换；外接框的大小
-/// 是矩形大小经 [`Linear::bounding_size`] 的像，解开就有矩形自己的大小。映射
-/// 不是仿射的、或者矩阵退化（缩放到了 0）时 `None`。
+/// 是矩形大小被各系数的绝对值撑出来的（[`Linear::unbounding`]），解开就有矩形
+/// 自己的大小。映射不是仿射的、或者矩阵退化（缩放到了 0）时 `None`。
 fn exact_anchor(
     platform: &tairitsu_web::WitPlatform,
     trigger: u64,
@@ -461,22 +466,51 @@ fn exact_anchor(
     let (block_width, block_height) = space
         .ancestors
         .unbounding(block_rect.width, block_rect.height)?;
-    let (width, height) = space
-        .own
-        .then(space.ancestors)
-        .unbounding(rect.width, rect.height)?;
-    // 触发元素自己被旋转 / 斜切过：贴它旋转之后的外接框，而不是它原来的位置。
-    let (width, height) = if space.own.is_axis_aligned() {
-        (width, height)
-    } else {
-        space.own.bounding_size(width, height)
-    };
+    let (width, height) = outline(&space, rect)?;
     Some(MenuAnchor {
         x: center_x + block_width / 2.0 - border.0 - width / 2.0,
         y: center_y + block_height / 2.0 - border.1 - height / 2.0,
         width,
         height,
     })
+}
+
+/// 没有包含块祖先时用：触发元素自己的变换只沿坐标轴缩放的话，褪掉它、取布局
+/// 盒子（视口坐标），和 [`outline`] 在弹窗里贴的是同一个盒子。被旋转 / 斜切的
+/// 触发元素直接贴屏幕上的外接框，不用换算：`None`。
+fn layout_box(
+    platform: &tairitsu_web::WitPlatform,
+    trigger: u64,
+    rect: ScreenRect,
+) -> Option<MenuAnchor> {
+    let own = own_linear(platform, trigger)?;
+    if !own.is_axis_aligned() {
+        return None;
+    }
+    let (width, height) = own.unbounding(rect.width, rect.height)?;
+    let (x, y) = rect.center();
+    Some(MenuAnchor {
+        x: x - width / 2.0,
+        y: y - height / 2.0,
+        width,
+        height,
+    })
+}
+
+/// 触发元素要贴的那个盒子在包含块坐标系里的宽高。它自己的变换只沿坐标轴缩放时
+/// 贴布局盒子（悬停放大的按钮，下拉不跟着忽大忽小）；被旋转 / 斜切了就贴它
+/// 旋转之后的轮廓。
+fn outline(space: &FixedSpace, rect: ScreenRect) -> Option<(f64, f64)> {
+    // 先褪掉祖先，得到屏幕外接框在包含坐标系里对应的那块；自身只沿坐标轴缩放时
+    // 那只是放大的布局盒子，再褪掉它。被旋转 / 斜切的就贴这块——它正是触发元素
+    // 旋转之后的轮廓（祖先也带着旋转时，取屏幕外接框对应的那个盒子），不去解它
+    // 那个在 45° 上退化的矩阵。
+    let (width, height) = space.ancestors.unbounding(rect.width, rect.height)?;
+    if space.own.is_axis_aligned() {
+        space.own.unbounding(width, height)
+    } else {
+        Some((width, height))
+    }
 }
 
 /// 屏幕上的一个矩形：变换之后的外接框。
@@ -547,8 +581,8 @@ fn is_initial(value: &str, initial: &str) -> bool {
 }
 
 /// 元素自己的变换里线性（不平移）的那部分，按规范的次序 transform → rotate →
-/// scale；translate 是纯平移，不在线性里。哪种值算不了（绕 x / y 轴的旋转、带
-/// 透视的 matrix3d）就 `None`。
+/// scale；translate 是纯平移，不在线性里。哪种值算不了（带透视的 matrix3d、读
+/// 不懂的 rotate）就 `None`。
 fn own_linear(platform: &tairitsu_web::WitPlatform, raw: u64) -> Option<Linear> {
     Some(
         matrix_transform(&computed_style(platform, raw, "transform"))?
@@ -558,6 +592,12 @@ fn own_linear(platform: &tairitsu_web::WitPlatform, raw: u64) -> Option<Linear> 
 }
 
 /// 2×2 线性变换（行主序）：x' = m11·x + m12·y，y' = m21·x + m22·y。
+///
+/// 各层变换按 2×2 相乘就够了，哪怕中间有 rotateX / rotateY：transform-style 是
+/// flat 时（不是 flat 的 [`fixed_space`] 直接放弃），每层转完都先压回自己的
+/// 平面，下一层作用的还是平面上的 x / y，z 轴不往下传——两层 rotateX(30°)
+/// 在浏览器里量到的是压到 cos30·cos30，不是 cos60。所以这里只留每层变换作用
+/// 在平面上的那一块；带透视的（那是除法，不是线性变换）不收。
 #[derive(Clone, Copy, PartialEq)]
 struct Linear {
     m11: f64,
@@ -601,15 +641,9 @@ impl Linear {
         })
     }
 
-    /// 宽 `width`、高 `height` 的矩形经这个变换后，外接框的大小。
-    fn bounding_size(self, width: f64, height: f64) -> (f64, f64) {
-        (
-            width * self.m11.abs() + height * self.m12.abs(),
-            width * self.m21.abs() + height * self.m22.abs(),
-        )
-    }
-
-    /// [`Self::bounding_size`] 的逆：外接框的大小 → 矩形自己的大小。
+    /// 宽 `width`、高 `height` 的矩形经这个变换后的外接框，反过来问矩形有多大：
+    /// 外接框是 `|a|·width + |b|·height` 这样线性长出来的，解开就行。退化（压成了
+    /// 一条线）时 `None`。
     fn unbounding(self, width: f64, height: f64) -> Option<(f64, f64)> {
         let (a, b) = (self.m11.abs(), self.m12.abs());
         let (c, d) = (self.m21.abs(), self.m22.abs());
@@ -630,7 +664,9 @@ impl Linear {
 }
 
 /// 计算样式里的 `transform`：`none`、`matrix(a, b, c, d, e, f)` 或 `matrix3d(…)`，
-/// 取线性部分。第 4 行不是 `0 0 ? 1` 的 matrix3d 带透视，不是仿射变换：`None`。
+/// 取作用在平面上的那一块。第 4 行不是 `0 0 0 1` 的 matrix3d 带透视，不是线性
+/// 变换：`None`。阈值卡得很紧——动画收尾时透视项一路趋近 0，放宽了会把还没停下
+/// 的变换当成线性的，拿着差零点几像素的结果提前撒手。
 fn matrix_transform(value: &str) -> Option<Linear> {
     let value = value.trim();
     if is_initial(value, "none") {
@@ -650,10 +686,9 @@ fn matrix_transform(value: &str) -> Option<Linear> {
             m22: *d,
         }),
         ("matrix3d", n) if n.len() == 16 => {
-            // 阈值卡得很紧：动画收尾时透视项一路趋近 0，放宽了会把还没停下的变换
-            // 当成仿射的，拿着差零点几像素的结果提前撒手。
-            let affine = n[3].abs() < 1e-9 && n[7].abs() < 1e-9 && (n[15] - 1.0).abs() < 1e-9;
-            affine.then(|| Linear {
+            let linear =
+                [3, 7, 11].into_iter().all(|i| n[i].abs() < 1e-9) && (n[15] - 1.0).abs() < 1e-9;
+            linear.then(|| Linear {
                 m11: n[0],
                 m12: n[4],
                 m21: n[1],
@@ -664,22 +699,44 @@ fn matrix_transform(value: &str) -> Option<Linear> {
     }
 }
 
-/// 计算样式里的 `rotate`：`none` 或 `45deg`（绕 z 轴；Chrome 把 `z 45deg` 也归一
-/// 成这样）。绕 x / y 轴的旋转不是平面变换：`None`。
+/// 计算样式里的 `rotate`：`none`、`45deg`（即绕 z 轴；Chrome 把 `z 45deg` 也归一
+/// 成这样）、`x 45deg` / `y 45deg`，或 `<x> <y> <z> <角度>` 的斜轴。
 fn rotation(value: &str) -> Option<Linear> {
     let tokens: Vec<&str> = value.split_whitespace().collect();
-    let angle = match tokens.as_slice() {
-        [] | ["none"] => return Some(Linear::IDENTITY),
-        [angle] => angle,
-        _ => return None,
+    let degrees = |token: &str| -> Option<f64> { token.strip_suffix("deg")?.trim().parse().ok() };
+    let named = |axis: &str| match axis {
+        "x" => Some((1.0, 0.0, 0.0)),
+        "y" => Some((0.0, 1.0, 0.0)),
+        "z" => Some((0.0, 0.0, 1.0)),
+        _ => None,
     };
-    let degrees: f64 = angle.strip_suffix("deg")?.trim().parse().ok()?;
+    match tokens.as_slice() {
+        [] | ["none"] => Some(Linear::IDENTITY),
+        [angle] => turn((0.0, 0.0, 1.0), degrees(angle)?),
+        [axis, angle] => turn(named(axis)?, degrees(angle)?),
+        [x, y, z, angle] => turn(
+            (x.parse().ok()?, y.parse().ok()?, z.parse().ok()?),
+            degrees(angle)?,
+        ),
+        _ => None,
+    }
+}
+
+/// 绕方向 `(x, y, z)` 转 `degrees` 度，取作用在平面上的那一块（Rodrigues 公式的
+/// 前两行两列）。零向量不转。
+fn turn((x, y, z): (f64, f64, f64), degrees: f64) -> Option<Linear> {
+    let norm = (x * x + y * y + z * z).sqrt();
+    if norm < 1e-9 {
+        return Some(Linear::IDENTITY);
+    }
+    let (x, y, z) = (x / norm, y / norm, z / norm);
     let (sin, cos) = degrees.to_radians().sin_cos();
+    let (c, s, t) = (cos, sin, 1.0 - cos);
     Some(Linear {
-        m11: cos,
-        m12: -sin,
-        m21: sin,
-        m22: cos,
+        m11: t * x * x + c,
+        m12: t * x * y - s * z,
+        m21: t * x * y + s * z,
+        m22: t * y * y + c,
     })
 }
 
@@ -716,7 +773,7 @@ pub fn track_fixed(selector: String, on_anchor: Rc<dyn Fn(MenuAnchor) -> bool>) 
         latest.set(latest.get().wrapping_add(1));
         latest.get()
     });
-    track_frame(selector, on_anchor, None, chain);
+    track_frame(selector, on_anchor, None, 0, chain);
 }
 
 thread_local! {
@@ -724,15 +781,18 @@ thread_local! {
     static TRACKING: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// 一条链最多追这么久。追到头还没停，那就是祖先带着常驻的非仿射变换，再追也
-/// 对不上。不按「位置多久没变」收尾：延迟开始的动画、暂停中的动画都会先停一阵。
+/// 一条链最多追这么久，时间和帧数双限——时间戳的单位由宿主定，帧数不会。追到
+/// 头还没停，那就是祖先带着常驻的非仿射变换，再追也对不上。不按「位置多久没
+/// 变」收尾：延迟开始的动画、暂停中的动画都会先停一阵。
 const MAX_FOLLOW_MS: f64 = 4000.0;
+const MAX_FOLLOW_FRAMES: u32 = 600;
 
-/// `started` 是这条链开始追的时刻。
+/// `started` 是这条链开始追的时刻，`frames` 是它已经追了几帧。
 fn track_frame(
     selector: String,
     on_anchor: Rc<dyn Fn(MenuAnchor) -> bool>,
     started: Option<f64>,
+    frames: u32,
     chain: u64,
 ) {
     let Some((anchor, follow)) = measure_fixed(&selector) else {
@@ -749,10 +809,10 @@ fn track_frame(
             return;
         }
         let started = started.unwrap_or(now);
-        if now - started >= MAX_FOLLOW_MS {
+        if now - started >= MAX_FOLLOW_MS || frames >= MAX_FOLLOW_FRAMES {
             return;
         }
-        track_frame(selector, on_anchor, Some(started), chain);
+        track_frame(selector, on_anchor, Some(started), frames + 1, chain);
     });
 }
 
