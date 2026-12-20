@@ -63,7 +63,9 @@ DEV_WASM_NAMES = {".gitignore"}
 DEV_WASM_SUFFIXES = (".d.ts",)
 DEV_WASM_DIRS = {"__pycache__"}
 
-DEV_PLUGIN_TOP = {"_x5-ref"}
+# 不打包的开发期目录：Discuz 参考代码，以及 Mimosa 安全插件的本地工作状态
+# （.gitignore 已忽略，但 shutil 拷贝不认 gitignore，得在这里明确排除）。
+DEV_PLUGIN_TOP = {"_x5-ref", ".mimosa"}
 
 REQUIRED_IN_ZIP = [
     "pokemon/discuz_plugin_pokemon.json",
