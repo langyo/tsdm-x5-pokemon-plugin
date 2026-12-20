@@ -53,7 +53,9 @@ DATED_MIGRATIONS_GLOB = "2*.sql"
 RUNTIME_WASM_TOP = {
     "boot.js", "manifest.json", "glue-core.js", "glue/", "shims/", "wasi/",
     "component-wrapper/", "hikari.css", "game.css",
-    "admin-boot.js", "admin-manifest.json", "admin.css", "admin-dx.css", "admin-hikari.css", "admin-mirror.css",
+    # admin-mirror.css 只在 hikari Rust 镜像有未进 Vue 表的样式时才由
+    # dump_hikari_mirror_css.py 生成；#170 之后已无缺样式，不再作为必需资产。
+    "admin-boot.js", "admin-manifest.json", "admin.css", "admin-dx.css", "admin-hikari.css",
     "admin-chrome.js",
     "cap-boot.js", "cap-manifest.json",
 }
