@@ -21,10 +21,10 @@ crate-type = ["cdylib", "rlib"]
 #   与上面同一线，不会再出现两个 tairitsu-vdom 进同一张图的情况。
 
 [dependencies]
-tairitsu-vdom = { version = "0.6", default-features = false }
-tairitsu-hooks = { version = "0.6", default-features = false }
-tairitsu-macros = { version = "0.6", default-features = false }
-tairitsu-web = { version = "0.6", default-features = false, features = [
+tairitsu-vdom = { version = "^0.6", default-features = false }
+tairitsu-hooks = { version = "^0.6", default-features = false }
+tairitsu-macros = { version = "^0.6", default-features = false }
+tairitsu-web = { version = "^0.6", default-features = false, features = [
     "browser",
     "vdom",
     "wit-bindings",
@@ -32,6 +32,6 @@ tairitsu-web = { version = "0.6", default-features = false, features = [
 hikari-components = { git = "https://github.com/celestia-island/hikari", rev = "25fd33c36f9df3cc0453485cda933701f0753b0a" }
 hikari-icons = { git = "https://github.com/celestia-island/hikari", rev = "25fd33c36f9df3cc0453485cda933701f0753b0a", features = ["tairitsu"] }
 hikari-palette = { git = "https://github.com/celestia-island/hikari", rev = "25fd33c36f9df3cc0453485cda933701f0753b0a" }
-anyhow = "1"
+anyhow = "^1"
 serde = { version = "^1", features = ["derive"] }
 serde_json = "^1"

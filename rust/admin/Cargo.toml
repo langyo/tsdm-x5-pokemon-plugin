@@ -15,15 +15,15 @@ crate-type = ["cdylib", "rlib"]
 #   后台壳自 #1011 起有 AdminShell / AdminHeader / NavSidebar / AdminTablePage
 #   镜像，表单控件自 #1638 起有原生 Select。
 [dependencies]
-tairitsu-vdom = { version = "0.6", default-features = false }
-tairitsu-hooks = { version = "0.6", default-features = false }
-tairitsu-macros = { version = "0.6", default-features = false }
-tairitsu-web = { version = "0.6", default-features = false, features = [
+tairitsu-vdom = { version = "^0.6", default-features = false }
+tairitsu-hooks = { version = "^0.6", default-features = false }
+tairitsu-macros = { version = "^0.6", default-features = false }
+tairitsu-web = { version = "^0.6", default-features = false, features = [
     "browser",
     "vdom",
     "wit-bindings",
 ] }
 hikari-components = { git = "https://github.com/celestia-island/hikari", rev = "25fd33c36f9df3cc0453485cda933701f0753b0a" }
-anyhow = "1"
+anyhow = "^1"
 serde = { version = "^1", features = ["derive"] }
 serde_json = "^1"
