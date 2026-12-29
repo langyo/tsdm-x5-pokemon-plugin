@@ -78,3 +78,7 @@ plugin/wasm/*
 !plugin/wasm/glue/**
 !plugin/wasm/wasi
 !plugin/wasm/wasi/**
+
+# Backup leftovers and coverage output
+*.bak
+coverage/
